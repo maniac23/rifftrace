@@ -88,3 +88,25 @@ Two time-overlapping **Notes** whose **Positions** share a string; it is flagged
 **Pitch-Authoritative**:
 The rule that a **Note**'s MIDI pitch and timing are canonical, while its **Position** is derived unless locked.
 _Avoid_: fret-authoritative
+
+### Editor interface
+
+**Editor**:
+The workspace view of a **Project** where its waveform, **Transcription**, and **Inspector** are shown and **Notes** are edited.
+_Avoid_: studio, workspace, tab view
+
+**Command Bar**:
+The persistent top bar of the **Editor** holding transport, **Tempo**, **Time Signature**, **Quantization**, **Tuning**, and export controls.
+_Avoid_: toolbar, header, nav
+
+**Inspector**:
+The collapsible panel of the **Editor** where **Notes**, their pitch, timing, **Position**, **Position Lock**, and **Flags** are listed and edited.
+_Avoid_: sidebar, properties panel, details panel
+
+**Score Surface**:
+The theme-bound tablature rendering area of the **Editor**; its styling follows the active theme without changing notation meaning.
+_Avoid_: sheet, paper, canvas
+
+**Flag**:
+A visible condition on a **Note** — `low-confidence`, `out-of-range`, or `string-overlap` — signaling review or a placement conflict, identified by icon and label as well as color.
+_Avoid_: warning, error, marker

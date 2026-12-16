@@ -1,0 +1,164 @@
+# RiffTrace Design System
+
+Status: requirements locked from [#7](https://github.com/maniac23/rifftrace/issues/7); palette and icon package settled.
+
+## 1. Visual direction
+
+RiffTrace presents itself as a **studio instrument panel, not a SaaS dashboard**: dense, utilitarian, tablature-first, with restrained tactile/warm-hardware character and chrome that stays out of the score's way.
+
+**Anchors**
+
+- DAW transport/timeline clarity: waveform, playhead, region selection, and transport state.
+- Engraved tablature legibility: notation is the primary content.
+- Hardware-control restraint: compact controls, clear state, minimal ornament.
+
+**Anti-references**
+
+- Consumer music-app "AI" gradient branding, neon/purple signatures, glassmorphism, and card-grid dashboards.
+- Gradients are not banned outright: subtle functional use for depth or state is acceptable; they are not a brand shorthand or decorative chrome.
+
+## 2. Theme model
+
+- Light and dark themes ship together from one token contract.
+- Dark is the default theme; a manual toggle in the Command Bar switches themes and persists locally.
+- Theme is applied via a root `data-theme` attribute (`dark` | `light`).
+- Both themes expose the same semantic token names; components never branch on theme directly.
+- The **Score Surface** follows the active theme through dedicated `score.*` tokens (light ink on a dark surface in dark mode; dark ink on warm paper in light mode). Never place an always-white sheet inside dark chrome.
+
+## 3. Typography
+
+- UI and body: **system sans stack** with **tabular numerals** for BPM, beats, confidence, string/fret, and numeric fields.
+- Notation: alphaTab's bundled music font.
+- No new webfont dependency in the MVP.
+- Define font-family and type-scale tokens so a display/UI face can be swapped later without touching components.
+
+## 4. Spacing and density
+
+- **4px base grid**.
+- Spacing scale: `4, 8, 12, 16, 24, 32, 48`.
+- Compact desktop density:
+  - controls: `28–32px`
+  - Inspector rows: `24–28px`
+  - panel padding: `12–16px`
+
+## 5. Layout and desktop/responsive expectations
+
+Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
+
+**Project landing view**
+
+- **Project List** + **Upload Dropzone**, separate from the Editor.
+
+**Editor workspace**
+
+- **Command Bar** (top): project title, transport, tempo, time signature, quantization, tuning, export.
+- **Main column**: Waveform Player strip above the Tablature Viewport.
+- **Right side**: collapsible Inspector (note list, note editor, position control, flags).
+
+**Viewport behavior**
+
+- `≥1280px`: full layout with the Inspector docked.
+- `1024–1279px`: Inspector collapses to a drawer.
+- `<1024px`: explicit "desktop viewport required" state; no mobile editing commitment.
+
+## 6. Token architecture
+
+Two-layer Tailwind v4 `@theme` contract:
+
+1. **Primitives**: raw color ramps and raw values. Referenced only by semantic tokens.
+2. **Semantic tokens**: names components consume — `surface`, `text`, `border`, `accent`, `flag`, `focus`, `score`, `radius`, `space`, `type`, `elevation`, plus motion tokens.
+
+Rules:
+
+- Components use semantic tokens exclusively, never raw palette values.
+- The active theme is selected by root `data-theme`.
+- Flag tokens always pair with icon and label, never color alone.
+
+## 7. Component inventory
+
+| Group | Components | Notes |
+|---|---|---|
+| App shell | `AppShell`, `CommandBar` | Persistent chrome and top actions |
+| Project landing | `ProjectList`, `ProjectCard`, `UploadDropzone` | Separate landing view |
+| Editor | `WaveformPlayer`, `TablatureViewport`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge` | `WaveformPlayer` wraps wavesurfer.js; `TablatureViewport` renders alphaTab |
+| Musical controls | `TuningPicker`, `CustomTuningDialog`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `AnalysisSettingsPanel` | Reka UI primitives where one fits |
+| Export | `ExportMenu` | Six export formats |
+| Feedback | `ConfirmDialog`, `Toast` / `ErrorBanner`, `Tooltip`, `Popover` | |
+| Base controls | `Button`, `IconButton`, `Select`, `NumberInput`, `Switch`, `Slider` | Reka UI primitives where one fits |
+
+## 8. Accessibility baseline
+
+**WCAG 2.2 AA**:
+
+- Body text contrast `≥ 4.5:1`.
+- Full keyboard operation with a visible, tokenized focus ring.
+- Every control has an accessible label.
+- Flags are never color-only: color + icon + label.
+- Pointer targets at least `24px`.
+- Respect `prefers-reduced-motion`.
+- The DOM Note List / Inspector is the accessible equivalent for alphaTab and wavesurfer rendered content.
+
+## 9. Motion
+
+- Functional motion only.
+- Panel/dialog transitions: `120–160ms`.
+- Playhead and score cursor are driven by real transport state, not decorative animation.
+- `prefers-reduced-motion` disables non-essential transitions.
+
+## 10. Palette — Verdigris Studio
+
+Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selection states, and flag hues reserved exclusively for Flags. The semantic values below are the reference palette for both themes; primitives are derived from them.
+
+### Theme surfaces and text
+
+| Semantic token | Dark (default) | Light | Use |
+|---|---|---|---|
+| `surface.canvas` | `#141311` | `#EFE9DF` | App background |
+| `surface.default` | `#1B1916` | `#F8F3EA` | Panels and main columns |
+| `surface.raised` | `#24211D` | `#FDFAF4` | Cards, docked controls |
+| `surface.overlay` | `#2D2924` | `#FFFDF8` | Dialogs, menus, popovers |
+| `surface.sunken` | `#100F0E` | `#E6DFD2` | Wells, inputs, inactive tracks |
+| `border.subtle` | `#2E2A24` | `#DED5C7` | Dividers |
+| `border.default` | `#403A32` | `#C9BFB0` | Control outlines |
+| `border.strong` | `#5C5448` | `#A79D8D` | Hover/emphasis outlines |
+| `text.primary` | `#EDE8DF` | `#1B1916` | Body and headings (`14.4:1` dark, `15.9:1` light on `surface.default`) |
+| `text.secondary` | `#C4BCAE` | `#4A453C` | Supporting labels (`9.3:1` / `8.6:1`) |
+| `text.muted` | `#A39A8B` | `#655E53` | Metadata (`6.3:1` / `5.8:1`) |
+| `text.disabled` | `#6F685D` | `#8D8578` | Disabled controls only; never active text |
+| `accent` | `#2FA39A` | `#1B6E68` | Selection, active state, interactive emphasis (`5.7:1` / `5.5:1`) |
+| `accent.hover` | `#3CB5AC` | `#155A54` | Accent hover |
+| `accent.active` | `#27877F` | `#124F4A` | Accent pressed |
+| `on-accent` | `#0B1F1D` | `#F8F3EA` | Text/icon on accent fill (`5.6:1` / `5.5:1`) |
+| `focus` | `#6FD6CE` | `#1B6E68` | Focus ring (`10.2:1` / `5.5:1`) |
+
+### Flag tokens
+
+Each Flag uses its base hue for icon/border/fill, its subtle tint for badge backgrounds, and its text hue for labels. Every flag always pairs color with an icon and label.
+
+| Flag | Token prefix | Dark base / subtle / text | Light base / subtle / text |
+|---|---|---|---|
+| `low-confidence` | `flag.low` | `#E0A63A` / `#332A18` / `#E0A63A` | `#7A5200` / `#F4E7C9` / `#7A5200` |
+| `out-of-range` | `flag.out` | `#E5534B` / `#33201D` / `#F08A84` | `#A3281F` / `#F6DDD9` / `#A3281F` |
+| `string-overlap` | `flag.overlap` | `#9B7BFF` / `#2A2440` / `#9B7BFF` | `#5B3FBF` / `#EAE3F8` / `#5B3FBF` |
+
+Dark base red is for graphics/non-text use (`≥3:1`); the lighter `text` hue carries labels at `≥4.5:1`. All badge text pairs meet `≥4.5:1`.
+
+### Score tokens
+
+Dedicated tokens for the theme-bound Score Surface (alphaTab notation); semantic alert colors reuse the flag tokens.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `score.surface` | `#191714` | `#FBF7EF` | Tablature background (dark ink or warm paper) |
+| `score.ink` | `#EDE8DF` | `#1B1916` | Fret numbers and glyphs |
+| `score.ink-muted` | `#A39A8B` | `#655E53` | Measure numbers, secondary notation |
+| `score.line` | `#6F675B` | `#8D8578` | Staff lines, stems, barlines (`≥3:1` on `score.surface`) |
+| `score.cursor` | `#2FA39A` | `#1B6E68` | Playback cursor and beat highlight |
+| `score.selection-bg` | `rgba(47, 163, 154, 0.22)` | `rgba(27, 110, 104, 0.16)` | Selected note/measure background |
+
+## 11. Icons
+
+- **Dependency**: `lucide-vue-next` `1.0.0` (ISC), tree-shakeable named icon imports only.
+- **Single component**: every icon renders through a token-sized `Icon` component (`16px` / `20px` / `24px`; `2px` stroke by default).
+- **One family for chrome**: transport, editing, feedback, and export glyphs come from Lucide. Any missing instrument/notation glyph is added as a local SVG drawn on the same 24px/2px-stroke grid, not from a second icon set.
+- **Accessibility**: icon-only buttons require an accessible label; decorative icons are hidden from assistive technology (`aria-hidden`).
