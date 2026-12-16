@@ -38,7 +38,7 @@ const reviewLabel = computed(() => noteReviewLabel(props.note))
       class="block w-full min-w-0 rounded-[var(--rt-radius-md)] border p-3 text-left transition-colors duration-[var(--rt-motion-fast)]"
       :class="
         props.isSelected
-          ? 'border-accent bg-score-selection-bg shadow-[inset_3px_0_0_var(--rt-accent)]'
+          ? 'border-accent bg-accent/10'
           : 'border-border-subtle bg-surface-sunken/60 hover:border-border-default hover:bg-surface-raised'
       "
       :aria-pressed="props.isSelected"

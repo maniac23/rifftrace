@@ -60,11 +60,6 @@ export const useStudioStore = defineStore('studio', () => {
   const activeStatus = ref<LoadStatus>(LOAD_STATUS.IDLE)
   const activeError = ref<ApiRequestError | null>(null)
   const selectedNoteId = ref<string | null>(null)
-  const selectedNote = computed(() => {
-    const noteId = selectedNoteId.value
-    if (!noteId) return null
-    return activeProject.value?.notes.find((note) => note.id === noteId) ?? null
-  })
 
   const uploadStatus = ref<UploadStatus>(UPLOAD_STATUS.IDLE)
   const uploadProgress = ref(0)
@@ -135,19 +130,19 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
+  function hasActiveNote(noteId: string | null): boolean {
+    return (
+      noteId !== null &&
+      (activeProject.value?.notes.some((note) => note.id === noteId) ?? false)
+    )
+  }
+
   function selectNote(noteId: string | null): void {
-    if (noteId === null) {
-      selectedNoteId.value = null
-      return
-    }
-    const hasNote = activeProject.value?.notes.some((note) => note.id === noteId) ?? false
-    selectedNoteId.value = hasNote ? noteId : null
+    selectedNoteId.value = hasActiveNote(noteId) ? noteId : null
   }
 
   function syncSelectedNote(): void {
-    if (!selectedNoteId.value) return
-    const hasNote = activeProject.value?.notes.some((note) => note.id === selectedNoteId.value)
-    if (!hasNote) selectedNoteId.value = null
+    if (!hasActiveNote(selectedNoteId.value)) selectedNoteId.value = null
   }
 
   function openProject(projectId: string): void {
@@ -259,7 +254,6 @@ export const useStudioStore = defineStore('studio', () => {
     activeStatus,
     activeError,
     selectedNoteId,
-    selectedNote,
     uploadStatus,
     uploadProgress,
     uploadFileName,

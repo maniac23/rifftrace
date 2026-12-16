@@ -7,10 +7,14 @@ import {
   RefreshCw,
   ScrollText,
 } from 'lucide-vue-next'
-import { findNoteForAlphaTabNote, projectToAlphaTex } from '~/lib/alphatex'
+import {
+  alphaTabModelStringForProjectString,
+  findNoteForAlphaTabNote,
+  projectToAlphaTex,
+  roundBeatToAlphaTexGrid,
+} from '~/lib/alphatex'
 import { formatMeasureCountLabel } from '~/lib/notes'
 import type { Project } from '~/lib/schemas'
-import { useStudioStore } from '~/stores/studio'
 
 const props = withDefaults(
   defineProps<{
@@ -21,8 +25,6 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ 'select-note': [noteId: string] }>()
-
-const store = useStudioStore()
 
 interface AlphaTabRect {
   x: number
@@ -58,12 +60,9 @@ interface AlphaTabLookupLike {
   }>
 }
 
-interface BeatGeometry {
+interface NoteGeometry {
   beat: number
   rect: AlphaTabRect
-}
-
-interface NoteGeometry extends BeatGeometry {
   string: number | undefined
   fret: number | undefined
 }
@@ -92,10 +91,13 @@ const EMPTY_ANNOTATIONS: AnnotationLayout = {
 }
 
 const ALPHATAB_TICKS_PER_QUARTER = 960
-const ALPHATAB_STRING_NUMBER_SUM = 7
 const RESIZE_DEBOUNCE_MS = 160
 const TEX_DEBOUNCE_MS = 70
 const NOTE_SELECTION_PADDING = 4
+const NOTE_SELECTION_MIN_WIDTH = 14
+const NOTE_SELECTION_MIN_HEIGHT = 18
+// Tick/second conversions can introduce tiny float noise in rendered beat positions.
+const BEAT_MATCH_EPSILON = 0.01
 
 const host = ref<HTMLDivElement | null>(null)
 const scrollContainer = ref<HTMLDivElement | null>(null)
@@ -108,7 +110,6 @@ const texResult = computed(() => projectToAlphaTex(props.project))
 const omittedNotes = computed(() => texResult.value.omittedNotes)
 const omittedCount = computed(() => omittedNotes.value.length)
 const measureCount = computed(() => texResult.value.measureCount)
-const voiceCount = computed(() => texResult.value.voiceCount)
 const selectedNote = computed(
   () => props.project.notes.find((note) => note.id === props.selectedNoteId) ?? null,
 )
@@ -139,11 +140,11 @@ type AlphaTabScoreResources = NonNullable<NonNullable<AlphaTabSettings['display'
 let api: AlphaTabApiInstance | null = null
 let isDisposed = false
 let initSequence = 0
-let latestTex = texResult.value.tex
 let pendingPlaybackTime: number | null = null
 let applyTimer: ReturnType<typeof setTimeout> | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
+let themeObserver: MutationObserver | null = null
 let lastHostWidth = 0
 
 function readToken(name: string): string {
@@ -224,13 +225,13 @@ function expandRect(rect: AlphaTabRect): SelectionRect {
   return {
     left: rect.x - NOTE_SELECTION_PADDING,
     top: rect.y - NOTE_SELECTION_PADDING,
-    width: Math.max(rect.w, 14) + NOTE_SELECTION_PADDING * 2,
-    height: Math.max(rect.h, 18) + NOTE_SELECTION_PADDING * 2,
+    width: Math.max(rect.w, NOTE_SELECTION_MIN_WIDTH) + NOTE_SELECTION_PADDING * 2,
+    height: Math.max(rect.h, NOTE_SELECTION_MIN_HEIGHT) + NOTE_SELECTION_PADDING * 2,
   }
 }
 
 function updateAnnotations(): void {
-  if (!api || isLoading.value || isRendering.value || renderError.value) {
+  if (!api || !isShowingAnnotations.value) {
     annotations.value = EMPTY_ANNOTATIONS
     return
   }
@@ -242,7 +243,6 @@ function updateAnnotations(): void {
 
   let planeWidth = 0
   let planeHeight = 0
-  const beats: BeatGeometry[] = []
   const notes: NoteGeometry[] = []
 
   for (const system of lookup.staffSystems) {
@@ -254,13 +254,12 @@ function updateAnnotations(): void {
       for (const bar of masterBar.bars ?? []) {
         for (const beatBounds of bar.beats ?? []) {
           const rect = beatBounds.visualBounds
-          const ticks = beatBounds.beat?.absolutePlaybackStart
           if (!rect) continue
           planeWidth = Math.max(planeWidth, rect.x + rect.w)
           planeHeight = Math.max(planeHeight, rect.y + rect.h)
+          const ticks = beatBounds.beat?.absolutePlaybackStart
           if (ticks == null) continue
           const beat = ticks / ALPHATAB_TICKS_PER_QUARTER
-          beats.push({ beat, rect })
           for (const noteBounds of beatBounds.notes ?? []) {
             const noteRect = noteBounds.noteHeadBounds
             if (!noteRect) continue
@@ -280,38 +279,17 @@ function updateAnnotations(): void {
 
   let selectedRect: SelectionRect | null = null
   const selected = selectedNote.value
-  if (selected?.position) {
-    const modelString = ALPHATAB_STRING_NUMBER_SUM - selected.position.string
-    const targetBeat = Math.round(selected.startBeat * 4) / 4
-    const match =
-      notes.find(
-        (candidate) =>
-          candidate.string === modelString &&
-          candidate.fret === selected.position!.fret &&
-          Math.abs(candidate.beat - targetBeat) < 0.01,
-      ) ??
-      notes.find(
-        (candidate) =>
-          candidate.string === modelString &&
-          candidate.fret === selected.position!.fret &&
-          Math.abs(candidate.beat - targetBeat) <= 0.26,
-      )
-    if (match) {
-      selectedRect = expandRect(match.rect)
-    } else {
-      let nearest: BeatGeometry | null = null
-      let nearestDistance = Number.POSITIVE_INFINITY
-      for (const candidate of beats) {
-        const distance = Math.abs(candidate.beat - targetBeat)
-        if (distance < nearestDistance) {
-          nearest = candidate
-          nearestDistance = distance
-        }
-      }
-      if (nearest && nearestDistance <= 0.5) {
-        selectedRect = expandRect(nearest.rect)
-      }
-    }
+  const selectedPosition = selected?.position
+  if (selected && selectedPosition) {
+    const modelString = alphaTabModelStringForProjectString(selectedPosition.string)
+    const targetBeat = roundBeatToAlphaTexGrid(selected.startBeat)
+    const match = notes.find(
+      (candidate) =>
+        candidate.string === modelString &&
+        candidate.fret === selectedPosition.fret &&
+        Math.abs(candidate.beat - targetBeat) < BEAT_MATCH_EPSILON,
+    )
+    if (match) selectedRect = expandRect(match.rect)
   }
 
   annotations.value = {
@@ -342,7 +320,7 @@ function applyTex(): void {
   if (savedTime !== null) pendingPlaybackTime = savedTime
   renderError.value = null
   try {
-    api.tex(latestTex)
+    api.tex(texResult.value.tex)
   } catch (error) {
     setRenderError(error)
   }
@@ -393,7 +371,6 @@ async function initApi(): Promise<void> {
   isRendering.value = false
   renderError.value = null
   host.value.replaceChildren()
-  latestTex = texResult.value.tex
 
   try {
     const alphaTab = await import('@coderline/alphatab')
@@ -416,7 +393,7 @@ async function initApi(): Promise<void> {
       setRenderError(error)
     })
     instance.noteMouseDown.on((note) => {
-      if (isLoading.value || isRendering.value || renderError.value) return
+      if (!isShowingAnnotations.value) return
       const ticks = note.beat?.absolutePlaybackStart
       if (typeof ticks !== 'number') return
       const matched = findNoteForAlphaTabNote(props.project, {
@@ -436,8 +413,7 @@ async function initApi(): Promise<void> {
 
 watch(
   () => texResult.value.tex,
-  (nextTex) => {
-    latestTex = nextTex
+  () => {
     scheduleTex()
   },
 )
@@ -449,19 +425,21 @@ watch(
   },
 )
 
-// Theme switches change CSS variable values, so rebuild the renderer with fresh resources.
-watch(
-  () => store.theme,
-  () => {
-    void initApi()
-  },
-)
-
 onMounted(() => {
   void initApi()
   if (host.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(onHostResize)
     resizeObserver.observe(host.value)
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    // Theme switches change root data-theme tokens, so rebuild alphaTab with fresh resources.
+    themeObserver = new MutationObserver(() => {
+      void initApi()
+    })
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
   }
 })
 
@@ -469,6 +447,8 @@ onBeforeUnmount(() => {
   isDisposed = true
   resizeObserver?.disconnect()
   resizeObserver = null
+  themeObserver?.disconnect()
+  themeObserver = null
   if (resizeTimer) clearTimeout(resizeTimer)
   resizeTimer = null
   teardownApi()
@@ -498,8 +478,7 @@ onBeforeUnmount(() => {
           Tablature
         </h2>
         <span class="hidden truncate text-[11px] text-text-muted sm:inline">
-          {{ formatMeasureCountLabel(measureCount) }} · {{ voiceCount }}
-          {{ voiceCount === 1 ? 'voice' : 'voices' }}
+          {{ formatMeasureCountLabel(measureCount) }} · Single voice
         </span>
       </div>
       <span

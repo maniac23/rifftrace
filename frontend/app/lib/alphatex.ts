@@ -18,10 +18,10 @@ export interface AlphaTabNoteTarget {
 }
 
 // alphaTab numbers strings from the lowest string upward, opposite the Project contract.
-const ALPHATAB_STRING_NUMBER_SUM = 7
+const STRING_NUMBER_SUM = 7
 
 const GRID_UNITS_PER_BEAT = 4
-const GRID_UNITS_PER_QUARTER = 16
+const GRID_UNITS_PER_WHOLE = 16
 const MIN_NOTE_UNITS = 1
 const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
@@ -51,9 +51,21 @@ function beatsToUnits(beats: number): number {
   return Math.round(beats * GRID_UNITS_PER_BEAT)
 }
 
+export function roundBeatToAlphaTexGrid(beat: number): number {
+  return beatsToUnits(beat) / GRID_UNITS_PER_BEAT
+}
+
+export function alphaTabModelStringForProjectString(projectString: number): number {
+  return STRING_NUMBER_SUM - projectString
+}
+
+export function projectStringForAlphaTabModelString(modelString: number): number {
+  return STRING_NUMBER_SUM - modelString
+}
+
 function measureUnits(project: Project): number {
   return (
-    (project.timeSignature.numerator * GRID_UNITS_PER_QUARTER) /
+    (project.timeSignature.numerator * GRID_UNITS_PER_WHOLE) /
     project.timeSignature.denominator
   )
 }
@@ -183,7 +195,7 @@ export function findNoteForAlphaTabNote(
   project: Project,
   target: AlphaTabNoteTarget,
 ): Note | null {
-  const projectString = ALPHATAB_STRING_NUMBER_SUM - target.string
+  const projectString = projectStringForAlphaTabModelString(target.string)
   const targetUnits = beatsToUnits(target.beat)
   const candidates = buildSpans(project.notes).filter(
     (span) =>
