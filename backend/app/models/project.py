@@ -212,6 +212,10 @@ class Project(ApiModel):
         return trimmed
 
 
+class ProjectUpdate(ApiModel):
+    title: str | None = None
+
+
 class ProjectSummary(ApiModel):
     id: str
     title: str

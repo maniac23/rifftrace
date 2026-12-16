@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { ChevronRight, FileAudio } from 'lucide-vue-next'
+import { ChevronRight, FileAudio, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed } from 'vue'
-import {
-  formatDuration,
-  formatTempo,
-  formatTimestamp,
-} from '~/lib/format'
+import { formatDuration, formatTempo, formatTimestamp } from '~/lib/format'
 import type { ProjectSummary } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
 const props = defineProps<{ project: ProjectSummary }>()
+const emit = defineEmits<{
+  rename: [project: ProjectSummary]
+  delete: [project: ProjectSummary]
+}>()
+
 const store = useStudioStore()
 
 const noteLabel = computed(
@@ -18,11 +19,14 @@ const noteLabel = computed(
 </script>
 
 <template>
-  <article class="min-w-0">
+  <article
+    class="rt-panel flex min-w-0 items-start gap-2 rounded-[var(--rt-radius-md)] p-3 transition-colors duration-[var(--rt-motion-fast)] focus-within:border-border-strong hover:border-border-strong"
+  >
     <button
       type="button"
-      class="rt-panel flex w-full min-w-0 items-start gap-3 rounded-[var(--rt-radius-md)] p-3 text-left transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong"
+      class="flex min-w-0 flex-1 items-start gap-3 rounded-[var(--rt-radius-sm)] text-left"
       :data-project-id="props.project.id"
+      :aria-label="`Open ${props.project.title}`"
       @click="store.openProject(props.project.id)"
     >
       <span
@@ -33,12 +37,12 @@ const noteLabel = computed(
       <span class="min-w-0 flex-1">
         <span class="flex items-start justify-between gap-2">
           <span
-            class="min-w-0 break-words text-[13px] font-semibold leading-5 text-text-primary"
+            class="line-clamp-2 min-w-0 break-words text-[13px] font-semibold leading-5 text-text-primary"
             :title="props.project.title"
           >
             {{ props.project.title }}
           </span>
-          <Icon :icon="ChevronRight" :size="16" class="mt-0.5 text-text-muted" />
+          <Icon :icon="ChevronRight" :size="16" class="mt-0.5 shrink-0 text-text-muted" />
         </span>
         <span class="mt-0.5 block truncate text-xs text-text-muted">
           {{ props.project.originalFilename }} · {{ props.project.format.toUpperCase() }}
@@ -54,5 +58,26 @@ const noteLabel = computed(
         </span>
       </span>
     </button>
+
+    <div class="flex shrink-0 items-center gap-1">
+      <IconButton
+        :label="`Rename ${props.project.title}`"
+        variant="ghost"
+        size="sm"
+        :data-testid="`rename-project-${props.project.id}`"
+        @click="emit('rename', props.project)"
+      >
+        <Icon :icon="Pencil" :size="16" />
+      </IconButton>
+      <IconButton
+        :label="`Delete ${props.project.title}`"
+        variant="ghost"
+        size="sm"
+        :data-testid="`delete-project-${props.project.id}`"
+        @click="emit('delete', props.project)"
+      >
+        <Icon :icon="Trash2" :size="16" />
+      </IconButton>
+    </div>
   </article>
 </template>

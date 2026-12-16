@@ -291,3 +291,107 @@ def test_analysis_failure_returns_analysis_failed_and_leaves_no_project(data_dir
             "error": {"code": "ANALYSIS_FAILED", "message": "Audio analysis failed."}
         }
         assert failing_client.get("/api/projects").json() == []
+
+
+def test_patch_project_updates_title_persists_and_reorders(client, data_dir, upload_wav):
+    first = upload_wav(filename="first.wav").json()
+    second = upload_wav(filename="second.mp3", content_type="audio/mpeg").json()
+    assert [item["id"] for item in client.get("/api/projects").json()] == [
+        second["id"],
+        first["id"],
+    ]
+
+    response = client.patch(
+        f"/api/projects/{first['id']}",
+        json={"title": "  Renamed riff  "},
+    )
+
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["title"] == "Renamed riff"
+    assert updated["id"] == first["id"]
+    assert updated["createdAt"] == first["createdAt"]
+    assert updated["updatedAt"] > first["updatedAt"]
+    assert updated["audio"] == first["audio"]
+    assert updated["tuning"] == first["tuning"]
+    assert updated["notes"] == first["notes"]
+
+    stored = json.loads(
+        (data_dir / "projects" / first["id"] / "project.json").read_text(encoding="utf-8")
+    )
+    assert stored == updated
+    assert (data_dir / "projects" / first["id"] / "source.wav").is_file()
+
+    summaries = client.get("/api/projects").json()
+    assert [item["id"] for item in summaries] == [first["id"], second["id"]]
+    assert summaries[0]["title"] == "Renamed riff"
+    assert summaries[0]["updatedAt"] == updated["updatedAt"]
+
+    restarted_app = create_app(data_dir=data_dir, tempo_detector=fake_tempo_detector)
+    with TestClient(restarted_app) as restarted_client:
+        assert restarted_client.get(f"/api/projects/{first['id']}").json() == updated
+
+
+def test_patch_project_validates_title_and_missing_project(client, upload_wav):
+    project = upload_wav().json()
+    missing = client.patch("/api/projects/proj_missing", json={"title": "New title"})
+    assert missing.status_code == 404
+    assert missing.json() == {
+        "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
+    }
+    missing_invalid = client.patch("/api/projects/proj_missing", json={"title": ""})
+    assert missing_invalid.status_code == 404
+    assert missing_invalid.json() == missing.json()
+
+    for title in ("", "   ", "x" * 81):
+        response = client.patch(f"/api/projects/{project['id']}", json={"title": title})
+        assert response.status_code == 422, (title, response.text)
+        payload = response.json()
+        assert payload["error"]["code"] == "VALIDATION_ERROR"
+        assert payload["error"]["message"] == "Invalid project settings."
+        assert payload["error"]["details"]
+        assert "title" in " ".join(payload["error"]["details"])
+
+    not_string = client.patch(f"/api/projects/{project['id']}", json={"title": 123})
+    assert not_string.status_code == 422
+    assert not_string.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert "title" in " ".join(not_string.json()["error"]["details"])
+
+    assert client.get(f"/api/projects/{project['id']}").json()["title"] == "riff"
+
+    boundary = client.patch(f"/api/projects/{project['id']}", json={"title": "y" * 80})
+    assert boundary.status_code == 200
+    assert boundary.json()["title"] == "y" * 80
+
+
+def test_delete_project_removes_directory_and_audio_assets(client, data_dir, upload_wav):
+    first = upload_wav(filename="keep.wav").json()
+    second = upload_wav(filename="remove.wav").json()
+    second_dir = data_dir / "projects" / second["id"]
+    assert (second_dir / "project.json").is_file()
+    assert (second_dir / "source.wav").is_file()
+
+    response = client.delete(f"/api/projects/{second['id']}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert not second_dir.exists()
+    assert [item["id"] for item in client.get("/api/projects").json()] == [first["id"]]
+    assert (data_dir / "projects" / first["id"] / "source.wav").is_file()
+
+    for method in (client.get, client.delete):
+        missing = method(f"/api/projects/{second['id']}")
+        assert missing.status_code == 404
+        assert missing.json() == {
+            "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
+        }
+
+    missing_patch = client.patch(f"/api/projects/{second['id']}", json={"title": "Nope"})
+    assert missing_patch.status_code == 404
+    assert missing_patch.json() == {
+        "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
+    }
+    missing_delete = client.delete("/api/projects/proj_missing")
+    assert missing_delete.status_code == 404
+    assert missing_delete.json() == {
+        "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
+    }

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
@@ -21,6 +21,7 @@ from app.models.project import (
     HealthResponse,
     Project,
     ProjectSummary,
+    ProjectUpdate,
     QuantizationSettings,
     Tempo,
     TimeSignature,
@@ -46,8 +47,23 @@ from app.storage.projects import ProjectStore
 router = APIRouter(prefix="/api")
 
 
+def _format_utc_iso(value: datetime) -> str:
+    return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def _utc_now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return _format_utc_iso(datetime.now(UTC))
+
+
+def _next_updated_at(previous: str) -> str:
+    now = datetime.now(UTC)
+    try:
+        previous_time = datetime.fromisoformat(previous.replace("Z", "+00:00"))
+    except ValueError:
+        previous_time = None
+    if previous_time is not None and now <= previous_time:
+        now = previous_time + timedelta(milliseconds=1)
+    return _format_utc_iso(now)
 
 
 def _validation_error(details: list[str]) -> ApiError:
@@ -216,6 +232,29 @@ def list_projects(request: Request) -> list[ProjectSummary]:
 def get_project(project_id: str, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     return store.load_project(project_id)
+
+
+@router.patch("/projects/{project_id}", response_model=Project)
+def update_project(project_id: str, payload: ProjectUpdate, request: Request) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    if payload.title is None:
+        raise _validation_error(["title: is required."])
+    trimmed = payload.title.strip()
+    if not 1 <= len(trimmed) <= 80:
+        raise _validation_error(["title: must be 1-80 trimmed characters."])
+    updated = project.model_copy(
+        update={"title": trimmed, "updatedAt": _next_updated_at(project.updatedAt)}
+    )
+    store.save_project(updated)
+    return updated
+
+
+@router.delete("/projects/{project_id}", status_code=204, response_class=Response)
+def delete_project(project_id: str, request: Request) -> Response:
+    store: ProjectStore = request.app.state.store
+    store.delete_project(project_id)
+    return Response(status_code=204)
 
 
 @router.post("/projects", response_model=Project, status_code=201)

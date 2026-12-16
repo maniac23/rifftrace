@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { FolderOpen, RefreshCw, Search, SearchX } from 'lucide-vue-next'
+import { FolderOpen, RefreshCw, Search, SearchX, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
 import { matchesProjectSearch } from '~/lib/format'
+import type { ProjectSummary } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
 const searchQuery = ref('')
 const errorMeta = useApiErrorMeta(() => store.libraryError)
+const renameOpen = ref(false)
+const renameTarget = ref<ProjectSummary | null>(null)
+const deleteOpen = ref(false)
+const deleteTarget = ref<ProjectSummary | null>(null)
 
 const filteredProjects = computed(() =>
   store.projects.filter((project) => matchesProjectSearch(project, searchQuery.value)),
@@ -15,6 +20,16 @@ const filteredProjects = computed(() =>
 
 function clearSearch(): void {
   searchQuery.value = ''
+}
+
+function openRename(project: ProjectSummary): void {
+  renameTarget.value = project
+  renameOpen.value = true
+}
+
+function openDelete(project: ProjectSummary): void {
+  deleteTarget.value = project
+  deleteOpen.value = true
 }
 </script>
 
@@ -32,7 +47,10 @@ function clearSearch(): void {
         </p>
       </div>
 
-      <div v-if="store.libraryStatus === 'ready' && store.projects.length > 0" class="relative min-w-0">
+      <div
+        v-if="store.libraryStatus === 'ready' && store.projects.length > 0"
+        class="relative min-w-0"
+      >
         <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-text-muted">
           <Icon :icon="Search" :size="16" />
         </span>
@@ -41,8 +59,20 @@ function clearSearch(): void {
           type="search"
           placeholder="Search projects…"
           aria-label="Search projects"
-          class="h-8 w-48 max-w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken pl-8 pr-2 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent"
+          class="h-8 w-48 max-w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken pl-8 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent"
+          :class="searchQuery ? 'pr-8' : 'pr-2'"
+          data-testid="project-search"
         >
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[var(--rt-radius-sm)] text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary"
+          aria-label="Clear search"
+          data-testid="search-clear"
+          @click="clearSearch()"
+        >
+          <Icon :icon="X" :size="16" />
+        </button>
       </div>
     </div>
 
@@ -87,6 +117,8 @@ function clearSearch(): void {
           v-for="project in filteredProjects"
           :key="project.id"
           :project="project"
+          @rename="openRename"
+          @delete="openDelete"
         />
       </div>
       <EmptyState
@@ -98,5 +130,8 @@ function clearSearch(): void {
         <Button variant="secondary" size="sm" @click="clearSearch()">Clear search</Button>
       </EmptyState>
     </template>
+
+    <RenameProjectDialog v-model:open="renameOpen" :project="renameTarget" />
+    <DeleteProjectDialog v-model:open="deleteOpen" :project="deleteTarget" />
   </section>
 </template>

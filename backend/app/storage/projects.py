@@ -44,19 +44,42 @@ class ProjectStore:
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
 
-    def finalize_project(self, project: Project, staging: Path) -> None:
-        project_json = staging / "project.json"
-        temp_json = staging / ".project.json.tmp"
+    @staticmethod
+    def _write_project_file(directory: Path, project: Project) -> None:
+        project_json = directory / "project.json"
+        temp_json = directory / ".project.json.tmp"
         temp_json.write_text(
             json.dumps(project.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         os.replace(temp_json, project_json)
 
+    def finalize_project(self, project: Project, staging: Path) -> None:
+        self._write_project_file(staging, project)
         final_dir = self.projects_dir / project.id
         if final_dir.exists():
             raise FileExistsError(f"Project directory already exists: {project.id}")
         os.rename(staging, final_dir)
+
+    def save_project(self, project: Project) -> None:
+        project_dir = self._project_dir(project.id)
+        if not (project_dir / "project.json").is_file():
+            raise ApiError("PROJECT_NOT_FOUND")
+        try:
+            self._write_project_file(project_dir, project)
+        except OSError:
+            raise ApiError("INTERNAL_ERROR") from None
+
+    def delete_project(self, project_id: str) -> None:
+        project_dir = self._project_dir(project_id)
+        if not (project_dir / "project.json").is_file():
+            raise ApiError("PROJECT_NOT_FOUND")
+        try:
+            shutil.rmtree(project_dir)
+        except FileNotFoundError:
+            raise ApiError("PROJECT_NOT_FOUND") from None
+        except OSError:
+            raise ApiError("INTERNAL_ERROR") from None
 
     def _project_dir(self, project_id: str) -> Path:
         if not project_id or "/" in project_id or "\\" in project_id or project_id.startswith("."):

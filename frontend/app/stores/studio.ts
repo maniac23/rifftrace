@@ -1,7 +1,15 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ApiRequestError, createProject, fetchProject, fetchProjects } from '~/lib/api'
+import {
+  ApiRequestError,
+  createProject,
+  deleteProject as deleteProjectRequest,
+  fetchProject,
+  fetchProjects,
+  updateProjectTitle,
+} from '~/lib/api'
 import { ERROR_CODES, THEME_STORAGE_KEY, THEMES, type Theme } from '~/lib/constants'
+import { projectToSummary } from '~/lib/project'
 import type { Project, ProjectSummary } from '~/lib/schemas'
 import { validateAudioUpload } from '~/lib/upload'
 
@@ -13,6 +21,13 @@ const LOAD_STATUS = { IDLE: 'idle', LOADING: 'loading', READY: 'ready', ERROR: '
 type LoadStatus = (typeof LOAD_STATUS)[keyof typeof LOAD_STATUS]
 const UPLOAD_STATUS = { IDLE: 'idle', UPLOADING: 'uploading', ANALYZING: 'analyzing', FAILED: 'failed' } as const
 type UploadStatus = (typeof UPLOAD_STATUS)[keyof typeof UPLOAD_STATUS]
+
+function sortByUpdatedAt(projects: ProjectSummary[]): ProjectSummary[] {
+  return [...projects].sort((a, b) => {
+    const timeDifference = Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+    return timeDifference !== 0 ? timeDifference : b.id.localeCompare(a.id)
+  })
+}
 
 function toApiError(error: unknown): ApiRequestError {
   if (error instanceof ApiRequestError) return error
@@ -119,6 +134,34 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
+  async function renameProject(projectId: string, title: string): Promise<Project> {
+    const updated = await updateProjectTitle(apiBase, projectId, title)
+    if (projects.value.some((project) => project.id === projectId)) {
+      const summary = projectToSummary(updated)
+      projects.value = sortByUpdatedAt(
+        projects.value.map((project) => (project.id === projectId ? summary : project)),
+      )
+    }
+    if (activeProjectId.value === projectId) {
+      activeProject.value = updated
+    }
+    return updated
+  }
+
+  async function deleteProject(projectId: string): Promise<void> {
+    await deleteProjectRequest(apiBase, projectId)
+    projects.value = projects.value.filter((project) => project.id !== projectId)
+    libraryError.value = null
+    libraryStatus.value = projects.value.length === 0 ? LIBRARY_STATUS.EMPTY : LIBRARY_STATUS.READY
+    if (activeProjectId.value === projectId) {
+      activeProjectId.value = null
+      activeProject.value = null
+      activeStatus.value = LOAD_STATUS.IDLE
+      activeError.value = null
+      view.value = VIEWS.LIBRARY
+    }
+  }
+
   function goToLibrary(): void {
     view.value = VIEWS.LIBRARY
     activeProjectId.value = null
@@ -191,6 +234,8 @@ export const useStudioStore = defineStore('studio', () => {
     loadProjects,
     openProject,
     retryActiveProject,
+    renameProject,
+    deleteProject,
     goToLibrary,
     uploadFile,
     retryUpload,
