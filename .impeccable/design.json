@@ -1,0 +1,369 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T10:19:36.511Z",
+  "title": "Design System: RiffTrace",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Verdigris Signal",
+        "canonical": "#2fa39a",
+        "tonalRamp": [
+          "#173633",
+          "#25625d",
+          "#319089",
+          "#3bc1b6",
+          "#66d0c8",
+          "#95dbd5",
+          "#c2e8e5",
+          "#edf7f7"
+        ]
+      },
+      "surface-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Charcoal Canvas",
+        "canonical": "#141311",
+        "tonalRamp": [
+          "#292724",
+          "#48453f",
+          "#67635a",
+          "#878174",
+          "#a39d93",
+          "#bdbab3",
+          "#d8d6d2",
+          "#f3f3f1"
+        ]
+      },
+      "surface-default": {
+        "role": "neutral",
+        "displayName": "Warm Charcoal Panel",
+        "canonical": "#1b1916",
+        "tonalRamp": [
+          "#292723",
+          "#49453e",
+          "#696258",
+          "#8a8071",
+          "#a59d91",
+          "#beb9b2",
+          "#d9d6d2",
+          "#f3f2f1"
+        ]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Bone Ink",
+        "canonical": "#ede8df",
+        "tonalRamp": [
+          "#2e291e",
+          "#534834",
+          "#796749",
+          "#a0875c",
+          "#b6a380",
+          "#cabda6",
+          "#dfd8cc",
+          "#f5f3f0"
+        ]
+      },
+      "flag-low-base": {
+        "role": "warning",
+        "displayName": "Amber Low-confidence",
+        "canonical": "#e0a63a",
+        "tonalRamp": [
+          "#3b2c12",
+          "#6b4f1b",
+          "#9f7322",
+          "#d69826",
+          "#e1b055",
+          "#e6c68a",
+          "#eeddbc",
+          "#f9f4eb"
+        ]
+      },
+      "flag-out-base": {
+        "role": "danger",
+        "displayName": "Red Out-of-range",
+        "canonical": "#e5534b",
+        "tonalRamp": [
+          "#3b1311",
+          "#6c1f1a",
+          "#a12720",
+          "#d82d23",
+          "#e35a53",
+          "#e78e89",
+          "#efbebc",
+          "#f9eceb"
+        ]
+      },
+      "flag-overlap-base": {
+        "role": "tertiary",
+        "displayName": "Violet String-overlap",
+        "canonical": "#9b7bff",
+        "tonalRamp": [
+          "#180a43",
+          "#270d7a",
+          "#340bb6",
+          "#3f05f7",
+          "#693afb",
+          "#9779f7",
+          "#c4b3f7",
+          "#ede9fc"
+        ]
+      },
+      "score-surface": {
+        "role": "neutral",
+        "displayName": "Score Charcoal",
+        "canonical": "#191714",
+        "tonalRamp": [
+          "#292723",
+          "#49453d",
+          "#6a6257",
+          "#8b8070",
+          "#a69d90",
+          "#bfb9b1",
+          "#d9d6d1",
+          "#f3f2f1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Workspace Display",
+        "purpose": "Editor project title and library heading at 19px/24px semibold."
+      },
+      "numeric": {
+        "displayName": "Numeric Readout",
+        "purpose": "Selected-note concert pitch and prominent tabular values."
+      },
+      "body": {
+        "displayName": "Body Copy",
+        "purpose": "Default application prose and helper text at 14px/1.45."
+      },
+      "control": {
+        "displayName": "Control Type",
+        "purpose": "Buttons, selects, and numeric fields at 13px weight 500."
+      },
+      "label": {
+        "displayName": "Section Label",
+        "purpose": "Uppercase panel eyebrows at 10.5px weight 600."
+      },
+      "badge": {
+        "displayName": "Badge & Chip",
+        "purpose": "Compact status and metadata labels at 11px weight 500."
+      },
+      "mono": {
+        "displayName": "Keycap Mono",
+        "purpose": "Keyboard shortcut keycaps in monospace at 10px."
+      }
+    },
+    "shadows": [
+      {
+        "name": "panel-dark",
+        "value": "0 12px 32px rgba(0, 0, 0, 0.34)",
+        "purpose": "Docked Inspector, score surface, waveform/transport strips, and compact floating panels in dark theme."
+      },
+      {
+        "name": "panel-light",
+        "value": "0 12px 28px rgba(61, 51, 37, 0.12)",
+        "purpose": "The panel shadow in the warm-paper light theme."
+      },
+      {
+        "name": "overlay-dark",
+        "value": "0 24px 64px rgba(0, 0, 0, 0.5)",
+        "purpose": "Dialogs, popovers, shortcut sheets, and toasts in dark theme."
+      },
+      {
+        "name": "overlay-light",
+        "value": "0 24px 56px rgba(61, 51, 37, 0.2)",
+        "purpose": "The overlay shadow in the warm-paper light theme."
+      },
+      {
+        "name": "brand-rim",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.18)",
+        "purpose": "Single highlight on the Command Bar verdigris brand tile; never a repeated glass treatment."
+      }
+    ],
+    "motion": [
+      {
+        "name": "motion-fast",
+        "value": "120ms",
+        "purpose": "Hover, press, border, and color feedback for compact controls."
+      },
+      {
+        "name": "motion-panel",
+        "value": "160ms",
+        "purpose": "Compact panel reveal and functional state feedback."
+      },
+      {
+        "name": "motion-collapse",
+        "value": "280ms",
+        "purpose": "Inspector grid-track and gap collapse/expand."
+      },
+      {
+        "name": "motion-disclosure",
+        "value": "350ms",
+        "purpose": "Transcription settings disclosure height and chevron rotation."
+      },
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "Default functional movement easing."
+      },
+      {
+        "name": "ease-collapse",
+        "value": "cubic-bezier(0.77, 0, 0.175, 1)",
+        "purpose": "Purposeful in-out track movement for Inspector collapse."
+      },
+      {
+        "name": "ease-out-soft",
+        "value": "cubic-bezier(0.215, 0.61, 0.355, 1)",
+        "purpose": "Soft reveal easing for settings disclosure and chevron rotation."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action for the main verb in a panel or flow, such as Play or Add note.",
+      "html": "<button class=\"ds-btn ds-btn--primary\" type=\"button\">\n  <svg class=\"ds-btn__icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"currentColor\" aria-hidden=\"true\">\n    <path d=\"M8 5v14l11-7z\"/>\n  </svg>\n  Play\n</button>",
+      "css": ".ds-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 32px;\n  padding: 0 12px;\n  border: 1px solid transparent;\n  border-radius: var(--rt-radius-md, 6px);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-btn:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n}\n.ds-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.ds-btn__icon {\n  flex-shrink: 0;\n}\n.ds-btn--primary {\n  background-color: var(--rt-accent, #2fa39a);\n  color: var(--rt-on-accent, #0b1f1d);\n}\n.ds-btn--primary:hover {\n  background-color: var(--rt-accent-hover, #3cb5ac);\n}\n.ds-btn--primary:active {\n  background-color: var(--rt-accent-active, #27877f);\n}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default neutral action on a raised warm surface with a 1px outline.",
+      "html": "<button class=\"ds-btn ds-btn--secondary\" type=\"button\">\n  <svg class=\"ds-btn__icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n    <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>\n    <path d=\"m7 10 5 5 5-5\"/>\n    <path d=\"M12 15V3\"/>\n  </svg>\n  Export\n</button>",
+      "css": ".ds-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 32px;\n  padding: 0 12px;\n  border: 1px solid transparent;\n  border-radius: var(--rt-radius-md, 6px);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-btn:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n}\n.ds-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.ds-btn__icon {\n  flex-shrink: 0;\n}\n.ds-btn--secondary {\n  background-color: var(--rt-surface-raised, #24211d);\n  color: var(--rt-text-primary, #ede8df);\n  border-color: var(--rt-border-default, #403a32);\n}\n.ds-btn--secondary:hover {\n  background-color: var(--rt-surface-overlay, #2d2924);\n  border-color: var(--rt-border-strong, #5c5448);\n}\n.ds-btn--secondary:active {\n  background-color: var(--rt-surface-sunken, #100f0e);\n}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action in the out-of-range flag palette; never used for ordinary actions.",
+      "html": "<button class=\"ds-btn ds-btn--danger\" type=\"button\">\n  <svg class=\"ds-btn__icon\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n    <path d=\"M3 6h18\"/>\n    <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/>\n    <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>\n    <path d=\"M10 11v6\"/>\n    <path d=\"M14 11v6\"/>\n  </svg>\n  Delete note\n</button>",
+      "css": ".ds-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 32px;\n  padding: 0 12px;\n  border: 1px solid transparent;\n  border-radius: var(--rt-radius-md, 6px);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  font-size: 13px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-btn:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n}\n.ds-btn:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.ds-btn__icon {\n  flex-shrink: 0;\n}\n.ds-btn--danger {\n  background-color: var(--rt-flag-out-subtle, #33201d);\n  color: var(--rt-flag-out-text, #f08a84);\n  border-color: var(--rt-flag-out-base, #e5534b);\n}\n.ds-btn--danger:hover {\n  background-color: var(--rt-flag-out-base, #e5534b);\n  color: var(--rt-surface-canvas, #141311);\n}"
+    },
+    {
+      "name": "Select Field",
+      "kind": "input",
+      "refersTo": "input-select",
+      "description": "Sunken picker with a right-aligned chevron for tuning, grid, or meter choices.",
+      "html": "<div class=\"ds-select\">\n  <select class=\"ds-select__control\" aria-label=\"Tuning\">\n    <option selected>Standard E — E A D G B E</option>\n    <option>Drop D — D A D G B E</option>\n    <option>Open G — D G D G B D</option>\n  </select>\n  <svg class=\"ds-select__chevron\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n    <path d=\"m6 9 6 6 6-6\"/>\n  </svg>\n</div>",
+      "css": ".ds-select {\n  position: relative;\n  display: inline-flex;\n  width: 100%;\n  max-width: 320px;\n  min-width: 0;\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n}\n.ds-select__control {\n  width: 100%;\n  height: 32px;\n  box-sizing: border-box;\n  appearance: none;\n  padding: 0 28px 0 8px;\n  border: 1px solid var(--rt-border-default, #403a32);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-primary, #ede8df);\n  font: inherit;\n  font-size: 13px;\n  cursor: pointer;\n  transition: border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-select__control:hover {\n  border-color: var(--rt-border-strong, #5c5448);\n}\n.ds-select__control:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n  border-color: var(--rt-accent, #2fa39a);\n}\n.ds-select__control:disabled {\n  opacity: 0.45;\n  cursor: not-allowed;\n}\n.ds-select__chevron {\n  position: absolute;\n  top: 50%;\n  right: 8px;\n  transform: translateY(-50%);\n  color: var(--rt-text-muted, #a39a8b);\n  pointer-events: none;\n}"
+    },
+    {
+      "name": "Number Input",
+      "kind": "input",
+      "refersTo": "input-number",
+      "description": "Tabular numeric field with optional minus/plus steppers and a muted suffix.",
+      "html": "<div class=\"ds-number\">\n  <button class=\"ds-number__step\" type=\"button\" aria-label=\"Decrease tempo\">\n    <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\">\n      <path d=\"M5 12h14\"/>\n    </svg>\n  </button>\n  <input class=\"ds-number__field\" type=\"text\" inputmode=\"decimal\" value=\"92\" aria-label=\"Tempo in beats per minute\">\n  <span class=\"ds-number__suffix\" aria-hidden=\"true\">BPM</span>\n  <button class=\"ds-number__step\" type=\"button\" aria-label=\"Increase tempo\">\n    <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\">\n      <path d=\"M5 12h14\"/>\n      <path d=\"M12 5v14\"/>\n    </svg>\n  </button>\n</div>",
+      "css": ".ds-number {\n  display: inline-flex;\n  align-items: stretch;\n  height: 32px;\n  box-sizing: border-box;\n  overflow: hidden;\n  border: 1px solid var(--rt-border-default, #403a32);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-primary, #ede8df);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  transition: border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-number:focus-within {\n  border-color: var(--rt-accent, #2fa39a);\n}\n.ds-number__step {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 24px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  color: var(--rt-text-muted, #a39a8b);\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-number__step:hover {\n  background-color: var(--rt-surface-raised, #24211d);\n  color: var(--rt-text-primary, #ede8df);\n}\n.ds-number__step:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: -2px;\n}\n.ds-number__field {\n  width: 44px;\n  padding: 0 6px;\n  border: 0;\n  background: transparent;\n  color: var(--rt-text-primary, #ede8df);\n  font: inherit;\n  font-size: 13px;\n  text-align: center;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: -0.01em;\n  outline: none;\n}\n.ds-number__suffix {\n  display: flex;\n  align-items: center;\n  padding-right: 6px;\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 11px;\n}"
+    },
+    {
+      "name": "Switch",
+      "kind": "input",
+      "description": "Pill toggle for boolean musical settings such as Lock position or Prefer open strings.",
+      "html": "<div class=\"ds-switch-row\">\n  <button class=\"ds-switch\" type=\"button\" role=\"switch\" aria-checked=\"true\" aria-label=\"Lock position\">\n    <span class=\"ds-switch__thumb\" aria-hidden=\"true\"></span>\n  </button>\n  <span class=\"ds-switch-row__label\">Lock position</span>\n</div>",
+      "css": ".ds-switch-row {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n}\n.ds-switch {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  flex-shrink: 0;\n  box-sizing: border-box;\n  width: 32px;\n  height: 18px;\n  padding: 0;\n  border: 1px solid var(--rt-accent, #2fa39a);\n  border-radius: var(--rt-radius-pill, 999px);\n  background-color: var(--rt-accent, #2fa39a);\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-switch:hover {\n  background-color: var(--rt-accent-hover, #3cb5ac);\n  border-color: var(--rt-accent-hover, #3cb5ac);\n}\n.ds-switch:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n}\n.ds-switch[aria-checked=\"false\"] {\n  border-color: var(--rt-border-default, #403a32);\n  background-color: var(--rt-surface-sunken, #100f0e);\n}\n.ds-switch[aria-checked=\"false\"]:hover {\n  border-color: var(--rt-border-strong, #5c5448);\n}\n.ds-switch__thumb {\n  display: inline-block;\n  width: 12px;\n  height: 12px;\n  border-radius: 999px;\n  background-color: var(--rt-on-accent, #0b1f1d);\n  transform: translateX(14px);\n  transition: transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1), background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-switch[aria-checked=\"false\"] .ds-switch__thumb {\n  background-color: var(--rt-text-muted, #a39a8b);\n  transform: translateX(2px);\n}\n.ds-switch-row__label {\n  color: var(--rt-text-secondary, #c4bcae);\n  font-size: 12px;\n  line-height: 1.45;\n}"
+    },
+    {
+      "name": "Flag Badges",
+      "kind": "chip",
+      "description": "The three review flags, each pairing reserved hue with an icon and always-visible label.",
+      "html": "<div class=\"ds-flags\">\n  <span class=\"ds-flag ds-flag--low\" title=\"Detection confidence is below the analysis threshold. Verify the pitch and timing, or edit the note to confirm it.\">\n    <svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n      <path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/>\n      <path d=\"M12 9v4\"/>\n      <path d=\"M12 17h.01\"/>\n    </svg>\n    <span>Low confidence</span>\n  </span>\n  <span class=\"ds-flag ds-flag--out\" title=\"No string in the current tuning can play this pitch within 24 frets. Change the tuning, pitch, or place it manually on a string.\">\n    <svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n      <path d=\"M12 16h.01\"/>\n      <path d=\"M12 8v4\"/>\n      <path d=\"M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z\"/>\n    </svg>\n    <span>Out of range</span>\n  </span>\n  <span class=\"ds-flag ds-flag--overlap\" title=\"This note shares a string with another note at the same time. Move a fret position, unlock one of the notes, or adjust timing.\">\n    <svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n      <path d=\"m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/>\n      <path d=\"m6.08 9.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.5-1.6\"/>\n      <path d=\"m6.08 14.5-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.5-1.6\"/>\n    </svg>\n    <span>String overlap</span>\n  </span>\n</div>",
+      "css": ".ds-flags {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n}\n.ds-flag {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n  box-sizing: border-box;\n  height: 24px;\n  padding: 0 8px;\n  border: 1px solid;\n  border-radius: var(--rt-radius-sm, 4px);\n  font-size: 11px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n}\n.ds-flag svg {\n  flex-shrink: 0;\n}\n.ds-flag--low {\n  border-color: var(--rt-flag-low-base, #e0a63a);\n  background-color: var(--rt-flag-low-subtle, #332a18);\n  color: var(--rt-flag-low-text, #e0a63a);\n}\n.ds-flag--out {\n  border-color: var(--rt-flag-out-base, #e5534b);\n  background-color: var(--rt-flag-out-subtle, #33201d);\n  color: var(--rt-flag-out-text, #f08a84);\n}\n.ds-flag--overlap {\n  border-color: var(--rt-flag-overlap-base, #9b7bff);\n  background-color: var(--rt-flag-overlap-subtle, #2a2440);\n  color: var(--rt-flag-overlap-text, #9b7bff);\n}"
+    },
+    {
+      "name": "Project Card",
+      "kind": "card",
+      "refersTo": "project-card",
+      "description": "Library card: warm panel, mini waveform strip, tabular metadata chips, and a compact open affordance.",
+      "html": "<button class=\"ds-project\" type=\"button\" aria-label=\"Open Neon Tide — Hook Idea in the editor\">\n  <span class=\"ds-project__top\">\n    <span class=\"ds-project__tile\" aria-hidden=\"true\">\n      <svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n        <path d=\"M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2\"/>\n      </svg>\n    </span>\n    <span class=\"ds-project__identity\">\n      <span class=\"ds-project__heading\">\n        <span class=\"ds-project__title\">Neon Tide — Hook Idea</span>\n        <span class=\"ds-project__status\">\n          <svg viewBox=\"0 0 24 24\" width=\"11\" height=\"11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n            <path d=\"M22 11.08V12a10 10 0 1 1-5.93-9.14\"/>\n            <path d=\"m9 11 3 3L22 4\"/>\n          </svg>\n          Transcribed\n        </span>\n      </span>\n      <span class=\"ds-project__meta\">Mara Voss <span aria-hidden=\"true\">·</span> E minor</span>\n    </span>\n  </span>\n  <span class=\"ds-project__wave\" aria-hidden=\"true\">\n      <span class=\"ds-project__bar\" style=\"height: 18px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 22px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 12px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 26px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 20px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 16px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 24px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 10px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 28px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 18px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 14px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 22px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 26px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 12px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 20px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 16px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 24px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 18px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 14px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 22px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 16px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 12px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 24px\"></span>\n      <span class=\"ds-project__bar\" style=\"height: 18px\"></span>\n  </span>\n  <span class=\"ds-project__chips\">\n    <span class=\"ds-chip\">Standard E</span>\n    <span class=\"ds-chip ds-numeric\">92 BPM</span>\n    <span class=\"ds-chip ds-numeric\">4/4</span>\n    <span class=\"ds-chip ds-numeric\">79 notes</span>\n  </span>\n  <span class=\"ds-project__footer\">\n    <span class=\"ds-project__updated\">\n      <svg viewBox=\"0 0 24 24\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <circle cx=\"12\" cy=\"12\" r=\"10\"/>\n        <path d=\"M12 6v6l4 2\"/>\n      </svg>\n      12 min ago · WAV\n    </span>\n    <span class=\"ds-project__time\">\n      <span class=\"ds-project__duration ds-numeric\">0:20</span>\n      <svg class=\"ds-project__arrow\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <path d=\"M7 7h10v10\"/>\n        <path d=\"M7 17 17 7\"/>\n      </svg>\n    </span>\n  </span>\n</button>",
+      "css": ".ds-project {\n  display: flex;\n  flex-direction: column;\n  width: 100%;\n  max-width: 420px;\n  box-sizing: border-box;\n  padding: 12px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-lg, 10px);\n  background-color: var(--rt-surface-default, #1b1916);\n  color: var(--rt-text-primary, #ede8df);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  text-align: left;\n  cursor: pointer;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-project:hover {\n  border-color: var(--rt-border-strong, #5c5448);\n  background-color: var(--rt-surface-raised, #24211d);\n}\n.ds-project:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n  border-color: var(--rt-accent, #2fa39a);\n}\n.ds-project__top {\n  display: flex;\n  align-items: flex-start;\n  gap: 10px;\n}\n.ds-project__tile {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-shrink: 0;\n  width: 36px;\n  height: 36px;\n  box-sizing: border-box;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-md, 6px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-accent, #2fa39a);\n  transition: border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-project:hover .ds-project__tile {\n  border-color: var(--rt-border-default, #403a32);\n}\n.ds-project__identity {\n  display: flex;\n  flex-direction: column;\n  flex: 1;\n  min-width: 0;\n}\n.ds-project__heading {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 8px;\n}\n.ds-project__title {\n  min-width: 0;\n  overflow: hidden;\n  color: var(--rt-text-primary, #ede8df);\n  font-size: 13.5px;\n  font-weight: 600;\n  line-height: 20px;\n  letter-spacing: -0.01em;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ds-project__status {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  flex-shrink: 0;\n  box-sizing: border-box;\n  height: 20px;\n  padding: 0 6px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 10px;\n  font-weight: 500;\n  line-height: 1;\n  white-space: nowrap;\n}\n.ds-project__status svg {\n  color: var(--rt-accent, #2fa39a);\n}\n.ds-project__meta {\n  display: flex;\n  align-items: center;\n  flex-wrap: wrap;\n  gap: 0 6px;\n  margin-top: 2px;\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 12px;\n  line-height: 1.45;\n}\n.ds-project__meta span[aria-hidden] {\n  color: var(--rt-text-disabled, #6f685d);\n}\n.ds-project__wave {\n  display: flex;\n  align-items: center;\n  gap: 2px;\n  box-sizing: border-box;\n  height: 44px;\n  margin-top: 12px;\n  padding: 0 8px;\n  overflow: hidden;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n}\n.ds-project__bar {\n  flex: 1;\n  min-width: 2px;\n  border-radius: 999px;\n  background-color: color-mix(in srgb, var(--rt-accent, #2fa39a) 50%, transparent);\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-project:hover .ds-project__bar {\n  background-color: color-mix(in srgb, var(--rt-accent, #2fa39a) 80%, transparent);\n}\n.ds-project__chips {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n  margin-top: 12px;\n}\n.ds-chip {\n  display: inline-flex;\n  align-items: center;\n  box-sizing: border-box;\n  height: 24px;\n  padding: 0 6px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-secondary, #c4bcae);\n  font-size: 11px;\n  line-height: 1;\n}\n.ds-numeric {\n  font-variant-numeric: tabular-nums;\n  letter-spacing: -0.01em;\n}\n.ds-project__footer {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  margin-top: 12px;\n  padding-top: 10px;\n  border-top: 1px solid var(--rt-border-subtle, #2e2a24);\n}\n.ds-project__updated {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-width: 0;\n  overflow: hidden;\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 11px;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n.ds-project__updated svg {\n  flex-shrink: 0;\n}\n.ds-project__time {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n}\n.ds-project__duration {\n  color: var(--rt-text-secondary, #c4bcae);\n  font-size: 11.5px;\n  font-weight: 500;\n}\n.ds-project__arrow {\n  color: var(--rt-text-muted, #a39a8b);\n  transition: color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-project:hover .ds-project__arrow {\n  color: var(--rt-accent, #2fa39a);\n}"
+    },
+    {
+      "name": "Command Bar",
+      "kind": "nav",
+      "description": "Persistent 48px studio header: brand tile, context breadcrumb, and quiet right-aligned utility actions.",
+      "html": "<header class=\"ds-command\">\n  <div class=\"ds-command__left\">\n    <button class=\"ds-brand\" type=\"button\" aria-label=\"RiffTrace — back to library\">\n      <span class=\"ds-brand__tile\" aria-hidden=\"true\">\n        <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n          <path d=\"M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2\"/>\n        </svg>\n      </span>\n      <span class=\"ds-brand__name\">RiffTrace</span>\n    </button>\n    <span class=\"ds-command__badge\">Prototype</span>\n    <span class=\"ds-command__divider\" aria-hidden=\"true\"></span>\n    <span class=\"ds-command__crumb\">\n      <svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/>\n        <rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/>\n        <rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/>\n        <rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>\n      </svg>\n      Library\n    </span>\n  </div>\n  <div class=\"ds-command__right\">\n    <button class=\"ds-command__ghost\" type=\"button\">\n      <svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/>\n        <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/>\n        <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>\n        <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/>\n        <path d=\"M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z\"/>\n      </svg>\n      Design system\n    </button>\n    <button class=\"ds-command__icon\" type=\"button\" aria-label=\"Keyboard shortcuts\">\n      <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <circle cx=\"12\" cy=\"12\" r=\"10\"/>\n        <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\"/>\n        <path d=\"M12 17h.01\"/>\n      </svg>\n    </button>\n    <button class=\"ds-command__theme\" type=\"button\" aria-label=\"Switch to light theme\" aria-pressed=\"false\">\n      <svg viewBox=\"0 0 24 24\" width=\"15\" height=\"15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">\n        <circle cx=\"12\" cy=\"12\" r=\"4\"/>\n        <path d=\"M12 2v2\"/>\n        <path d=\"M12 20v2\"/>\n        <path d=\"m4.93 4.93 1.41 1.41\"/>\n        <path d=\"m17.66 17.66 1.41 1.41\"/>\n        <path d=\"M2 12h2\"/>\n        <path d=\"M20 12h2\"/>\n        <path d=\"m6.34 17.66-1.41 1.41\"/>\n        <path d=\"m19.07 4.93-1.41 1.41\"/>\n      </svg>\n    </button>\n  </div>\n</header>",
+      "css": ".ds-command {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  box-sizing: border-box;\n  width: 100%;\n  height: 48px;\n  padding: 0 12px;\n  border-bottom: 1px solid var(--rt-border-subtle, #2e2a24);\n  background-color: var(--rt-surface-default, #1b1916);\n  color: var(--rt-text-primary, #ede8df);\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n}\n.ds-command button {\n  font-family: inherit;\n  cursor: pointer;\n}\n.ds-command__left,\n.ds-command__right {\n  display: flex;\n  align-items: center;\n  min-width: 0;\n}\n.ds-command__left {\n  gap: 6px;\n}\n.ds-command__right {\n  flex-shrink: 0;\n  gap: 6px;\n}\n.ds-brand {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  flex-shrink: 0;\n  height: 32px;\n  padding: 0 6px;\n  border: 0;\n  border-radius: var(--rt-radius-md, 6px);\n  background: transparent;\n  color: var(--rt-text-primary, #ede8df);\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-brand:hover {\n  background-color: var(--rt-surface-raised, #24211d);\n}\n.ds-brand:focus-visible,\n.ds-command__ghost:focus-visible,\n.ds-command__icon:focus-visible,\n.ds-command__theme:focus-visible {\n  outline: 2px solid var(--rt-focus, #6fd6ce);\n  outline-offset: 2px;\n}\n.ds-brand__tile {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-accent, #2fa39a);\n  color: var(--rt-on-accent, #0b1f1d);\n  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);\n}\n.ds-brand__name {\n  color: var(--rt-text-primary, #ede8df);\n  font-size: 13px;\n  font-weight: 600;\n  letter-spacing: -0.01em;\n}\n.ds-command__badge {\n  display: inline-flex;\n  align-items: center;\n  box-sizing: border-box;\n  height: 20px;\n  padding: 0 6px;\n  border: 1px solid var(--rt-border-default, #403a32);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 9.5px;\n  font-weight: 600;\n  letter-spacing: 0.14em;\n  text-transform: uppercase;\n  white-space: nowrap;\n}\n.ds-command__divider {\n  width: 1px;\n  height: 20px;\n  margin: 0 4px;\n  background-color: var(--rt-border-subtle, #2e2a24);\n}\n.ds-command__crumb {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  color: var(--rt-text-secondary, #c4bcae);\n  font-size: 13px;\n  white-space: nowrap;\n}\n.ds-command__crumb svg {\n  color: var(--rt-text-muted, #a39a8b);\n}\n.ds-command__ghost {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  box-sizing: border-box;\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--rt-radius-sm, 4px);\n  background: transparent;\n  color: var(--rt-text-secondary, #c4bcae);\n  font-size: 12px;\n  font-weight: 500;\n  white-space: nowrap;\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-command__ghost:hover {\n  background-color: var(--rt-surface-raised, #24211d);\n  color: var(--rt-text-primary, #ede8df);\n}\n.ds-command__icon {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  box-sizing: border-box;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border: 0;\n  border-radius: var(--rt-radius-sm, 4px);\n  background: transparent;\n  color: var(--rt-text-secondary, #c4bcae);\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-command__icon:hover {\n  background-color: var(--rt-surface-raised, #24211d);\n  color: var(--rt-text-primary, #ede8df);\n}\n.ds-command__theme {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  box-sizing: border-box;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border: 1px solid var(--rt-border-default, #403a32);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-raised, #24211d);\n  color: var(--rt-text-secondary, #c4bcae);\n  transition: background-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 120ms cubic-bezier(0.2, 0.8, 0.2, 1), color 120ms cubic-bezier(0.2, 0.8, 0.2, 1);\n}\n.ds-command__theme:hover {\n  background-color: var(--rt-surface-overlay, #2d2924);\n  border-color: var(--rt-border-strong, #5c5448);\n  color: var(--rt-text-primary, #ede8df);\n}"
+    },
+    {
+      "name": "Score Surface",
+      "kind": "custom",
+      "refersTo": "score-surface",
+      "description": "Theme-bound tablature panel; ink, staff lines, selection, cursor, and surface all consume score tokens.",
+      "html": "<section class=\"ds-score\" aria-label=\"Score Surface\">\n  <header class=\"ds-score__bar\">\n    <span class=\"ds-score__title\">\n      <span class=\"ds-score__tile\" aria-hidden=\"true\">\n        <svg viewBox=\"0 0 24 24\" width=\"13\" height=\"13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n          <path d=\"M15 12h-5\"/>\n          <path d=\"M15 8h-5\"/>\n          <path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/>\n          <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>\n        </svg>\n      </span>\n      Score Surface\n    </span>\n    <span class=\"ds-score__meta\">Tablature · 8 bars · 1 voice</span>\n    <span class=\"ds-score__tag\">ALPHATEX</span>\n  </header>\n  <div class=\"ds-score__surface\">\n    <svg viewBox=\"0 0 560 164\" width=\"100%\" height=\"164\" role=\"img\" aria-label=\"Sample six-string tablature with a playback cursor\">\n      <g stroke=\"var(--rt-score-line, #6f675b)\" stroke-width=\"1\">\n        <line x1=\"34\" y1=\"34\" x2=\"534\" y2=\"34\"/>\n        <line x1=\"34\" y1=\"48\" x2=\"534\" y2=\"48\"/>\n        <line x1=\"34\" y1=\"62\" x2=\"534\" y2=\"62\"/>\n        <line x1=\"34\" y1=\"76\" x2=\"534\" y2=\"76\"/>\n        <line x1=\"34\" y1=\"90\" x2=\"534\" y2=\"90\"/>\n        <line x1=\"34\" y1=\"104\" x2=\"534\" y2=\"104\"/>\n      </g>\n      <g stroke=\"var(--rt-score-line, #6f675b)\" stroke-width=\"1.5\">\n        <line x1=\"34\" y1=\"24\" x2=\"34\" y2=\"114\"/>\n        <line x1=\"196\" y1=\"24\" x2=\"196\" y2=\"114\"/>\n        <line x1=\"358\" y1=\"24\" x2=\"358\" y2=\"114\"/>\n        <line x1=\"534\" y1=\"24\" x2=\"534\" y2=\"114\"/>\n      </g>\n      <g fill=\"var(--rt-score-ink-muted, #a39a8b)\" font-family=\"Georgia, 'Times New Roman', serif\" font-size=\"11\" font-weight=\"600\">\n        <text x=\"20\" y=\"38\">T</text>\n        <text x=\"20\" y=\"66\">A</text>\n        <text x=\"20\" y=\"94\">B</text>\n      </g>\n      <g fill=\"var(--rt-score-ink, #ede8df)\" font-family=\"Georgia, 'Times New Roman', serif\" font-size=\"13\" font-weight=\"700\" text-anchor=\"middle\">\n        <text x=\"52\" y=\"39\">0</text>\n        <text x=\"74\" y=\"81\">2</text>\n        <text x=\"96\" y=\"67\">0</text>\n        <text x=\"118\" y=\"39\">0</text>\n        <text x=\"140\" y=\"81\">2</text>\n        <text x=\"162\" y=\"53\">0</text>\n        <text x=\"178\" y=\"67\">2</text>\n        <text x=\"218\" y=\"95\">3</text>\n        <text x=\"240\" y=\"81\">2</text>\n        <text x=\"262\" y=\"67\">0</text>\n        <text x=\"284\" y=\"53\">1</text>\n        <text x=\"306\" y=\"81\">3</text>\n        <text x=\"328\" y=\"95\">2</text>\n        <text x=\"380\" y=\"39\">0</text>\n        <text x=\"402\" y=\"67\">2</text>\n        <text x=\"424\" y=\"81\">2</text>\n        <text x=\"446\" y=\"53\">0</text>\n        <text x=\"468\" y=\"67\">3</text>\n        <text x=\"490\" y=\"81\">2</text>\n        <text x=\"512\" y=\"95\">0</text>\n      </g>\n      <g stroke=\"var(--rt-score-ink, #ede8df)\" stroke-width=\"1.2\" opacity=\"0.65\">\n        <line x1=\"47\" y1=\"39\" x2=\"47\" y2=\"118\"/>\n        <line x1=\"91\" y1=\"67\" x2=\"91\" y2=\"118\"/>\n        <line x1=\"135\" y1=\"81\" x2=\"135\" y2=\"118\"/>\n        <line x1=\"213\" y1=\"95\" x2=\"213\" y2=\"118\"/>\n        <line x1=\"279\" y1=\"53\" x2=\"279\" y2=\"118\"/>\n        <line x1=\"375\" y1=\"39\" x2=\"375\" y2=\"118\"/>\n        <line x1=\"441\" y1=\"53\" x2=\"441\" y2=\"118\"/>\n        <line x1=\"507\" y1=\"95\" x2=\"507\" y2=\"118\"/>\n      </g>\n      <rect x=\"256\" y=\"22\" width=\"74\" height=\"96\" fill=\"var(--rt-score-selection-bg, rgba(47, 163, 154, 0.22))\"/>\n      <line x1=\"293\" y1=\"22\" x2=\"293\" y2=\"124\" stroke=\"var(--rt-score-cursor, #2fa39a)\" stroke-width=\"2\"/>\n      <text x=\"40\" y=\"146\" fill=\"var(--rt-score-ink-muted, #a39a8b)\" font-family=\"ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif\" font-size=\"10\">Standard E · 4/4 · 92 BPM</text>\n      <text x=\"520\" y=\"146\" fill=\"var(--rt-score-ink-muted, #a39a8b)\" font-family=\"ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif\" font-size=\"10\" text-anchor=\"end\">Guitar · Standard Tuning</text>\n    </svg>\n  </div>\n  <footer class=\"ds-score__foot\">\n    <span>Click a note to select it and move the playhead</span>\n    <span class=\"ds-numeric\">1 voice · 8 bars</span>\n  </footer>\n</section>",
+      "css": ".ds-score {\n  overflow: hidden;\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 720px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-lg, 10px);\n  background-color: var(--rt-surface-default, #1b1916);\n  box-shadow: var(--rt-shadow-panel, 0 12px 32px rgba(0, 0, 0, 0.34));\n  font-family: ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n}\n.ds-score__bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--rt-border-subtle, #2e2a24);\n  background-color: var(--rt-surface-raised, #24211d);\n}\n.ds-score__title {\n  display: inline-flex;\n  align-items: center;\n  gap: 8px;\n  color: var(--rt-score-ink, #ede8df);\n  font-size: 11px;\n  font-weight: 600;\n  letter-spacing: 0.12em;\n  text-transform: uppercase;\n}\n.ds-score__tile {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  box-sizing: border-box;\n  width: 24px;\n  height: 24px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-score-cursor, #2fa39a);\n  letter-spacing: 0;\n}\n.ds-score__meta {\n  color: var(--rt-score-ink-muted, #a39a8b);\n  font-size: 10.5px;\n}\n.ds-score__tag {\n  display: inline-flex;\n  align-items: center;\n  box-sizing: border-box;\n  height: 20px;\n  padding: 0 6px;\n  border: 1px solid var(--rt-border-subtle, #2e2a24);\n  border-radius: var(--rt-radius-sm, 4px);\n  background-color: var(--rt-surface-sunken, #100f0e);\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 10px;\n  font-weight: 500;\n  letter-spacing: 0.1em;\n  text-transform: uppercase;\n}\n.ds-score__surface {\n  display: block;\n  overflow: hidden;\n  background-color: var(--rt-score-surface, #191714);\n  color: var(--rt-score-ink, #ede8df);\n}\n.ds-score__surface svg {\n  display: block;\n  height: auto;\n  max-height: 260px;\n}\n.ds-score__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  justify-content: space-between;\n  gap: 4px 12px;\n  padding: 6px 12px;\n  border-top: 1px solid var(--rt-border-subtle, #2e2a24);\n  background-color: var(--rt-surface-default, #1b1916);\n  color: var(--rt-text-muted, #a39a8b);\n  font-size: 10.5px;\n}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Studio Instrument Panel",
+    "overview": "RiffTrace should read as warm utilitarian restraint: a compact piece of studio hardware built around engraved tablature. Matte charcoal and bone surfaces, tight controls, and a single cool verdigris signal make the working instrument feel precise and quiet rather than glossy or dashboard-like.\n\nDAW transport clarity and engraved notation legibility anchor the hierarchy, while hardware-like controls stay compact and purposeful around the Score Surface. Chrome recedes so the tablature remains the primary read. It rejects consumer music-app \"AI\" gradients, neon or purple brand signatures, glassmorphism, and card-grid dashboard patterns; gradients are acceptable only as subtle functional depth, never as brand shorthand.\n\nDark is the default theme; light mirrors the same semantic roles on warm paper with dark charcoal ink. The theme switches on the root `data-theme` attribute, and the Score Surface follows the active theme through dedicated `score-*` tokens rather than hard-coded paper colors.",
+    "keyCharacteristics": [
+      "Warm charcoal and bone neutrals with a cool verdigris interactive signal and reserved amber, red, and violet flag hues.",
+      "Dense desktop-first layout: 28–32px controls, 24–28px Inspector rows, 12–16px panel padding, 4px rhythm.",
+      "Notational gravity: tablature is the visual anchor and keeps its own theme-bound surface.",
+      "Warm-hardware restraint: matte tonal layers, 1px outlines, soft structural shadows, 4–10px radii, no glass or decorative gradients.",
+      "Functional motion only: 120–160ms state feedback, 280ms Inspector collapse, 350ms settings disclosure, reduced-motion snaps."
+    ],
+    "rules": [
+      {
+        "name": "The Reserved Signal Rule",
+        "body": "Verdigris is for interaction and playback; amber, red, and violet are never brand decoration and appear only when a corresponding Flag exists.",
+        "section": "colors"
+      },
+      {
+        "name": "The Theme-Bound Score Rule",
+        "body": "Never use a fixed white tablature sheet inside dark chrome. The Score Surface consumes `score-*` tokens so ink, staff lines, cursor, and selection flip with the theme.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Digits Rule",
+        "body": "Any number that changes, measures, or aligns—BPM, beat/bar counters, clock times, fret/string, confidence, and keycaps—uses tabular numerals so values never jitter as they update.",
+        "section": "typography"
+      },
+      {
+        "name": "The Structural Shadow Rule",
+        "body": "If a surface is not structurally floating or docked above the canvas, use tonal contrast and a 1px border instead of a drop shadow. No hover lift, glossy bevels, or glassmorphism.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** consume semantic tokens and Tailwind semantic utilities in components; raw primitives exist only to feed semantic roles.",
+      "**Do** keep dark as the default theme, apply light through the root `data-theme` attribute, and let the Score Surface re-theme through its dedicated `score-*` tokens.",
+      "**Do** pair every Flag with color, icon, and label in badges, waveform markers, and Inspector summaries.",
+      "**Do** keep controls at 28–32px, panel padding at 12–16px, and spacing on the 4px rhythm so the editor stays dense and scannable.",
+      "**Do** use 1px semantic borders and structural shadows only on floating or docked layers.",
+      "**Do** keep the 2px `focus` outline visible, give icon-only controls accessible labels, and honor `prefers-reduced-motion`."
+    ],
+    "donts": [
+      "**Don't** hard-code palette values in components or use flag hues—amber, red, violet—as decorative accents.",
+      "**Don't** place a fixed white score sheet inside dark chrome or let controls out-shout the tablature.",
+      "**Don't** use glassmorphism, glossy bevels, neon \"AI\" gradients, oversized radii, or card-grid dashboard chrome.",
+      "**Don't** rely on color alone to communicate state or hide labels behind icon-only controls without accessible names.",
+      "**Don't** add an animation library for collapse/disclosure or animate non-essential chrome.",
+      "**Don't** promise a mobile editor; below 1024px keep the explicit desktop-viewport notice."
+    ]
+  }
+}
