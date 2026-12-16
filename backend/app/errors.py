@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+ERROR_STATUS_CODES: dict[str, int] = {
+    "INVALID_AUDIO": 400,
+    "AUDIO_TOO_LARGE": 413,
+    "AUDIO_TOO_LONG": 413,
+    "PROJECT_NOT_FOUND": 404,
+    "NOTE_NOT_FOUND": 404,
+    "VALIDATION_ERROR": 422,
+    "ANALYSIS_FAILED": 500,
+    "INTERNAL_ERROR": 500,
+}
+
+ERROR_MESSAGES: dict[str, str] = {
+    "INVALID_AUDIO": "The audio file is unsupported, empty, corrupted, or cannot be decoded.",
+    "AUDIO_TOO_LARGE": "Audio files must be 25 MB or smaller.",
+    "AUDIO_TOO_LONG": "Audio must be 60 seconds or shorter.",
+    "PROJECT_NOT_FOUND": "Project not found.",
+    "NOTE_NOT_FOUND": "Note not found.",
+    "VALIDATION_ERROR": "Invalid project settings.",
+    "ANALYSIS_FAILED": "Audio analysis failed.",
+    "INTERNAL_ERROR": "An unexpected server error occurred.",
+}
+
+
+class ApiError(Exception):
+    """Domain/API error serialized through the canonical error envelope."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str | None = None,
+        *,
+        status_code: int | None = None,
+        details: list[str] | None = None,
+    ) -> None:
+        self.code = code
+        self.message = ERROR_MESSAGES[code] if message is None else message
+        self.status_code = ERROR_STATUS_CODES[code] if status_code is None else status_code
+        self.details = details
+        super().__init__(self.message)
+
+
+def error_payload(
+    code: str,
+    message: str | None = None,
+    details: list[str] | None = None,
+) -> dict[str, Any]:
+    error: dict[str, Any] = {
+        "code": code,
+        "message": ERROR_MESSAGES[code] if message is None else message,
+    }
+    if details:
+        error["details"] = details
+    return {"error": error}
+
+
+def error_response(
+    status_code: int,
+    code: str,
+    message: str | None = None,
+    details: list[str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content=error_payload(code, message, details),
+    )
+
+
+def validation_details(errors: list[dict[str, Any]]) -> list[str]:
+    details: list[str] = []
+    for error in errors:
+        location = ".".join(
+            str(part) for part in error.get("loc", ()) if part not in ("body", "query", "path")
+        )
+        message = str(error.get("msg", "Invalid value."))
+        details.append(f"{location}: {message}" if location else message)
+    return details
+
+
+def install_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ApiError)
+    async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
+        return error_response(exc.status_code, exc.code, exc.message, exc.details)
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        details = validation_details(list(exc.errors()))
+        return error_response(
+            422,
+            "VALIDATION_ERROR",
+            details=details or ["The request is invalid."],
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = "PROJECT_NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR"
+        if exc.status_code == 422:
+            code = "VALIDATION_ERROR"
+        message = None if exc.detail is None else str(exc.detail)
+        return error_response(exc.status_code, code, message)
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONResponse:
+        return error_response(500, "INTERNAL_ERROR")

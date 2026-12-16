@@ -8,20 +8,21 @@ const props = withDefaults(
     description?: string
     compact?: boolean
   }>(),
-  { compact: false },
+  { icon: undefined, compact: false, description: '' },
 )
 </script>
 
 <template>
   <div
-    class="flex flex-col items-center justify-center text-center"
+    class="flex min-w-0 flex-col items-center justify-center text-center"
     :class="props.compact ? 'px-4 py-6' : 'px-6 py-14'"
   >
     <div
+      v-if="props.icon"
       class="mb-3 flex items-center justify-center rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken text-text-muted"
       :class="props.compact ? 'h-8 w-8' : 'h-11 w-11'"
     >
-      <component :is="props.icon" :size="props.compact ? 16 : 20" :stroke-width="1.8" aria-hidden="true" />
+      <Icon :icon="props.icon" :size="props.compact ? 16 : 20" />
     </div>
     <p class="text-sm font-medium text-text-primary">{{ props.title }}</p>
     <p v-if="props.description" class="mt-1 max-w-[420px] text-[13px] leading-relaxed text-text-muted">

@@ -16,6 +16,16 @@ frontend/dist/
 frontend/.nitro/
 frontend/.cache/
 
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+
+# Backend and test output
+backend/data/
+frontend/test-results/
+frontend/playwright-report/
+
 # local
 .DS_Store
 *.log

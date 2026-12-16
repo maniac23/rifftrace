@@ -18,6 +18,7 @@ const props = withDefaults(
     side: 'bottom',
     align: 'center',
     delay: 250,
+    shortcut: '',
   },
 )
 </script>

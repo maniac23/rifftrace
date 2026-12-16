@@ -9,7 +9,7 @@ const props = withDefaults(
     tone?: 'error' | 'warning' | 'info'
     dismissible?: boolean
   }>(),
-  { tone: 'error', dismissible: false },
+  { tone: 'error', dismissible: false, message: '' },
 )
 
 const emit = defineEmits<{ dismiss: [] }>()
@@ -30,13 +30,15 @@ const toneClasses = computed(() => {
 <template>
   <div
     role="alert"
-    class="flex items-start gap-2.5 rounded-[var(--rt-radius-md)] border px-3 py-2.5"
+    class="flex min-w-0 items-start gap-2.5 rounded-[var(--rt-radius-md)] border px-3 py-2.5"
     :class="toneClasses"
   >
-    <component :is="icon" :size="16" :stroke-width="2" class="mt-0.5 shrink-0" aria-hidden="true" />
+    <Icon :icon="icon" :size="16" class="mt-0.5" />
     <div class="min-w-0 flex-1">
-      <p class="text-[13px] font-medium leading-5">{{ props.title }}</p>
-      <p v-if="props.message" class="mt-0.5 text-xs leading-relaxed opacity-90">{{ props.message }}</p>
+      <p class="break-words text-[13px] font-medium leading-5">{{ props.title }}</p>
+      <p v-if="props.message" class="mt-0.5 break-words text-xs leading-relaxed opacity-90">
+        {{ props.message }}
+      </p>
       <div v-if="$slots.default" class="mt-2 flex flex-wrap items-center gap-2">
         <slot />
       </div>
@@ -48,7 +50,7 @@ const toneClasses = computed(() => {
       aria-label="Dismiss"
       @click="emit('dismiss')"
     >
-      <X :size="14" :stroke-width="2" aria-hidden="true" />
+      <Icon :icon="X" :size="16" />
     </button>
   </div>
 </template>

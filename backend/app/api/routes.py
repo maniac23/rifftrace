@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import json
+import math
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from pydantic import ValidationError
+
+from app import __version__
+from app.errors import ApiError
+from app.models.project import (
+    AnalysisOverrides,
+    AnalysisSettings,
+    AudioMetadata,
+    HealthResponse,
+    Project,
+    ProjectSummary,
+    QuantizationSettings,
+    Tempo,
+    TimeSignature,
+    Tuning,
+)
+from app.services.audio import (
+    MAX_DURATION_SECONDS,
+    MAX_UPLOAD_BYTES,
+    default_mime_type,
+    ffmpeg_available,
+    normalize_audio,
+    probe_duration_seconds,
+    sanitize_filename,
+    validate_audio_filename,
+    validate_duration,
+)
+from app.services.measures import derive_measures
+from app.services.tempo import TempoDetector
+from app.services.transcription_runtime import detect_transcription_runtime
+from app.services.tunings import BUILTIN_TUNING_IDS, builtin_tuning, default_tuning
+from app.storage.projects import ProjectStore
+
+router = APIRouter(prefix="/api")
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _validation_error(details: list[str]) -> ApiError:
+    return ApiError("VALIDATION_ERROR", details=details)
+
+
+def _format_pydantic_error(error: ValidationError, field_name: str) -> list[str]:
+    details: list[str] = []
+    for item in error.errors():
+        location = ".".join(str(part) for part in item.get("loc", ()))
+        message = str(item.get("msg", "Invalid value."))
+        prefix = f"{field_name}.{location}" if field_name and location else location or field_name
+        details.append(f"{prefix}: {message}" if prefix else message)
+    return details or [f"{field_name}: Invalid value."]
+
+
+def _validate_model(model: type[Any], data: Any, field_name: str) -> Any:
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise _validation_error(_format_pydantic_error(exc, field_name)) from None
+
+
+def _parse_json(raw: str, field_name: str) -> Any:
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        raise _validation_error([f"{field_name}: must be valid JSON."]) from None
+
+
+def _parse_json_object(raw: str, field_name: str) -> dict[str, Any]:
+    parsed = _parse_json(raw, field_name)
+    if not isinstance(parsed, dict):
+        raise _validation_error([f"{field_name}: must be a JSON object."])
+    return parsed
+
+
+def _resolve_title(title: str | None, original_filename: str) -> str:
+    if title is None:
+        stem = Path(original_filename).stem.strip()
+        candidate = (stem or "Untitled")[:80].strip()
+        if not candidate:
+            candidate = "Untitled"
+        return candidate
+    trimmed = title.strip()
+    if not 1 <= len(trimmed) <= 80:
+        raise _validation_error(["title: must be 1-80 trimmed characters."])
+    return trimmed
+
+
+def _resolve_tuning(raw: str | None) -> Tuning:
+    if raw is None or raw.strip() == "":
+        return default_tuning()
+    parsed = _parse_json_object(raw, "tuning")
+    if "tuningId" in parsed:
+        if set(parsed) != {"tuningId"}:
+            raise _validation_error(["tuning: use either tuningId or a tuning object."])
+        tuning_id = parsed["tuningId"]
+        if not isinstance(tuning_id, str):
+            raise _validation_error(["tuning.tuningId: must be a built-in tuning id."])
+        builtin = builtin_tuning(tuning_id)
+        if builtin is None:
+            raise _validation_error(
+                [f"tuning.tuningId: must be one of {', '.join(BUILTIN_TUNING_IDS)}."]
+            )
+        return builtin
+
+    if "id" not in parsed:
+        raise _validation_error(["tuning.id: is required."])
+    tuning_id = parsed["id"]
+    if not isinstance(tuning_id, str):
+        raise _validation_error(["tuning.id: must be a string."])
+
+    if tuning_id in BUILTIN_TUNING_IDS:
+        canonical = builtin_tuning(tuning_id)
+        assert canonical is not None
+        if set(parsed) == {"id"}:
+            return canonical
+        if "strings" in parsed or "name" in parsed:
+            validated = _validate_model(Tuning, parsed, "tuning")
+            if validated.model_dump() != canonical.model_dump():
+                raise _validation_error(
+                    [f"tuning: built-in tuning '{tuning_id}' has fixed name and strings."]
+                )
+            return canonical
+        raise _validation_error(["tuning: contains unknown fields."])
+
+    if tuning_id != "custom":
+        raise _validation_error(
+            [f"tuning.id: must be 'custom' or one of {', '.join(BUILTIN_TUNING_IDS)}."]
+        )
+
+    required_keys = {"id", "name", "strings"}
+    if set(parsed) != required_keys:
+        raise _validation_error(["tuning: custom tuning requires id, name, and strings."])
+    validated = _validate_model(Tuning, parsed, "tuning")
+    ordered_strings = sorted(validated.strings, key=lambda entry: entry.string, reverse=True)
+    return Tuning(id="custom", name=validated.name, strings=ordered_strings)
+
+
+def _resolve_tempo(raw: str | None) -> Tempo | None:
+    if raw is None or raw.strip() == "":
+        return None
+    parsed = _parse_json(raw, "tempo")
+    if isinstance(parsed, dict):
+        if set(parsed) - {"bpm", "source"}:
+            raise _validation_error(["tempo: contains unknown fields."])
+        if "bpm" not in parsed:
+            raise _validation_error(["tempo.bpm: is required."])
+        if parsed.get("source") is not None and parsed["source"] != "manual":
+            raise _validation_error(["tempo.source: manual override must use source 'manual'."])
+        bpm_value = parsed["bpm"]
+    else:
+        bpm_value = parsed
+
+    if isinstance(bpm_value, bool) or not isinstance(bpm_value, (int, float)):
+        raise _validation_error(["tempo.bpm: must be a number greater than 0."])
+    bpm = float(bpm_value)
+    if not math.isfinite(bpm) or bpm <= 0:
+        raise _validation_error(["tempo.bpm: must be a number greater than 0."])
+    return Tempo(bpm=bpm, source="manual", confidence=None)
+
+
+def _resolve_time_signature(raw: str | None) -> TimeSignature:
+    if raw is None or raw.strip() == "":
+        return TimeSignature(numerator=4, denominator=4)
+    parsed = _parse_json_object(raw, "timeSignature")
+    if set(parsed) - {"numerator", "denominator"}:
+        raise _validation_error(["timeSignature: contains unknown fields."])
+    merged = {"numerator": 4, "denominator": 4, **parsed}
+    return _validate_model(TimeSignature, merged, "timeSignature")
+
+
+def _resolve_quantization(raw: str | None) -> QuantizationSettings:
+    if raw is None or raw.strip() == "":
+        return QuantizationSettings(enabled=True, grid="1/16")
+    parsed = _parse_json_object(raw, "quantization")
+    if set(parsed) - {"enabled", "grid"}:
+        raise _validation_error(["quantization: contains unknown fields."])
+    merged = {"enabled": True, "grid": "1/16", **parsed}
+    return _validate_model(QuantizationSettings, merged, "quantization")
+
+
+def _resolve_analysis(raw: str | None) -> AnalysisSettings:
+    if raw is None or raw.strip() == "":
+        return AnalysisSettings()
+    parsed = _parse_json_object(raw, "analysis")
+    overrides = _validate_model(AnalysisOverrides, parsed, "analysis")
+    merged = overrides.model_dump(exclude_none=True)
+    if "modelVersion" in merged:
+        raise _validation_error(["analysis.modelVersion: is server-managed."])
+    return _validate_model(AnalysisSettings, merged, "analysis")
+
+
+@router.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        ffmpeg=ffmpeg_available(),
+        transcriptionRuntime=detect_transcription_runtime(),
+        version=__version__,
+    )
+
+
+@router.get("/projects", response_model=list[ProjectSummary])
+def list_projects(request: Request) -> list[ProjectSummary]:
+    store: ProjectStore = request.app.state.store
+    return [store.summarize(project) for project in store.list_projects()]
+
+
+@router.get("/projects/{project_id}", response_model=Project)
+def get_project(project_id: str, request: Request) -> Project:
+    store: ProjectStore = request.app.state.store
+    return store.load_project(project_id)
+
+
+@router.post("/projects", response_model=Project, status_code=201)
+async def create_project(
+    request: Request,
+    audio: Annotated[UploadFile, File()],
+    title: Annotated[str | None, Form()] = None,
+    tuning: Annotated[str | None, Form()] = None,
+    tempo: Annotated[str | None, Form()] = None,
+    time_signature: Annotated[str | None, Form(alias="timeSignature")] = None,
+    quantization: Annotated[str | None, Form()] = None,
+    analysis: Annotated[str | None, Form()] = None,
+) -> Project:
+    original_filename = sanitize_filename(audio.filename)
+    audio_format = validate_audio_filename(original_filename)
+    resolved_title = _resolve_title(title, original_filename)
+    resolved_tuning = _resolve_tuning(tuning)
+    manual_tempo = _resolve_tempo(tempo)
+    resolved_time_signature = _resolve_time_signature(time_signature)
+    resolved_quantization = _resolve_quantization(quantization)
+    resolved_analysis = _resolve_analysis(analysis)
+
+    store: ProjectStore = request.app.state.store
+    tempo_detector: TempoDetector = request.app.state.tempo_detector
+    project_id = ProjectStore.new_project_id()
+    upload_path = store.temp_upload_path()
+    try:
+        total_bytes = 0
+        with upload_path.open("wb") as destination:
+            while True:
+                chunk = await audio.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise ApiError("AUDIO_TOO_LARGE")
+                destination.write(chunk)
+        if total_bytes == 0:
+            raise ApiError("INVALID_AUDIO")
+
+        await run_in_threadpool(validate_duration, upload_path)
+
+        with store.staging_directory(project_id) as staging:
+            normalized_path = staging / "source.wav"
+            await run_in_threadpool(normalize_audio, upload_path, normalized_path)
+            normalized_duration = await run_in_threadpool(probe_duration_seconds, normalized_path)
+            if normalized_duration > MAX_DURATION_SECONDS:
+                raise ApiError("AUDIO_TOO_LONG")
+
+            if manual_tempo is not None:
+                resolved_tempo = manual_tempo
+            else:
+                try:
+                    resolved_tempo = await run_in_threadpool(tempo_detector, normalized_path)
+                except Exception:
+                    raise ApiError("ANALYSIS_FAILED") from None
+
+            timestamp = _utc_now_iso()
+            project = Project(
+                id=project_id,
+                title=resolved_title,
+                createdAt=timestamp,
+                updatedAt=timestamp,
+                audio=AudioMetadata(
+                    originalFilename=original_filename,
+                    mimeType=default_mime_type(audio_format, audio.content_type),
+                    durationSec=round(normalized_duration, 3),
+                    sampleRate=44100,
+                    channels=1,
+                    storedFile="source.wav",
+                ),
+                tempo=resolved_tempo,
+                timeSignature=resolved_time_signature,
+                tuning=resolved_tuning,
+                quantization=resolved_quantization,
+                analysis=resolved_analysis,
+                measures=derive_measures([], resolved_time_signature),
+                notes=[],
+            )
+            try:
+                store.finalize_project(project, staging)
+            except Exception:
+                raise ApiError("INTERNAL_ERROR") from None
+        return project
+    finally:
+        upload_path.unlink(missing_ok=True)
+        await audio.close()

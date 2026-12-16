@@ -4,12 +4,17 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-12-16',
   ssr: false,
   devtools: { enabled: false },
-  modules: ['@pinia/nuxt'],
+  modules: ['@pinia/nuxt', '@nuxt/eslint'],
   components: [{ path: '~/components', pathPrefix: false }],
   css: ['~/assets/css/main.css'],
+  runtimeConfig: {
+    public: {
+      apiBase: 'http://127.0.0.1:8000',
+    },
+  },
   app: {
     head: {
-      title: 'RiffTrace — Prototype',
+      title: 'RiffTrace — Guitar Transcription',
       htmlAttrs: { lang: 'en' },
       script: [
         {
