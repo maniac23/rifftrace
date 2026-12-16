@@ -1,6 +1,6 @@
 # RiffTrace Prototype Notes — Issue #8
 
-Status: **validated with user and refined** (Dec 16 2026). Visual direction, flags, and flows approved; Inspector and Transcription settings made collapsible per feedback. Issue [#8](https://github.com/maniac23/rifftrace/issues/8) resolved. Design-system implementation record: [design-system.md §12–§14](design-system.md#12-prototype-implementation-record-8). Issue [#9](https://github.com/maniac23/rifftrace/issues/9) later reviewed the §5 Command Bar with a prototype-only toggle (see [Command Bar prototype review](#command-bar-prototype-review-issue-9-dec-16-2026)) and finalized the production contracts in `docs/`; the prototype remains a throwaway mock.
+Status: **validated with user and refined** (Dec 16 2026). Visual direction, flags, and flows approved; Inspector and Transcription settings made collapsible per feedback. Issue [#8](https://github.com/maniac23/rifftrace/issues/8) resolved. Prototype design implementation record: [prototype-design-record.md §12–§14](prototype-design-record.md#12-prototype-implementation-record-8). Live production contract: [design-system.md](design-system.md). Issue [#9](https://github.com/maniac23/rifftrace/issues/9) later reviewed the §5 Command Bar with a prototype-only toggle (see [Command Bar prototype review](#command-bar-prototype-review-issue-9-dec-16-2026)) and finalized the production contracts in `docs/`; the prototype remains a throwaway mock.
 
 This is a **throwaway, clickable Nuxt 4 SPA prototype** with mock project data. It has no real audio pipeline, backend, database, authentication, or file downloads. The purpose is to validate the Verdigris Studio design system, component inventory, dense desktop editor workflow, and flag/state presentation before the MVP build. The prototype's mock `artist`/`key`/placeholder analysis fields and old solver shortcuts are not the production contract; canonical schemas and rules are in [data-model.md](data-model.md), [api.md](api.md), and [product-spec.md](product-spec.md).
 
@@ -174,11 +174,11 @@ All 20 findings from `.impeccable/critique/2026-12-16T13-46-30Z__frontend.md` we
 3. **Flags:** Ok.
 4. **Flows:** ok.
 
-Known prototype trade-offs are listed in [design-system.md §12.6](design-system.md#126-prototype-deviations-to-revisit-before-production): mock waveform/transport, mocked exports, direct Lucide icon sizing rather than the planned `Icon` wrapper, and prototype-level solver/quantization heuristics. Production decisions from #9 (including the desktop Command Bar) are recorded in [design-system.md §12.11](design-system.md#1211-command-bar-prototype-review-issue-9-dec-16-2026) and the architecture/data-model/API docs.
+Known prototype trade-offs are listed in [prototype-design-record.md §12.6](prototype-design-record.md#126-prototype-deviations-to-revisit-before-production): mock waveform/transport, mocked exports, direct Lucide icon sizing rather than the planned `Icon` wrapper, and prototype-level solver/quantization heuristics. Production decisions from #9 (including the desktop Command Bar) are recorded in [prototype-design-record.md §12.11](prototype-design-record.md#1211-command-bar-prototype-review-issue-9-dec-16-2026) and the architecture/data-model/API docs.
 
 ### Command Bar prototype review (issue #9, Dec 16 2026)
 
-A **Chrome → Docs Command Bar** toggle was added to the Prototype footer (prototype-only; default remains `Settings panel`) to test the §5 layout. Outcome and measurements are recorded in [design-system.md §12.11](design-system.md#1211-command-bar-prototype-review-issue-9-dec-16-2026):
+A **Chrome → Docs Command Bar** toggle was added to the Prototype footer (prototype-only; default remains `Settings panel`) to test the §5 layout. Outcome and measurements are recorded in [prototype-design-record.md §12.11](prototype-design-record.md#1211-command-bar-prototype-review-issue-9-dec-16-2026):
 
 - Single-row 48px bar at 1440/1360/1280; two-row wrap at 1024–1279; three-row 155px at 390 is rejected in favor of the validated transport strip + below-score panel below 1024px.
 - Full FlagSummary is hidden below 1536px in the bar (visible in Inspector); brand wordmark hidden at 1280–1359px.
