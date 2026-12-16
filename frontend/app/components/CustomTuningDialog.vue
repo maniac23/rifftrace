@@ -77,7 +77,7 @@ function applyCustom(): void {
 <template>
   <DialogRoot :open="open" @update:open="$emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px]" />
+      <DialogOverlay class="fixed inset-0 z-50 bg-black/60" />
       <DialogContent
         class="fixed left-1/2 top-1/2 z-[60] w-[min(520px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[var(--rt-radius-lg)] border border-border-strong bg-surface-overlay shadow-[var(--rt-shadow-panel)] focus:outline-none"
       >
@@ -86,9 +86,9 @@ function applyCustom(): void {
             <DialogTitle class="text-[13px] font-semibold text-text-primary">
               Custom tuning
             </DialogTitle>
-            <DialogDescription class="mt-0.5 text-[11.5px] leading-relaxed text-text-muted">
-              Set each open-string pitch in MIDI note numbers. Recalculating preserves every note
-              and re-solves unlocked positions.
+            <DialogDescription class="mt-0.5 text-helper text-text-muted">
+              Set the pitch of each open string. Every note is kept, and automatic string and fret
+              choices are made again.
             </DialogDescription>
           </div>
           <DialogClose as-child>
@@ -109,10 +109,10 @@ function applyCustom(): void {
               :key="index"
               class="flex flex-col gap-1 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-2"
             >
-              <span class="flex items-center justify-between gap-1 text-[10.5px] text-text-muted">
+              <span class="flex items-center justify-between gap-1 text-[11px] text-text-muted">
                 <span>String {{ index + 1 }}</span>
-                <span v-if="index === 0" class="text-[9.5px] text-text-disabled">highest</span>
-                <span v-else-if="index === 5" class="text-[9.5px] text-text-disabled">lowest</span>
+                <span v-if="index === 0" class="text-text-muted">highest</span>
+                <span v-else-if="index === 5" class="text-text-muted">lowest</span>
               </span>
               <div class="flex items-center gap-2">
                 <NumberInput
@@ -135,7 +135,7 @@ function applyCustom(): void {
             class="flex flex-wrap items-center justify-between gap-2 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-default px-3 py-2"
           >
             <div>
-              <div class="text-[10px] uppercase tracking-[0.1em] text-text-muted">
+              <div class="text-[11px] uppercase tracking-[0.1em] text-text-muted">
                 Low → high preview
               </div>
               <div class="rt-numeric mt-0.5 text-[13px] font-medium text-text-primary">
@@ -151,7 +151,7 @@ function applyCustom(): void {
               Reset to current
             </button>
           </div>
-          <p v-if="duplicateOfBuiltin" class="text-[10.5px] text-text-muted">
+          <p v-if="duplicateOfBuiltin" class="text-helper text-text-muted">
             Matches a built-in tuning:
             <span class="font-medium text-text-secondary">{{ duplicateOfBuiltin.name }}</span>.
           </p>

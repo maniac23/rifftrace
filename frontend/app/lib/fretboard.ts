@@ -172,7 +172,11 @@ export function recalculateProject(project: Project): void {
   // Derive flags from the final state.
   for (const note of notes) {
     const flags: FlagType[] = []
-    if (note.source === 'detected' && note.confidence < threshold) {
+    if (
+      note.source === 'detected' &&
+      note.confidence < threshold &&
+      note.reviewStatus !== 'confirmed'
+    ) {
       flags.push('low-confidence')
     }
     if (!note.position) {
@@ -309,6 +313,8 @@ export function normaliseNote(note: Note, index: number): Note {
     ...note,
     velocity: clamp(Math.round(note.velocity), 1, 127),
     confidence: clamp(note.confidence, 0, 1),
+    editedByUser: note.editedByUser || undefined,
+    reviewStatus: note.reviewStatus,
     position: note.position ? { ...note.position } : null,
     flags: [...note.flags],
     id: note.id || `n-${index + 1}`,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Layers, OctagonAlert, TriangleAlert } from 'lucide-vue-next'
 import { FLAG_META, type FlagType } from '~/types/project'
+import { FLAG_ICONS } from '~/lib/flags'
 
 const props = withDefaults(
   defineProps<{
@@ -9,12 +9,6 @@ const props = withDefaults(
   }>(),
   { size: 'md' },
 )
-
-const ICONS = {
-  'low-confidence': TriangleAlert,
-  'out-of-range': OctagonAlert,
-  'string-overlap': Layers,
-} as const
 
 const STYLES: Record<FlagType, string> = {
   'low-confidence': 'bg-flag-low-subtle text-flag-low-text border-flag-low-base',
@@ -28,13 +22,13 @@ const STYLES: Record<FlagType, string> = {
     class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--rt-radius-sm)] border font-medium"
     :class="[
       STYLES[props.type],
-      props.size === 'sm' ? 'h-[18px] px-1.5 text-[10.5px] leading-none' : 'h-6 px-2 text-[11px] leading-none',
+      props.size === 'sm' ? 'h-6 px-2 text-[11px] leading-none' : 'h-6 px-2 text-xs leading-none',
     ]"
     :title="FLAG_META[props.type].description"
   >
     <component
-      :is="ICONS[props.type]"
-      :size="props.size === 'sm' ? 11 : 13"
+      :is="FLAG_ICONS[props.type]"
+      :size="12"
       :stroke-width="2"
       aria-hidden="true"
     />

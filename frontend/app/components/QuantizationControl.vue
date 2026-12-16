@@ -42,7 +42,7 @@ const confirmDescription = computed(() => {
   const notes = `${counts.affectedNotes} ${counts.affectedNotes === 1 ? 'note' : 'notes'}`
   const starts = `${counts.movedStarts} ${counts.movedStarts === 1 ? 'start' : 'starts'}`
   const durations = `${counts.movedDurations} ${counts.movedDurations === 1 ? 'duration' : 'durations'}`
-  return `${notes} will snap to the ${selectedGrid.value} grid: ${starts} and ${durations} move. Pitches are kept, then unlocked fret positions are re-solved.`
+  return `${notes} will snap to the ${selectedGrid.value} grid: ${starts} and ${durations} move. Pitches stay the same, and any automatic string and fret choices are made again.`
 })
 
 function onGridChange(value: string | number) {
@@ -64,14 +64,17 @@ function confirmQuantize() {
 </script>
 
 <template>
-  <section v-if="project" class="space-y-2.5" aria-label="Quantization control">
+  <section v-if="project" class="space-y-2.5" aria-labelledby="quantization-heading">
     <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-[0.1em] text-text-muted">
-        <SlidersHorizontal :size="12" />
+      <h3
+        id="quantization-heading"
+        class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary"
+      >
+        <SlidersHorizontal :size="13" aria-hidden="true" />
         Quantization
-      </div>
+      </h3>
       <span
-        class="rt-numeric rounded-[var(--rt-radius-sm)] border px-1.5 py-0.5 text-[10px] font-medium"
+        class="rt-numeric rounded-[var(--rt-radius-sm)] border px-1.5 py-0.5 text-[11px] font-medium"
         :class="
           project.quantization.enabled
             ? 'border-accent/50 bg-surface-sunken text-accent'
@@ -104,23 +107,22 @@ function confirmQuantize() {
     </div>
 
     <div
-      class="rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2.5 py-2 text-[10.5px] leading-snug text-text-muted"
+      class="rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2.5 py-2 text-helper text-text-muted"
       aria-live="polite"
     >
       <div class="rt-numeric text-text-secondary">
         <span class="font-semibold text-text-primary">{{ preview.affectedNotes }}</span>
         {{ preview.affectedNotes === 1 ? 'note' : 'notes' }} affected on the {{ selectedGrid }} grid
-        <span class="text-text-disabled">·</span>
+        <span class="text-text-muted" aria-hidden="true">·</span>
         {{ preview.movedStarts }} start{{ preview.movedStarts === 1 ? '' : 's' }} /
         {{ preview.movedDurations }} duration{{ preview.movedDurations === 1 ? '' : 's' }}
       </div>
       <p class="mt-0.5">
         <template v-if="project.quantization.enabled">
-          Current timing is locked to {{ project.quantization.grid }}. A new grid applies only after
-          you confirm Quantize.
+          Timing uses the {{ project.quantization.grid }} grid. Changing it needs confirmation.
         </template>
         <template v-else>
-          Quantization is off. Nothing moves until you confirm Quantize.
+          Timing is unsnapped. Nothing moves until you confirm Quantize.
         </template>
       </p>
     </div>

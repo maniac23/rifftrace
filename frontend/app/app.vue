@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { TooltipProvider } from 'reka-ui'
-import { Monitor } from 'lucide-vue-next'
 import { useStudioStore } from '~/stores/studio'
-import { beatsToSeconds } from '~/lib/music'
+import { beatsToSeconds, formatBeat, midiToNoteName } from '~/lib/music'
 
 const store = useStudioStore()
+const reviewAnnouncement = ref('')
 
 useHead({
   title: 'RiffTrace — Guitar Transcription Prototype',
 })
+
+function isRangeInput(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement && target.type === 'range'
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -21,7 +25,7 @@ function isActivatableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return Boolean(
     target.closest(
-      'button, a[href], [role="button"], [role="switch"], [role="slider"], [role="tab"], [role="menuitem"], [role="option"]',
+      'button, a[href], [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"]',
     ),
   )
 }
@@ -34,10 +38,49 @@ function hasOpenModal(): boolean {
   )
 }
 
+async function selectFlaggedByKeyboard(direction: 1 | -1): Promise<void> {
+  store.selectAdjacentFlag(direction)
+  const note = store.selectedNote
+  if (!note) return
+  if (window.innerWidth < 1280 && !store.inspectorOpen) store.inspectorOpen = true
+  await nextTick()
+  await nextTick()
+  const id = store.selectedNoteId
+  const row =
+    id != null
+      ? document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`)
+      : null
+  row?.focus({ preventScroll: true })
+  row?.scrollIntoView({ block: 'nearest' })
+  const flagText = note.flags.length
+    ? `, flagged ${note.flags.join(' and ')}`
+    : ''
+  reviewAnnouncement.value = `Selected ${midiToNoteName(note.pitch)} at beat ${formatBeat(note.startBeat)}${flagText}.`
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.metaKey || event.ctrlKey || event.altKey) return
-  if (isTypingTarget(event.target)) return
+  const target = event.target
+  const range = isRangeInput(target)
+  const typing = isTypingTarget(target) && !range
+  const mod = event.metaKey || event.ctrlKey
+
+  // Undo / redo (⌘Z / Ctrl+Z) — skip while editing text fields so native undo works.
+  if (mod && !event.altKey && !typing && !hasOpenModal()) {
+    if (event.key.toLowerCase() === 'z') {
+      event.preventDefault()
+      if (event.shiftKey) store.redo()
+      else store.undo()
+    } else if (event.key.toLowerCase() === 'y') {
+      event.preventDefault()
+      store.redo()
+    }
+    return
+  }
+
+  if (mod || event.altKey) return
+  if (typing) return
   if (hasOpenModal()) return
+  if (event.defaultPrevented) return
 
   if (event.key === 'Escape' && store.inspectorOpen) {
     event.preventDefault()
@@ -48,11 +91,20 @@ function onKeydown(event: KeyboardEvent) {
   if (store.view !== 'editor' || !store.activeProject) return
 
   if (event.code === 'Space') {
-    if (isActivatableTarget(event.target)) return
+    // Range inputs have no native Space action; use it for transport instead of dead keys.
+    if (range) {
+      event.preventDefault()
+      store.togglePlay()
+      return
+    }
+    if (isActivatableTarget(target)) return
     event.preventDefault()
     store.togglePlay()
     return
   }
+
+  // Let a focused slider keep its native arrow/Home/End behaviour.
+  if (range) return
 
   switch (event.key) {
     case 'ArrowLeft': {
@@ -65,15 +117,27 @@ function onKeydown(event: KeyboardEvent) {
       store.nudgePlayhead(beatsToSeconds(1, store.activeProject.tempo))
       break
     }
+    case 'Home': {
+      event.preventDefault()
+      store.seekToBeat(0)
+      break
+    }
     case 'l':
     case 'L': {
       event.preventDefault()
       store.toggleLoop()
       break
     }
-    case 'Home': {
+    case 'j':
+    case 'J': {
       event.preventDefault()
-      store.seekToBeat(0)
+      void selectFlaggedByKeyboard(1)
+      break
+    }
+    case 'k':
+    case 'K': {
+      event.preventDefault()
+      void selectFlaggedByKeyboard(-1)
       break
     }
   }
@@ -92,48 +156,22 @@ onBeforeUnmount(() => {
 <template>
   <TooltipProvider :delay-duration="250">
     <AppShell>
-    <template #bar>
-      <CommandBar />
-    </template>
+      <template #bar>
+        <CommandBar />
+      </template>
 
-    <LibraryView v-if="store.view === 'library'" />
-    <EditorView v-else />
+      <LibraryView v-if="store.view === 'library'" />
+      <EditorView v-else />
 
-    <template #overlay>
-      <PrototypeBar />
-      <ToastHost />
-      <StyleguideOverlay />
+      <template #footer>
+        <PrototypeBar />
+      </template>
 
-      <!-- Explicit desktop-viewport requirement (<1024px) -->
-      <div
-        class="fixed inset-0 z-[140] flex items-center justify-center bg-surface-canvas px-6 lg:hidden"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="viewport-notice-title"
-        aria-describedby="viewport-notice-desc"
-      >
-        <div
-          class="w-full max-w-[400px] rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-default p-5 text-center shadow-[var(--rt-shadow-overlay)]"
-        >
-          <span
-            class="mx-auto flex h-11 w-11 items-center justify-center rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken text-accent"
-          >
-            <Monitor :size="21" :stroke-width="1.9" aria-hidden="true" />
-          </span>
-          <h2 id="viewport-notice-title" class="mt-3 text-[16px] font-semibold tracking-[-0.01em] text-text-primary">
-            This prototype needs a desktop viewport
-          </h2>
-          <p
-            id="viewport-notice-desc"
-            class="mt-1.5 text-[12.5px] leading-relaxed text-text-secondary"
-          >
-            RiffTrace is a dense studio instrument panel for desktop review. Widen this window to at
-            least 1024px to explore the library and editor flows. At 1024–1279px the Inspector opens
-            as a drawer; from 1280px it docks beside the score.
-          </p>
-        </div>
-      </div>
-    </template>
+      <template #overlay>
+        <ToastHost />
+        <StyleguideOverlay />
+        <p class="sr-only" role="status" aria-live="polite">{{ reviewAnnouncement }}</p>
+      </template>
     </AppShell>
   </TooltipProvider>
 </template>

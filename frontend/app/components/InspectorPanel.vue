@@ -16,7 +16,7 @@ const store = useStudioStore()
 <template>
   <aside
     id="inspector-panel"
-    class="rt-inspector-panel sticky top-3 hidden h-[calc(100dvh-6rem)] max-h-[880px] min-h-[560px] min-w-0 overflow-hidden rounded-[var(--rt-radius-lg)] shadow-[var(--rt-shadow-panel)] xl:block"
+    class="rt-inspector-panel sticky top-3 hidden h-[calc(100dvh-7.25rem)] max-h-[880px] min-h-[420px] min-w-0 overflow-hidden rounded-[var(--rt-radius-lg)] shadow-[var(--rt-shadow-panel)] xl:block"
     :data-collapsed="store.inspectorCollapsed ? 'true' : 'false'"
     :aria-hidden="store.inspectorCollapsed || undefined"
     :inert="store.inspectorCollapsed || undefined"
@@ -32,7 +32,7 @@ const store = useStudioStore()
   <DialogRoot :open="store.inspectorOpen" @update:open="store.inspectorOpen = $event">
     <DialogPortal>
       <DialogOverlay
-        class="fixed inset-0 z-40 bg-black/55 backdrop-blur-[1px] xl:hidden"
+        class="fixed inset-0 z-40 bg-black/55 xl:hidden"
         data-prototype-overlay
       />
       <DialogContent

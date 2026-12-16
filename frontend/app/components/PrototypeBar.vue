@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   CheckCircle2,
+  ChevronUp,
+  ChevronsDown,
   FlaskConical,
   Layers,
   OctagonAlert,
@@ -52,15 +54,36 @@ function setScenario(next: ScenarioId) {
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-x-0 bottom-3 z-[65] flex justify-center px-3">
+  <div
+    v-if="store.prototypeBarCollapsed"
+    class="flex h-11 shrink-0 items-center border-t border-border-subtle bg-surface-default px-3"
+  >
+    <button
+      type="button"
+      class="inline-flex h-7 items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-raised px-2 text-[11px] font-medium text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      aria-label="Show prototype state controls"
+      data-prototype-bar-toggle
+      @click="store.prototypeBarCollapsed = false"
+    >
+      <FlaskConical :size="13" :stroke-width="2" class="text-accent" aria-hidden="true" />
+      Prototype controls
+      <ChevronUp :size="12" :stroke-width="2.2" aria-hidden="true" />
+    </button>
+  </div>
+
+  <div
+    v-else
+    class="rt-prototype-bar flex min-h-11 shrink-0 items-center border-t border-border-subtle bg-surface-default px-3 py-1.5"
+    :data-inspector-open="store.inspectorOpen ? 'true' : 'false'"
+  >
     <div
-      class="pointer-events-auto flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 rounded-[var(--rt-radius-lg)] border border-border-strong bg-surface-overlay/95 px-2.5 py-1.5 shadow-[var(--rt-shadow-overlay)] backdrop-blur-sm"
+      class="rt-prototype-panel flex w-full flex-wrap items-center justify-start gap-x-2 gap-y-1.5"
       role="region"
       aria-label="Prototype state controls"
       data-prototype-bar
     >
       <span
-        class="inline-flex items-center gap-1.5 pl-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-text-muted"
+        class="inline-flex items-center gap-1.5 pl-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted"
       >
         <FlaskConical :size="12" :stroke-width="2" class="text-accent" aria-hidden="true" />
         Prototype
@@ -72,12 +95,12 @@ function setScenario(next: ScenarioId) {
           role="group"
           aria-label="Library state"
         >
-          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Library</span>
+          <span class="px-1.5 text-[11px] uppercase tracking-[0.06em] text-text-muted">Library</span>
           <button
             v-for="item in libraryStates"
             :key="item.value"
             type="button"
-            class="inline-flex h-6 items-center rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            class="inline-flex h-7 items-center rounded-[3px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
             :class="
               store.libraryState === item.value
                 ? 'bg-accent text-on-accent'
@@ -95,12 +118,12 @@ function setScenario(next: ScenarioId) {
           role="group"
           aria-label="Upload state"
         >
-          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Upload</span>
+          <span class="px-1.5 text-[11px] uppercase tracking-[0.06em] text-text-muted">Upload</span>
           <button
             v-for="item in uploadStates"
             :key="item.value"
             type="button"
-            class="inline-flex h-6 items-center rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            class="inline-flex h-7 items-center rounded-[3px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
             :class="
               store.uploadState === item.value
                 ? 'bg-accent text-on-accent'
@@ -120,12 +143,12 @@ function setScenario(next: ScenarioId) {
           role="group"
           aria-label="Editor mock scenario"
         >
-          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Editor</span>
+          <span class="px-1.5 text-[11px] uppercase tracking-[0.06em] text-text-muted">Editor</span>
           <button
             v-for="item in scenarios"
             :key="item.value"
             type="button"
-            class="inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            class="inline-flex h-7 items-center gap-1 rounded-[3px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
             :class="
               store.scenario === item.value
                 ? 'bg-accent text-on-accent'
@@ -136,7 +159,7 @@ function setScenario(next: ScenarioId) {
           >
             <component
               :is="item.icon"
-              :size="11"
+              :size="12"
               :stroke-width="2.2"
               :class="store.scenario === item.value ? '' : item.tone"
               aria-hidden="true"
@@ -150,12 +173,40 @@ function setScenario(next: ScenarioId) {
 
       <button
         type="button"
-        class="inline-flex h-6 items-center gap-1.5 rounded-[var(--rt-radius-sm)] px-2 text-[10.5px] font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+        class="inline-flex h-7 items-center gap-1.5 rounded-[var(--rt-radius-sm)] px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
         @click="store.styleguideOpen = true"
       >
         <Palette :size="12" :stroke-width="2" aria-hidden="true" />
         Design system
       </button>
+
+      <Tooltip content="Collapse prototype state bar">
+        <button
+          type="button"
+          class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-sm)] text-text-muted transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+          aria-label="Collapse prototype state bar"
+          @click="store.prototypeBarCollapsed = true"
+        >
+          <ChevronsDown :size="13" :stroke-width="2" aria-hidden="true" />
+        </button>
+      </Tooltip>
     </div>
   </div>
 </template>
+
+<style scoped>
+.rt-prototype-bar {
+  transition:
+    opacity var(--rt-motion-panel) var(--rt-ease-out),
+    transform var(--rt-motion-panel) var(--rt-ease-out),
+    visibility var(--rt-motion-panel) var(--rt-ease-out);
+}
+
+@media (max-width: 1279.98px) {
+  .rt-prototype-bar[data-inspector-open='true'] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+</style>

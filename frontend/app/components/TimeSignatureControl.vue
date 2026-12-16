@@ -21,22 +21,19 @@ function update(next: Partial<{ numerator: number; denominator: number }>) {
   const denominator = next.denominator ?? current.denominator
   if (numerator === current.numerator && denominator === current.denominator) return
   store.setTimeSignature({ numerator, denominator })
-  const rebuilt = store.activeProject?.measures.length ?? 0
-  store.showToast({
-    title: `Time signature set to ${numerator}/${denominator}`,
-    message: `${rebuilt} measures rebuilt · ${formatBeat(measureBeats.value)} beats per bar. Notes keep their beat timing.`,
-    tone: 'neutral',
-  })
 }
 </script>
 
 <template>
-  <section v-if="project" class="space-y-2" aria-label="Time signature control">
+  <section v-if="project" class="space-y-2" aria-labelledby="time-signature-heading">
     <div class="flex items-center justify-between gap-2">
-      <div class="text-[10.5px] font-medium uppercase tracking-[0.1em] text-text-muted">
+      <h3
+        id="time-signature-heading"
+        class="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary"
+      >
         Time signature
-      </div>
-      <span class="rt-numeric text-[10.5px] text-text-muted">
+      </h3>
+      <span class="rt-numeric text-[11px] text-text-muted">
         {{ project.measures.length }} measures
       </span>
     </div>
@@ -59,8 +56,9 @@ function update(next: Partial<{ numerator: number; denominator: number }>) {
         {{ formatBeat(measureBeats) }} beats / bar
       </span>
     </div>
-    <p class="text-[10.5px] leading-snug text-text-muted">
-      Rebuilding measures re-solves unlocked positions without moving notes on the beat axis.
+    <p class="text-helper text-text-muted">
+      Bars are regrouped around the same beats. Notes stay on their beats, and automatic string
+      and fret choices are made again.
     </p>
   </section>
 </template>

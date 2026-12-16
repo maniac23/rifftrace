@@ -64,7 +64,7 @@ const loopRange = computed(() => {
       <span class="rt-numeric text-[13px] font-semibold text-text-primary">
         {{ formatClock(store.playheadSeconds, true) }}
       </span>
-      <span class="rt-numeric text-[10.5px] text-text-muted">
+      <span class="rt-numeric text-[11px] text-text-muted">
         Bar {{ barBeat }}
       </span>
     </div>
@@ -72,10 +72,10 @@ const loopRange = computed(() => {
     <div class="ml-auto flex flex-wrap items-center gap-2">
       <span
         v-if="store.loopEnabled"
-        class="rt-numeric hidden items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2 py-1 text-[10.5px] text-text-muted md:inline-flex"
+        class="rt-numeric hidden items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2 py-1 text-[11px] text-text-muted md:inline-flex"
       >
         Loop {{ formatBeat(store.loopStartBeat) }} – {{ formatBeat(store.loopEndBeat) }}
-        <span class="text-text-disabled">({{ loopRange }})</span>
+        <span class="text-text-muted">({{ loopRange }})</span>
       </span>
       <Tooltip content="Loop the selected practice region" shortcut="L">
         <Button

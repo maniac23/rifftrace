@@ -8,9 +8,15 @@ export interface AlphaTexResult {
   measureCount: number
 }
 
-interface RawEvent {
+interface NoteSpan {
+  note: Note
   startBeat: number
-  durationBeats: number
+  endBeat: number
+}
+
+interface ScoreSegment {
+  startBeat: number
+  endBeat: number
   notes: Note[]
 }
 
@@ -18,15 +24,6 @@ interface MeasureSegment {
   startBeat: number
   endBeat: number
   notes: Note[]
-  /** true when this segment continues a previous tie (tie destination) */
-  tieIn: boolean
-}
-
-interface VoiceMeasureEvent {
-  start: number
-  end: number
-  notes: Note[]
-  tieIn: boolean
 }
 
 const EPS = 1e-6
@@ -65,48 +62,38 @@ function decomposeBeats(duration: number): { beats: number; token: string }[] {
   return parts
 }
 
-function buildEvents(notes: Note[]): RawEvent[] {
-  const valid = notes.filter((note) => note.position != null)
-  const groups = new Map<string, RawEvent>()
-  for (const note of valid) {
-    const start = Math.max(0, snap(note.startBeat))
-    const duration = Math.max(GRID, snap(note.durationBeats))
-    // Keep events inside the project measure grid; notes crossing boundaries get tied.
-    const key = `${start.toFixed(2)}:${duration.toFixed(2)}`
-    let event = groups.get(key)
-    if (!event) {
-      event = { startBeat: start, durationBeats: duration, notes: [] }
-      groups.set(key, event)
-    }
-    event.notes.push(note)
-  }
-  return [...groups.values()].sort(
-    (a, b) =>
-      a.startBeat - b.startBeat || (b.notes[0]?.pitch ?? 0) - (a.notes[0]?.pitch ?? 0),
-  )
+function buildSpans(notes: Note[]): NoteSpan[] {
+  return notes
+    .filter((note) => note.position != null)
+    .map((note) => {
+      const startBeat = Math.max(0, snap(note.startBeat))
+      const durationBeats = Math.max(GRID, snap(note.durationBeats))
+      return { note, startBeat, endBeat: startBeat + durationBeats }
+    })
 }
 
-function assignVoices(events: RawEvent[]): RawEvent[][] {
-  const voices: RawEvent[][] = []
-  for (const event of events) {
-    const end = event.startBeat + event.durationBeats
-    let placed = false
-    for (const voice of voices) {
-      const collides = voice.some(
-        (existing) =>
-          event.startBeat < existing.startBeat + existing.durationBeats - EPS &&
-          existing.startBeat < end - EPS,
-      )
-      if (!collides) {
-        voice.push(event)
-        placed = true
-        break
-      }
-    }
-    if (!placed) voices.push([event])
+/**
+ * Split every overlap at note boundaries so one guitar part stays in one alphaTex
+ * voice. Held notes continue into the next chord with tie destinations.
+ */
+function buildScoreSegments(spans: NoteSpan[]): ScoreSegment[] {
+  const boundaries = new Set<number>()
+  for (const span of spans) {
+    boundaries.add(span.startBeat)
+    boundaries.add(span.endBeat)
   }
-  if (voices.length === 0) voices.push([])
-  return voices
+  const sorted = [...boundaries].sort((a, b) => a - b)
+  const segments: ScoreSegment[] = []
+  for (let index = 0; index < sorted.length - 1; index++) {
+    const startBeat = sorted[index]
+    const endBeat = sorted[index + 1]
+    if (startBeat == null || endBeat == null || endBeat - startBeat < EPS) continue
+    const notes = spans
+      .filter((span) => span.startBeat < endBeat - EPS && span.endBeat > startBeat + EPS)
+      .map((span) => span.note)
+    if (notes.length > 0) segments.push({ startBeat, endBeat, notes })
+  }
+  return segments
 }
 
 function splitNoteToken(note: Note): string {
@@ -118,11 +105,14 @@ function splitNoteToken(note: Note): string {
 function formatEventPart(
   notes: Note[],
   token: '1' | '2' | '4' | '8' | '16',
-  tieDestination: boolean,
+  partStart: number,
 ): string {
   const tokens = notes
     .filter((note) => note.position != null)
-    .map((note) => `${splitNoteToken(note)}${tieDestination ? '{t}' : ''}`)
+    .map((note) => {
+      const tie = partStart > snap(note.startBeat) + EPS ? '{t}' : ''
+      return `${splitNoteToken(note)}${tie}`
+    })
   if (tokens.length === 0) return `r.${token}`
   return `(${tokens.join(' ')}).${token}`
 }
@@ -136,16 +126,13 @@ function formatRest(duration: number): string {
 export function projectToAlphaTex(project: Project): AlphaTexResult {
   const omittedNotes = project.notes.filter((note) => !note.position)
   const mBeats = measureBeats(project)
-  const events = buildEvents(project.notes)
-  const lastNoteEnd = events.reduce(
-    (max, event) => Math.max(max, event.startBeat + event.durationBeats),
-    0,
-  )
+  const spans = buildSpans(project.notes)
+  const scoreSegments = buildScoreSegments(spans)
+  const lastNoteEnd = spans.reduce((max, span) => Math.max(max, span.endBeat), 0)
   const measureCount = Math.max(
     project.measures.length,
     Math.ceil((lastNoteEnd - EPS) / mBeats),
   )
-  const voices = assignVoices(events)
 
   const lines: string[] = []
   lines.push('\\track "Guitar"')
@@ -157,61 +144,53 @@ export function projectToAlphaTex(project: Project): AlphaTexResult {
   lines.push(`\\tuning (${tuningString})`)
   lines.push(`\\tempo ${project.tempo}`)
 
-  for (const voice of voices) {
-    lines.push('\\voice')
-    const bars: string[] = []
-    for (let measureIndex = 0; measureIndex < measureCount; measureIndex++) {
-      const measureStart = measureIndex * mBeats
-      const measureEnd = measureStart + mBeats
+  lines.push('\\voice')
+  const bars: string[] = []
+  for (let measureIndex = 0; measureIndex < measureCount; measureIndex++) {
+    const measureStart = measureIndex * mBeats
+    const measureEnd = measureStart + mBeats
 
-      // Split voice events at measure boundaries and clip into this measure.
-      const segments: MeasureSegment[] = []
-      for (const event of voice) {
-        const eventStart = event.startBeat
-        const eventEnd = event.startBeat + event.durationBeats
-        if (eventEnd <= measureStart + EPS || eventStart >= measureEnd - EPS) continue
-        const segStart = Math.max(eventStart, measureStart)
-        const segEnd = Math.min(eventEnd, measureEnd)
-        if (segEnd - segStart < EPS) continue
-        segments.push({
-          startBeat: segStart,
-          endBeat: segEnd,
-          notes: event.notes,
-          tieIn: eventStart < measureStart - EPS,
-        })
+    const segments: MeasureSegment[] = []
+    for (const segment of scoreSegments) {
+      if (segment.endBeat <= measureStart + EPS || segment.startBeat >= measureEnd - EPS) {
+        continue
       }
-      segments.sort((a, b) => a.startBeat - b.startBeat)
-
-      if (measureIndex === 0) {
-        lines.push(`\\ts (${project.timeSignature.numerator} ${project.timeSignature.denominator})`)
-      }
-
-      let cursor = measureStart
-      const parts: string[] = []
-      for (const segment of segments) {
-        if (segment.startBeat > cursor + EPS) {
-          parts.push(formatRest(segment.startBeat - cursor))
-        }
-        const durationParts = decomposeBeats(segment.endBeat - segment.startBeat)
-        durationParts.forEach((part, index) => {
-          const tieDestination = (segment.tieIn && index === 0) || index > 0
-          parts.push(formatEventPart(segment.notes, part.token as '1', tieDestination))
-        })
-        cursor = segment.endBeat
-      }
-      if (cursor < measureEnd - EPS) {
-        parts.push(formatRest(measureEnd - cursor))
-      }
-      if (parts.length === 0) parts.push(formatRest(mBeats))
-      bars.push(parts.join(' '))
+      segments.push({
+        startBeat: Math.max(segment.startBeat, measureStart),
+        endBeat: Math.min(segment.endBeat, measureEnd),
+        notes: segment.notes,
+      })
     }
-    lines.push(bars.join(' | '))
+
+    if (measureIndex === 0) {
+      lines.push(`\\ts (${project.timeSignature.numerator} ${project.timeSignature.denominator})`)
+    }
+
+    let cursor = measureStart
+    const parts: string[] = []
+    for (const segment of segments) {
+      if (segment.startBeat > cursor + EPS) {
+        parts.push(formatRest(segment.startBeat - cursor))
+      }
+      let partStart = segment.startBeat
+      for (const part of decomposeBeats(segment.endBeat - segment.startBeat)) {
+        parts.push(formatEventPart(segment.notes, part.token as '1', partStart))
+        partStart += part.beats
+      }
+      cursor = segment.endBeat
+    }
+    if (cursor < measureEnd - EPS) {
+      parts.push(formatRest(measureEnd - cursor))
+    }
+    if (parts.length === 0) parts.push(formatRest(mBeats))
+    bars.push(parts.join(' '))
   }
+  lines.push(bars.join(' | '))
 
   return {
     tex: lines.join('\n'),
     omittedNotes,
-    voiceCount: voices.length,
+    voiceCount: 1,
     measureCount,
   }
 }

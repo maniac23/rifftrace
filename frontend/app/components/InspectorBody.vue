@@ -27,7 +27,7 @@ function collapseInspector() {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col bg-surface-default">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden bg-surface-default">
     <header
       class="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface-raised px-3 py-2.5"
     >
@@ -38,8 +38,8 @@ function collapseInspector() {
           <SlidersHorizontal :size="13" />
         </span>
         <div class="min-w-0">
-          <h2 class="truncate text-[12px] font-semibold text-text-primary">Inspector</h2>
-          <p class="rt-numeric truncate text-[10.5px] text-text-muted">
+          <h2 class="truncate text-[12.5px] font-semibold text-text-primary">Inspector</h2>
+          <p class="rt-numeric truncate text-[11px] text-text-muted">
             {{ project?.notes.length ?? 0 }} notes · {{ store.flaggedNotes.length }} flagged
           </p>
         </div>
@@ -86,24 +86,27 @@ function collapseInspector() {
         :title="`${item.label}: ${item.count}`"
       >
         <FlagBadge :type="item.flag" size="sm" />
-        <span class="rt-numeric text-[10.5px] font-medium text-text-secondary">
+        <span class="rt-numeric text-[11px] font-medium text-text-secondary">
           ×{{ item.count }}
         </span>
       </span>
     </div>
 
-    <NoteList />
+    <div class="flex max-h-[38%] min-h-[132px] flex-initial flex-col overflow-hidden">
+      <NoteList />
+    </div>
 
     <div
-      class="rt-scrollbar max-h-[57%] shrink-0 overflow-y-auto border-t border-border-strong bg-surface-default p-3"
+      class="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border-strong bg-surface-default"
     >
       <NoteEditor v-if="store.selectedNote" :key="store.selectedNote.id" :note="store.selectedNote" />
-      <EmptyState
-        v-else
-        compact
-        title="Nothing selected"
-        description="Select a note in the list or click a beat on the Score Surface to inspect its pitch, position, and flags."
-      />
+      <div v-else class="p-3">
+        <EmptyState
+          compact
+          title="Nothing selected"
+          description="Select a note in the list or click a beat on the Score Surface to inspect its pitch, position, and flags."
+        />
+      </div>
     </div>
   </div>
 </template>

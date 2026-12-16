@@ -15,22 +15,44 @@ const thresholdPercent = computed(() =>
 function setOption<K extends keyof AnalysisSettings>(key: K, value: AnalysisSettings[K]) {
   store.setAnalysisSetting(key, value)
 }
+
+function setThresholdPercent(percent: number) {
+  const clean = Math.min(95, Math.max(30, percent))
+  setOption('confidenceThreshold', Math.round(clean) / 100)
+}
 </script>
 
 <template>
-  <section v-if="project && analysis" class="space-y-3" aria-label="Analysis settings">
+  <section
+    v-if="project && analysis"
+    class="space-y-3"
+    aria-labelledby="analysis-settings-heading"
+  >
     <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-[0.1em] text-text-muted">
-        <SlidersHorizontal :size="12" />
+      <h3
+        id="analysis-settings-heading"
+        class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary"
+      >
+        <SlidersHorizontal :size="13" aria-hidden="true" />
         Analysis settings
-      </div>
-      <span class="text-[10px] text-text-disabled">Instant mock re-solve</span>
+      </h3>
+      <span class="text-[11px] text-text-muted">Applies instantly</span>
     </div>
 
-    <div class="space-y-1">
-      <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-medium text-text-secondary">Noise gate</span>
-        <span class="rt-numeric text-[10.5px] text-text-primary">{{ analysis.noiseGateDb }} dB</span>
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label class="text-[12px] font-medium text-text-secondary">Noise gate</label>
+        <NumberInput
+          :model-value="analysis.noiseGateDb"
+          :min="-60"
+          :max="-12"
+          :step="1"
+          controls
+          suffix="dB"
+          width-class="w-12"
+          aria-label="Noise gate in decibels"
+          @update:model-value="setOption('noiseGateDb', $event)"
+        />
       </div>
       <Slider
         :model-value="analysis.noiseGateDb"
@@ -40,33 +62,53 @@ function setOption<K extends keyof AnalysisSettings>(key: K, value: AnalysisSett
         label="Noise gate in decibels"
         @update:model-value="setOption('noiseGateDb', $event)"
       />
-      <p class="text-[10px] leading-snug text-text-muted">
-        Gates quieter source-audio material before note detection.
+      <p class="text-helper text-text-muted">
+        Sounds quieter than this are ignored before notes are picked out.
       </p>
     </div>
 
-    <div class="space-y-1">
-      <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-medium text-text-secondary">Minimum note length</span>
-        <span class="rt-numeric text-[10.5px] text-text-primary">{{ analysis.minNoteMs }} ms</span>
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label class="text-[12px] font-medium text-text-secondary">Shortest note</label>
+        <NumberInput
+          :model-value="analysis.minNoteMs"
+          :min="30"
+          :max="500"
+          :step="10"
+          controls
+          suffix="ms"
+          width-class="w-12"
+          aria-label="Shortest note in milliseconds"
+          @update:model-value="setOption('minNoteMs', $event)"
+        />
       </div>
       <Slider
         :model-value="analysis.minNoteMs"
         :min="30"
         :max="500"
         :step="10"
-        label="Minimum note length in milliseconds"
+        label="Shortest note in milliseconds"
         @update:model-value="setOption('minNoteMs', $event)"
       />
-      <p class="text-[10px] leading-snug text-text-muted">
-        Shorter transient blips are ignored during detection.
+      <p class="text-helper text-text-muted">
+        Very short sounds are skipped so they do not become extra notes.
       </p>
     </div>
 
-    <div class="space-y-1">
-      <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="font-medium text-text-secondary">Confidence threshold</span>
-        <span class="rt-numeric text-[10.5px] text-text-primary">{{ thresholdPercent }}%</span>
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <label class="text-[12px] font-medium text-text-secondary">Confidence threshold</label>
+        <NumberInput
+          :model-value="thresholdPercent"
+          :min="30"
+          :max="95"
+          :step="5"
+          controls
+          suffix="%"
+          width-class="w-11"
+          aria-label="Confidence threshold percent"
+          @update:model-value="setThresholdPercent($event)"
+        />
       </div>
       <Slider
         :model-value="analysis.confidenceThreshold"
@@ -76,19 +118,23 @@ function setOption<K extends keyof AnalysisSettings>(key: K, value: AnalysisSett
         label="Confidence threshold"
         @update:model-value="setOption('confidenceThreshold', $event)"
       />
-      <p class="text-[10px] leading-snug text-text-muted">
-        Detected notes below this score are flagged
-        <span class="font-medium text-flag-low-text">Low confidence</span>.
-        <span class="rt-numeric">{{ store.flags['low-confidence'] }}</span>
-        flagged now.
+      <p class="text-helper text-text-muted">
+        Notes scoring below this are marked
+        <span class="font-medium text-flag-low-text">Low confidence</span> for you to check.
+        <span class="rt-numeric font-medium text-text-secondary">
+          {{ store.flags['low-confidence'] }}
+        </span>
+        waiting now.
       </p>
     </div>
 
-    <div class="flex items-start justify-between gap-3 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2.5 py-2">
+    <div
+      class="flex items-start justify-between gap-3 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2.5 py-2"
+    >
       <div class="min-w-0">
-        <div class="text-[11px] font-medium text-text-secondary">Prefer open strings</div>
-        <p class="mt-0.5 text-[10px] leading-snug text-text-muted">
-          Favour open strings and lower frets when resolving playable positions.
+        <div class="text-[12px] font-medium text-text-secondary">Prefer open strings</div>
+        <p class="mt-0.5 text-helper text-text-muted">
+          When choosing where to play a note, try open strings and low frets first.
         </p>
       </div>
       <Switch

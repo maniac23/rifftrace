@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { LockKeyhole } from 'lucide-vue-next'
 import { useStudioStore } from '~/stores/studio'
-import { formatBeat, midiToNoteName } from '~/lib/music'
-import type { Note } from '~/types/project'
+import { formatBeat, formatBeats, midiToNoteName } from '~/lib/music'
+import { FLAG_META, type Note } from '~/types/project'
 
 const props = defineProps<{
   note: Note
@@ -15,27 +15,38 @@ const store = useStudioStore()
 
 const positionLabel = computed(() => {
   const position = props.note.position
-  if (!position) return 'Unplayable'
-  return `S${position.string} · F${position.fret}${position.locked ? ' · locked' : ''}`
+  if (!position) return 'unplayable, no playable position'
+  return `string ${position.string}, fret ${position.fret}${position.locked ? ', locked' : ''}`
 })
 
+const flagLabel = computed(() =>
+  props.note.flags.length
+    ? ` Flags: ${props.note.flags.map((flag) => FLAG_META[flag].label).join(', ')}.`
+    : '',
+)
+
+const ariaLabel = computed(
+  () =>
+    `Note ${props.index + 1}: ${midiToNoteName(props.note.pitch)}, starts at beat ${formatBeat(props.note.startBeat)}, lasts ${formatBeats(props.note.durationBeats)}, ${positionLabel.value}.${flagLabel.value} Select to edit.`,
+)
 </script>
 
 <template>
   <button
     type="button"
-    class="group block w-full border-b border-border-subtle px-3 py-2 text-left transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus"
+    class="group block w-full border-b border-border-subtle px-3 py-2 text-left transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
     :class="
       selected
-        ? 'bg-surface-overlay shadow-[inset_2px_0_0_var(--rt-accent)]'
+        ? 'bg-surface-overlay ring-1 ring-inset ring-accent/70'
         : 'hover:bg-surface-raised'
     "
+    :data-note-id="note.id"
     :aria-pressed="selected"
-    :aria-label="`Select note ${midiToNoteName(note.pitch)} at beat ${formatBeat(note.startBeat)}, ${positionLabel}`"
+    :aria-label="ariaLabel"
     @click="store.selectNote(note.id, { seek: true })"
   >
     <div class="flex items-center gap-2">
-      <span class="rt-numeric w-5 shrink-0 text-right text-[10px] text-text-disabled">
+      <span class="rt-numeric w-5 shrink-0 text-right text-[11px] text-text-muted">
         {{ index + 1 }}
       </span>
       <span
@@ -44,24 +55,24 @@ const positionLabel = computed(() => {
       >
         {{ midiToNoteName(note.pitch) }}
       </span>
-      <span class="flex min-w-0 flex-1 items-baseline gap-1.5 truncate text-[10.5px] text-text-muted">
+      <span class="flex min-w-0 flex-1 items-baseline gap-1.5 truncate text-[11px] text-text-muted">
         <span class="rt-numeric">beat {{ formatBeat(note.startBeat) }}</span>
-        <span class="text-text-disabled">·</span>
-        <span class="rt-numeric truncate">{{ formatBeat(note.durationBeats) }}b</span>
+        <span aria-hidden="true">·</span>
+        <span class="rt-numeric truncate">{{ formatBeats(note.durationBeats) }}</span>
       </span>
       <span
-        class="rt-numeric shrink-0 text-[10.5px] font-medium"
+        class="rt-numeric shrink-0 text-[11px] font-medium"
         :class="note.position ? 'text-text-secondary' : 'text-flag-out-text'"
       >
-        {{ note.position ? `S${note.position.string} F${note.position.fret}` : '—' }}
+        {{ note.position ? `str ${note.position.string} · fret ${note.position.fret}` : 'No position' }}
       </span>
       <span
         v-if="note.position?.locked"
-        class="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border border-border-subtle bg-surface-sunken text-text-muted"
-        title="Position lock"
+        class="flex h-6 w-6 shrink-0 items-center justify-center text-text-muted"
+        title="Position locked"
         aria-label="Position locked"
       >
-        <LockKeyhole :size="9" :stroke-width="2.2" />
+        <LockKeyhole :size="12" :stroke-width="2.2" aria-hidden="true" />
       </span>
     </div>
 

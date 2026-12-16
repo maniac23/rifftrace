@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   applyQuantize,
@@ -18,11 +18,9 @@ import {
 } from '~/data/mock'
 import type {
   ExportFormat,
-  FlagType,
   LibraryState,
   Note,
   Project,
-  QuantizationSettings,
   ScenarioId,
   TimeSignature,
   ToastItem,
@@ -37,6 +35,70 @@ interface ToastInput {
   title: string
   message?: string
   tone?: ToastItem['tone']
+  action?: ToastItem['action']
+}
+
+interface EditSnapshot {
+  id: string
+  label: string
+  project: Project
+  selectedNoteId: string | null
+  playheadSeconds: number
+  loopStartBeat: number
+  loopEndBeat: number
+}
+
+const HISTORY_LIMIT = 40
+const WORKSPACE_STORAGE_KEY = 'rifftrace-workspace-v1'
+
+function isStoredProject(value: unknown): value is Project {
+  if (!value || typeof value !== 'object') return false
+  const project = value as Partial<Project>
+  return (
+    typeof project.id === 'string' &&
+    typeof project.title === 'string' &&
+    typeof project.artist === 'string' &&
+    typeof project.audioFile === 'string' &&
+    typeof project.audioFormat === 'string' &&
+    typeof project.key === 'string' &&
+    typeof project.updatedLabel === 'string' &&
+    typeof project.durationSeconds === 'number' &&
+    typeof project.tempo === 'number' &&
+    typeof project.waveformSeed === 'number' &&
+    !!project.timeSignature &&
+    !!project.tuning &&
+    Array.isArray(project.tuning.openPitches) &&
+    !!project.quantization &&
+    !!project.analysis &&
+    Array.isArray(project.measures) &&
+    Array.isArray(project.notes)
+  )
+}
+
+function loadStoredProjects(): Project[] | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    const stored = (parsed as { projects?: unknown }).projects
+    if (!Array.isArray(stored) || !stored.every(isStoredProject)) return null
+    return stored
+  } catch {
+    return null
+  }
+}
+
+function maxUserNoteIndex(projects: Project[]): number {
+  let highest = 0
+  for (const project of projects) {
+    for (const note of project.notes) {
+      const match = /^n-user-(\d+)$/.exec(note.id)
+      if (match) highest = Math.max(highest, Number(match[1]))
+    }
+  }
+  return highest
 }
 
 const EXPORT_LABELS: Record<ExportFormat, { label: string; ext: string; description: string }> = {
@@ -50,7 +112,8 @@ const EXPORT_LABELS: Record<ExportFormat, { label: string; ext: string; descript
 
 export const useStudioStore = defineStore('studio', () => {
   // ── Core data ─────────────────────────────────────────────────────────────
-  const projects = ref<Project[]>(buildMockProjects())
+  const storedProjects = loadStoredProjects()
+  const projects = ref<Project[]>(storedProjects ?? buildMockProjects())
   const view = ref<View>('library')
   const activeProjectId = ref<string | null>(null)
   const selectedNoteId = ref<string | null>(null)
@@ -63,8 +126,16 @@ export const useStudioStore = defineStore('studio', () => {
   const inspectorOpen = ref(false)
   /** Desktop (xl+) docked Inspector visibility; tablet/mobile use inspectorOpen drawer instead. */
   const inspectorCollapsed = ref(false)
+  const prototypeBarCollapsed = ref(false)
   const styleguideOpen = ref(false)
   const exportFormat = ref<ExportFormat | null>(null)
+
+  // ── Edit history ──────────────────────────────────────────────────────────
+  const history = ref<EditSnapshot[]>([])
+  const future = ref<EditSnapshot[]>([])
+  let historyCoalesceKey: string | null = null
+  let historyCoalesceAt = 0
+  let historySeq = 0
 
   // ── Transport state ───────────────────────────────────────────────────────
   const isPlaying = ref(false)
@@ -83,7 +154,23 @@ export const useStudioStore = defineStore('studio', () => {
   let uploadTicker: ReturnType<typeof setInterval> | null = null
   let uploadAnalyzeTimer: ReturnType<typeof setTimeout> | null = null
   let exportTimer: ReturnType<typeof setTimeout> | null = null
-  let newNoteCounter = 0
+  let newNoteCounter = maxUserNoteIndex(projects.value)
+
+  watch(
+    projects,
+    (value) => {
+      if (typeof window === 'undefined') return
+      try {
+        window.localStorage.setItem(
+          WORKSPACE_STORAGE_KEY,
+          JSON.stringify({ version: 1, projects: value }),
+        )
+      } catch {
+        // Prototype: ignore storage failures (e.g. quota or private mode restrictions).
+      }
+    },
+    { deep: true },
+  )
 
   // ── Computed ──────────────────────────────────────────────────────────────
   const activeProject = computed<Project | null>(
@@ -137,6 +224,11 @@ export const useStudioStore = defineStore('studio', () => {
     }
   })
 
+  const canUndo = computed(() => history.value.length > 0)
+  const canRedo = computed(() => future.value.length > 0)
+  const undoLabel = computed(() => history.value[history.value.length - 1]?.label ?? null)
+  const redoLabel = computed(() => future.value[future.value.length - 1]?.label ?? null)
+
   // ── Theme ─────────────────────────────────────────────────────────────────
   function applyTheme(next: Theme): void {
     if (typeof document === 'undefined') return
@@ -178,20 +270,167 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
+  function clearActionToasts(): void {
+    for (const toast of [...toasts.value]) {
+      if (toast.action) removeToast(toast.id)
+    }
+  }
+
   function showToast(input: ToastInput): void {
+    if (input.action) clearActionToasts()
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     toasts.value.push({
       id,
       title: input.title,
       message: input.message,
       tone: input.tone ?? 'neutral',
+      action: input.action,
     })
     if (toasts.value.length > 3) {
       const oldest = toasts.value[0]
       if (oldest) removeToast(oldest.id)
     }
-    const timer = setTimeout(() => removeToast(id), 4600)
+    const timer = setTimeout(() => removeToast(id), input.action ? 6500 : 4600)
     toastTimers.set(id, timer)
+  }
+
+  function runToastAction(id: string): void {
+    const toast = toasts.value.find((item) => item.id === id)
+    const action = toast?.action
+    removeToast(id)
+    action?.run()
+  }
+
+  // ── Edit history ──────────────────────────────────────────────────────────
+  function cloneData<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T
+  }
+
+  function nextSnapshotId(): string {
+    historySeq += 1
+    return `history-${historySeq}`
+  }
+
+  function clearHistory(): void {
+    clearActionToasts()
+    history.value = []
+    future.value = []
+    historyCoalesceKey = null
+    historyCoalesceAt = 0
+  }
+
+  function recordEdit(label: string, coalesceKey?: string): string | null {
+    const project = activeProject.value
+    if (!project) return null
+    clearActionToasts()
+    const now = Date.now()
+    if (
+      coalesceKey &&
+      historyCoalesceKey === coalesceKey &&
+      now - historyCoalesceAt < 700 &&
+      history.value.length > 0
+    ) {
+      historyCoalesceAt = now
+      future.value = []
+      return history.value[history.value.length - 1]?.id ?? null
+    }
+    const id = nextSnapshotId()
+    history.value.push({
+      id,
+      label,
+      project: cloneData(project),
+      selectedNoteId: selectedNoteId.value,
+      playheadSeconds: playheadSeconds.value,
+      loopStartBeat: loopStartBeat.value,
+      loopEndBeat: loopEndBeat.value,
+    })
+    if (history.value.length > HISTORY_LIMIT) history.value.shift()
+    future.value = []
+    historyCoalesceKey = coalesceKey ?? null
+    historyCoalesceAt = now
+    return id
+  }
+
+  function makeUndoAction(snapshotId: string | null): NonNullable<ToastItem['action']> | undefined {
+    if (!snapshotId) return undefined
+    return {
+      label: 'Undo',
+      snapshotId,
+      run: () => {
+        undoSnapshot(snapshotId)
+      },
+    }
+  }
+
+  function restoreSnapshot(snapshot: EditSnapshot): void {
+    const restored = cloneData(snapshot.project)
+    const at = projects.value.findIndex((project) => project.id === restored.id)
+    if (at >= 0) projects.value.splice(at, 1, restored)
+    else projects.value.push(restored)
+    activeProjectId.value = restored.id
+    view.value = 'editor'
+    selectedNoteId.value = restored.notes.some((note) => note.id === snapshot.selectedNoteId)
+      ? snapshot.selectedNoteId
+      : chooseDefaultNote(restored)
+    loopStartBeat.value = snapshot.loopStartBeat
+    loopEndBeat.value = snapshot.loopEndBeat
+    playheadSeconds.value = clamp(snapshot.playheadSeconds, 0, restored.durationSeconds)
+    if (isPlaying.value) lastTick = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  }
+
+  function undo(): void {
+    const entry = history.value.pop()
+    const current = activeProject.value
+    if (!entry || !current) return
+    clearActionToasts()
+    future.value.push({
+      id: entry.id,
+      label: entry.label,
+      project: cloneData(current),
+      selectedNoteId: selectedNoteId.value,
+      playheadSeconds: playheadSeconds.value,
+      loopStartBeat: loopStartBeat.value,
+      loopEndBeat: loopEndBeat.value,
+    })
+    restoreSnapshot(entry)
+    historyCoalesceKey = null
+    historyCoalesceAt = 0
+    showToast({ title: `Undid: ${entry.label}`, tone: 'neutral' })
+  }
+
+  function undoSnapshot(snapshotId: string): boolean {
+    const latest = history.value[history.value.length - 1]
+    if (!latest || latest.id !== snapshotId) {
+      clearActionToasts()
+      showToast({
+        title: 'That change is no longer the latest',
+        message: 'Newer edits replaced it. Use Undo in the Command Bar for the current edit.',
+        tone: 'neutral',
+      })
+      return false
+    }
+    undo()
+    return true
+  }
+
+  function redo(): void {
+    const entry = future.value.pop()
+    const current = activeProject.value
+    if (!entry || !current) return
+    clearActionToasts()
+    history.value.push({
+      id: nextSnapshotId(),
+      label: entry.label,
+      project: cloneData(current),
+      selectedNoteId: selectedNoteId.value,
+      playheadSeconds: playheadSeconds.value,
+      loopStartBeat: loopStartBeat.value,
+      loopEndBeat: loopEndBeat.value,
+    })
+    restoreSnapshot(entry)
+    historyCoalesceKey = null
+    historyCoalesceAt = 0
+    showToast({ title: `Redid: ${entry.label}`, tone: 'neutral' })
   }
 
   // ── Playback (simulated) ──────────────────────────────────────────────────
@@ -287,12 +526,40 @@ export const useStudioStore = defineStore('studio', () => {
     return sorted[0]?.id ?? null
   }
 
+  function seekToNote(project: Project, noteId: string | null): void {
+    if (!noteId) return
+    const note = project.notes.find((item) => item.id === noteId)
+    if (!note) return
+    playheadSeconds.value = clamp(
+      beatsToSeconds(note.startBeat, project.tempo),
+      0,
+      project.durationSeconds,
+    )
+    if (isPlaying.value) lastTick = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  }
+
   function selectNote(noteId: string | null, options: { seek?: boolean } = {}): void {
     selectedNoteId.value = noteId
-    if (!noteId || !options.seek) return
+    if (!noteId || options.seek === false) return
     const project = activeProject.value
-    const note = project?.notes.find((item) => item.id === noteId)
-    if (note) seekToBeat(note.startBeat)
+    if (project) seekToNote(project, noteId)
+  }
+
+  function selectAdjacentFlag(direction: 1 | -1): void {
+    const flagged = [...flaggedNotes.value].sort(
+      (a, b) => a.startBeat - b.startBeat || b.pitch - a.pitch || a.id.localeCompare(b.id),
+    )
+    const first = flagged[0]
+    if (!first) return
+    const currentIndex = flagged.findIndex((note) => note.id === selectedNoteId.value)
+    let target = first
+    if (currentIndex >= 0) {
+      const index = (currentIndex + direction + flagged.length) % flagged.length
+      target = flagged[index] ?? first
+    } else if (direction < 0) {
+      target = flagged[flagged.length - 1] ?? first
+    }
+    selectNote(target.id, { seek: true })
   }
 
   // ── Navigation ────────────────────────────────────────────────────────────
@@ -300,6 +567,7 @@ export const useStudioStore = defineStore('studio', () => {
     const project = projects.value.find((item) => item.id === projectId)
     if (!project) return
     stopTicker()
+    clearHistory()
     activeProjectId.value = projectId
     view.value = 'editor'
     scenario.value = 'default'
@@ -308,14 +576,12 @@ export const useStudioStore = defineStore('studio', () => {
     loopEnabled.value = false
     inspectorOpen.value = false
     inspectorCollapsed.value = false
-    // Ensure a valid selection if the project was edited into an empty state.
-    if (project.notes.length > 0 && !selectedNoteId.value) {
-      selectedNoteId.value = project.notes[0]?.id ?? null
-    }
+    seekToNote(project, selectedNoteId.value)
   }
 
   function goToLibrary(): void {
     stopTicker()
+    clearHistory()
     view.value = 'library'
     inspectorOpen.value = false
     inspectorCollapsed.value = false
@@ -361,7 +627,7 @@ export const useStudioStore = defineStore('studio', () => {
       rebuilt.audioFormat = meta.audioFormat
       rebuilt.tempo = meta.tempo
       rebuilt.timeSignature = { ...meta.timeSignature }
-      rebuilt.tuning = structuredClone(meta.tuning)
+      rebuilt.tuning = cloneData(meta.tuning)
       rebuilt.quantization = { ...meta.quantization }
       rebuilt.analysis = { ...meta.analysis }
       rebuilt.key = meta.key
@@ -372,19 +638,12 @@ export const useStudioStore = defineStore('studio', () => {
     const at = projects.value.findIndex((item) => item.id === existingId)
     if (at >= 0) projects.value.splice(at, 1, rebuilt)
     activeProjectId.value = rebuilt.id
-    if (existingId !== rebuilt.id) activeProjectId.value = rebuilt.id
     scenario.value = next
+    clearHistory()
     selectedNoteId.value = chooseDefaultNote(rebuilt)
     playheadSeconds.value = 0
     loopEnabled.value = false
-    showToast({
-      title: next === 'default' ? 'Default transcription loaded' : `Mock state: ${next.replace('-', ' ')}`,
-      message:
-        next === 'default'
-          ? 'Clean demo data with no flags.'
-          : 'Prototype scenario data — edits are local to this session.',
-      tone: 'neutral',
-    })
+    seekToNote(rebuilt, selectedNoteId.value)
   }
 
   // ── Tuning / tempo / meter / quantize ─────────────────────────────────────
@@ -399,7 +658,8 @@ export const useStudioStore = defineStore('studio', () => {
     if (!project) return
     const before = snapshotPositions(project)
     const beforeOmitted = project.notes.filter((note) => !note.position).length
-    project.tuning = structuredClone(tuning)
+    const snapshotId = recordEdit('tuning change')
+    project.tuning = cloneData(tuning)
     recalculateProject(project)
     const after = snapshotPositions(project)
     let changed = 0
@@ -407,19 +667,23 @@ export const useStudioStore = defineStore('studio', () => {
       if (before[index] !== after[index]) changed += 1
     })
     const omittedNow = project.notes.filter((note) => !note.position).length
-    const outNote = omittedNow > beforeOmitted ? `, ${omittedNow - beforeOmitted} out of range` : ''
+    const outNote = omittedNow > beforeOmitted ? `, ${omittedNow - beforeOmitted} now out of range` : ''
     showToast({
       title: `Tuning set to ${tuning.name}`,
-      message: `${changed} ${changed === 1 ? 'position' : 'positions'} recalculated${outNote}. ${project.notes.length} notes kept.`,
+      message: `${changed} ${changed === 1 ? 'position' : 'positions'} updated${outNote}. ${project.notes.length} notes kept.`,
       tone: 'success',
+      action: makeUndoAction(snapshotId),
     })
   }
 
   function setTempo(bpm: number): void {
     const project = activeProject.value
     if (!project) return
+    const nextTempo = Math.round(clamp(bpm, 40, 240))
+    if (nextTempo === project.tempo) return
+    recordEdit('tempo change', 'tempo')
     const beat = secondsToBeats(playheadSeconds.value, project.tempo)
-    project.tempo = Math.round(clamp(bpm, 40, 240))
+    project.tempo = nextTempo
     playheadSeconds.value = clamp(beatsToSeconds(beat, project.tempo), 0, project.durationSeconds)
     if (isPlaying.value) lastTick = typeof performance !== 'undefined' ? performance.now() : Date.now()
   }
@@ -427,6 +691,13 @@ export const useStudioStore = defineStore('studio', () => {
   function setTimeSignature(timeSignature: TimeSignature): void {
     const project = activeProject.value
     if (!project) return
+    if (
+      project.timeSignature.numerator === timeSignature.numerator &&
+      project.timeSignature.denominator === timeSignature.denominator
+    ) {
+      return
+    }
+    const snapshotId = recordEdit('time signature change')
     project.timeSignature = { ...timeSignature }
     recalculateProject(project)
     if (loopEndBeat.value > 0) {
@@ -434,6 +705,12 @@ export const useStudioStore = defineStore('studio', () => {
       loopStartBeat.value = 0
       loopEndBeat.value = Math.min(loopEndBeat.value, mlen * 2)
     }
+    showToast({
+      title: `Time signature set to ${timeSignature.numerator}/${timeSignature.denominator}`,
+      message: `${project.measures.length} measures rebuilt. Beat timing is unchanged.`,
+      tone: 'neutral',
+      action: makeUndoAction(snapshotId),
+    })
   }
 
   function quantizationPreview(grid: '1/8' | '1/16') {
@@ -445,25 +722,31 @@ export const useStudioStore = defineStore('studio', () => {
   function applyQuantization(grid: '1/8' | '1/16') {
     const project = activeProject.value
     if (!project) return null
+    const snapshotId = recordEdit('quantize timing')
     const counts = applyQuantize(project, grid)
-    if (counts.affectedNotes > 0) {
-      showToast({
-        title: `Quantized to ${grid} grid`,
-        message: `${counts.movedStarts} ${counts.movedStarts === 1 ? 'start' : 'starts'} and ${counts.movedDurations} ${counts.movedDurations === 1 ? 'duration' : 'durations'} snapped across ${counts.affectedNotes} notes.`,
-        tone: 'success',
-      })
-    }
+    const affected = counts.affectedNotes
+    showToast({
+      title: `Quantized to ${grid} grid`,
+      message:
+        affected === 0
+          ? 'Every note was already on this grid. The grid preference is now saved.'
+          : `${counts.movedStarts} ${counts.movedStarts === 1 ? 'start' : 'starts'} and ${counts.movedDurations} ${counts.movedDurations === 1 ? 'duration' : 'durations'} snapped across ${affected} ${affected === 1 ? 'note' : 'notes'}.`,
+      tone: 'success',
+      action: makeUndoAction(snapshotId),
+    })
     return counts
   }
 
   function disableQuantization(): void {
     const project = activeProject.value
-    if (!project) return
+    if (!project || !project.quantization.enabled) return
+    const snapshotId = recordEdit('turn off quantization')
     project.quantization.enabled = false
     showToast({
       title: 'Quantization off',
-      message: 'Existing note timing is unchanged until you quantize again.',
+      message: 'Existing note timing is unchanged.',
       tone: 'neutral',
+      action: makeUndoAction(snapshotId),
     })
   }
 
@@ -473,6 +756,8 @@ export const useStudioStore = defineStore('studio', () => {
   ): void {
     const project = activeProject.value
     if (!project) return
+    if (project.analysis[key] === value) return
+    recordEdit(`change ${key}`, `analysis:${key}`)
     project.analysis[key] = value
     if (key === 'confidenceThreshold' || key === 'preferOpenStrings') {
       recalculateProject(project)
@@ -488,8 +773,12 @@ export const useStudioStore = defineStore('studio', () => {
     const project = activeProject.value
     const note = findNote(noteId)
     if (!project || !note) return
-    note.pitch = clamp(note.pitch + delta, 24, 108)
-    // Pitch edit invalidates position and re-derives it on the next pass.
+    const next = clamp(note.pitch + delta, 24, 108)
+    if (next === note.pitch) return
+    recordEdit('pitch change', `pitch:${noteId}`)
+    note.pitch = next
+    note.editedByUser = true
+    // Pitch edits invalidate position and re-derive it on the next pass.
     note.position = null
     recalculateProject(project)
   }
@@ -502,8 +791,18 @@ export const useStudioStore = defineStore('studio', () => {
     const safeFret = Math.round(clamp(fret, 0, 24))
     const open = openPitchForString(project.tuning, string)
     if (open == null) return
+    if (
+      note.position &&
+      note.position.string === string &&
+      note.position.fret === safeFret &&
+      note.position.locked
+    ) {
+      return
+    }
+    recordEdit('fret position change', `position:${noteId}`)
     note.position = { string, fret: safeFret, locked: true }
     note.pitch = open + safeFret
+    note.editedByUser = true
     recalculateProject(project)
   }
 
@@ -511,11 +810,13 @@ export const useStudioStore = defineStore('studio', () => {
     const project = activeProject.value
     const note = findNote(noteId)
     if (!project || !note || !note.position) return
+    if (locked === note.position.locked) return
+    recordEdit(locked ? 'lock position' : 'unlock position')
+    note.editedByUser = true
     if (locked) {
       note.position = { ...note.position, locked: true }
       recalculateProject(project)
     } else {
-      // Unlocking re-derives this note's position on the next solver pass.
       note.position = null
       recalculateProject(project)
     }
@@ -525,8 +826,39 @@ export const useStudioStore = defineStore('studio', () => {
     const project = activeProject.value
     const note = findNote(noteId)
     if (!project || !note) return
+    recordEdit('auto-place note')
     note.position = null
     recalculateProject(project)
+  }
+
+  function confirmNote(noteId: string): void {
+    const project = activeProject.value
+    const note = findNote(noteId)
+    if (!project || !note || note.reviewStatus === 'confirmed') return
+    if (!note.flags.includes('low-confidence')) return
+    const snapshotId = recordEdit('confirm note')
+    note.reviewStatus = 'confirmed'
+    recalculateProject(project)
+    const remainingFlags = countFlags(project.notes).total
+    if (selectedNoteId.value === noteId) {
+      const remaining = [...project.notes]
+        .filter((item) => item.flags.length > 0 && item.id !== noteId)
+        .sort(
+          (a, b) => a.startBeat - b.startBeat || b.pitch - a.pitch || a.id.localeCompare(b.id),
+        )
+      const next =
+        remaining.find((item) => item.startBeat >= note.startBeat) ?? remaining[0] ?? null
+      if (next) selectNote(next.id, { seek: true })
+    }
+    showToast({
+      title: 'Note confirmed',
+      message:
+        remainingFlags > 0
+          ? `${remainingFlags} ${remainingFlags === 1 ? 'flag' : 'flags'} left to review.`
+          : 'Every flag is resolved. The transcription is ready to export.',
+      tone: 'success',
+      action: makeUndoAction(snapshotId),
+    })
   }
 
   function deleteNote(noteId: string): void {
@@ -534,21 +866,25 @@ export const useStudioStore = defineStore('studio', () => {
     if (!project) return
     const index = project.notes.findIndex((note) => note.id === noteId)
     if (index < 0) return
+    const snapshotId = recordEdit('delete note')
     project.notes.splice(index, 1)
     recalculateProject(project)
     if (selectedNoteId.value === noteId) {
       selectedNoteId.value = chooseDefaultNote(project)
+      seekToNote(project, selectedNoteId.value)
     }
     showToast({
       title: 'Note removed',
-      message: `${project.notes.length} notes remain in the transcription.`,
+      message: `${project.notes.length} ${project.notes.length === 1 ? 'note remains' : 'notes remain'} in the transcription.`,
       tone: 'neutral',
+      action: makeUndoAction(snapshotId),
     })
   }
 
   function addNote(): void {
     const project = activeProject.value
     if (!project) return
+    const snapshotId = recordEdit('add note')
     newNoteCounter += 1
     const grid = project.quantization.enabled ? (project.quantization.grid === '1/8' ? 0.5 : 0.25) : 0.25
     const startBeat = Math.max(0, Math.round(currentBeat.value / grid) * grid)
@@ -567,8 +903,69 @@ export const useStudioStore = defineStore('studio', () => {
     recalculateProject(project)
     selectedNoteId.value = note.id
     showToast({
-      title: 'Note added at beat ' + formatBeat(startBeat),
-      message: 'Edit pitch, position, or delete it from the inspector.',
+      title: `Note added at beat ${formatBeat(startBeat)}`,
+      message: 'Selected in the Inspector and shown in the notes list. Adjust it or remove it if needed.',
+      tone: 'success',
+      action: makeUndoAction(snapshotId),
+    })
+  }
+
+  function renameProject(projectId: string, rawTitle: string): boolean {
+    const project = projects.value.find((item) => item.id === projectId)
+    const title = rawTitle.trim().replace(/\s+/g, ' ')
+    if (!project || !title || title.length > 80) return false
+    if (project.title === title) return true
+    project.title = title
+    project.updatedLabel = 'Just now'
+    clearActionToasts()
+    showToast({
+      title: 'Project renamed',
+      message: `"${title}" will use this title in the library and exports.`,
+      tone: 'success',
+    })
+    return true
+  }
+
+  function deleteProject(projectId: string): void {
+    const index = projects.value.findIndex((item) => item.id === projectId)
+    const removed = projects.value[index]
+    if (index < 0 || !removed) return
+    projects.value.splice(index, 1)
+    if (activeProjectId.value === projectId) {
+      stopTicker()
+      activeProjectId.value = null
+      selectedNoteId.value = null
+      view.value = 'library'
+      inspectorOpen.value = false
+    }
+    const restoreIndex = Math.min(index, projects.value.length)
+    const remaining = projects.value.length
+    const undoDelete = () => {
+      if (projects.value.some((item) => item.id === removed.id)) return
+      projects.value.splice(restoreIndex, 0, removed)
+      libraryState.value = 'ready'
+      showToast({
+        title: 'Project restored',
+        message: `"${removed.title}" is back in the library.`,
+        tone: 'success',
+      })
+    }
+    showToast({
+      title: 'Project deleted',
+      message: `"${removed.title}" was removed. ${remaining} ${remaining === 1 ? 'project remains' : 'projects remain'} in this browser.`,
+      tone: 'neutral',
+      action: { label: 'Undo', run: undoDelete },
+    })
+  }
+
+  function restoreDemoProjects(): void {
+    clearHistory()
+    const demo = buildMockProjects()
+    projects.value = demo
+    libraryState.value = 'ready'
+    showToast({
+      title: 'Demo projects restored',
+      message: `${demo.length} demo projects are ready to explore.`,
       tone: 'success',
     })
   }
@@ -711,6 +1108,7 @@ export const useStudioStore = defineStore('studio', () => {
     theme,
     inspectorOpen,
     inspectorCollapsed,
+    prototypeBarCollapsed,
     styleguideOpen,
     exportFormat,
     isPlaying,
@@ -730,6 +1128,10 @@ export const useStudioStore = defineStore('studio', () => {
     totalBeats,
     progressPercent,
     loopRegion,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
     // theme
     initTheme,
     setTheme,
@@ -737,6 +1139,11 @@ export const useStudioStore = defineStore('studio', () => {
     // toasts
     showToast,
     removeToast,
+    runToastAction,
+    // history
+    undo,
+    redo,
+    clearHistory,
     // playback
     togglePlay,
     stopPlayback,
@@ -746,10 +1153,14 @@ export const useStudioStore = defineStore('studio', () => {
     toggleLoop,
     // selection/navigation
     selectNote,
+    selectAdjacentFlag,
     openProject,
     goToLibrary,
     setLibraryState,
     setScenario,
+    renameProject,
+    deleteProject,
+    restoreDemoProjects,
     // settings
     changeTuning,
     setTempo,
@@ -763,6 +1174,7 @@ export const useStudioStore = defineStore('studio', () => {
     setNotePosition,
     setPositionLock,
     autoPlaceNote,
+    confirmNote,
     deleteNote,
     addNote,
     getOverlapPartners,

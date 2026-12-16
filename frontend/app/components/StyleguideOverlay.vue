@@ -43,6 +43,7 @@ const demoSlider = ref(60)
 const popoverOpen = ref(false)
 const demoConfirmOpen = ref(false)
 const demoCustomOpen = ref(false)
+const toastDemo = ref<'idle' | 'shown' | 'undone'>('idle')
 const demoCustomInitial = BUILTIN_TUNINGS[0]!
 
 const themeLabel = computed(() =>
@@ -147,7 +148,7 @@ function setScenarioDemo(scenario: ScenarioId) {
 <template>
   <DialogRoot :open="store.styleguideOpen" @update:open="store.styleguideOpen = $event">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[100] bg-black/65 backdrop-blur-[2px]" />
+      <DialogOverlay class="fixed inset-0 z-[100] bg-black/65" />
       <DialogContent
         class="fixed left-1/2 top-1/2 z-[110] flex h-[min(900px,calc(100vh-32px))] w-[min(1240px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--rt-radius-lg)] border border-border-strong bg-surface-canvas shadow-[var(--rt-shadow-overlay)] focus:outline-none"
       >
@@ -166,12 +167,12 @@ function setScenarioDemo(scenario: ScenarioId) {
                   Verdigris Studio · Design System
                 </DialogTitle>
                 <span
-                  class="inline-flex h-5 items-center rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-muted"
+                  class="inline-flex h-5 items-center rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted"
                 >
                   Prototype reference
                 </span>
               </div>
-              <DialogDescription class="mt-0.5 text-[11.5px] leading-relaxed text-text-muted">
+              <DialogDescription class="mt-0.5 text-helper text-text-muted">
                 Studio instrument panel, not a SaaS dashboard — semantic tokens, dense desktop
                 controls, and flags that always pair color with an icon and label.
               </DialogDescription>
@@ -204,14 +205,14 @@ function setScenarioDemo(scenario: ScenarioId) {
             <section aria-labelledby="sg-tokens">
               <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
                     01 / Foundations
                   </p>
                   <h3 id="sg-tokens" class="mt-0.5 text-[15px] font-semibold text-text-primary">
                     Semantic tokens
                   </h3>
                 </div>
-                <p class="max-w-[560px] text-[11px] leading-relaxed text-text-muted">
+                <p class="max-w-[560px] text-helper text-text-muted">
                   Components consume semantic tokens only. Theme changes remap the same semantic
                   names on the root <code class="rt-kbd">data-theme</code> attribute; no component
                   hard-codes a raw palette value. Current mode:
@@ -221,7 +222,7 @@ function setScenarioDemo(scenario: ScenarioId) {
 
               <div class="space-y-3">
                 <div v-for="group in swatchGroups" :key="group.title">
-                  <div class="mb-1.5 text-[10.5px] font-medium uppercase tracking-[0.1em] text-text-muted">
+                  <div class="mb-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-text-muted">
                     {{ group.title }}
                   </div>
                   <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
@@ -236,10 +237,10 @@ function setScenarioDemo(scenario: ScenarioId) {
                         aria-hidden="true"
                       />
                       <span class="min-w-0">
-                        <span class="block truncate text-[10.5px] font-medium text-text-primary">
+                        <span class="block truncate text-[11px] font-medium text-text-primary">
                           {{ swatch.label }}
                         </span>
-                        <span class="rt-numeric block truncate text-[9px] text-text-muted">
+                        <span class="rt-numeric block truncate text-[11px] text-text-muted">
                           {{ swatch.cssVar }}
                         </span>
                       </span>
@@ -252,7 +253,7 @@ function setScenarioDemo(scenario: ScenarioId) {
             <!-- Typography and spacing -->
             <section aria-labelledby="sg-type" class="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
               <div class="rounded-[var(--rt-radius-lg)] border border-border-subtle bg-surface-default p-3.5">
-                <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
                   02 / Typography
                 </p>
                 <h3 id="sg-type" class="mt-0.5 text-[15px] font-semibold text-text-primary">
@@ -263,32 +264,32 @@ function setScenarioDemo(scenario: ScenarioId) {
                     <span class="text-[19px] font-semibold leading-6 tracking-[-0.015em] text-text-primary">
                       Neon Tide — Hook Idea
                     </span>
-                    <span class="rt-numeric text-[10px] text-text-muted">19 / semibold / title</span>
+                    <span class="rt-numeric text-[11px] text-text-muted">19 / semibold / title</span>
                   </div>
                   <div class="flex items-baseline justify-between gap-3 border-b border-border-subtle pb-2">
                     <span class="text-[13px] leading-5 text-text-secondary">
                       Review the transcription note by note before exporting.
                     </span>
-                    <span class="rt-numeric text-[10px] text-text-muted">13 / regular / body</span>
+                    <span class="rt-numeric text-[11px] text-text-muted">13 / regular / body</span>
                   </div>
                   <div class="flex items-center justify-between gap-3 border-b border-border-subtle pb-2">
                     <span class="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
                       Score surface
                     </span>
-                    <span class="rt-numeric text-[10px] text-text-muted">11 / semibold / label</span>
+                    <span class="rt-numeric text-[11px] text-text-muted">11 / semibold / label</span>
                   </div>
                   <div class="flex items-center justify-between gap-3">
                     <span class="rt-numeric text-[22px] font-semibold tracking-[-0.02em] text-text-primary">
                       01:24.8
                       <span class="ml-2 text-[12px] font-normal text-text-muted">90 BPM · 4/4 · 0.5 beat</span>
                     </span>
-                    <span class="rt-numeric text-[10px] text-text-muted">tabular transport readout</span>
+                    <span class="rt-numeric text-[11px] text-text-muted">tabular transport readout</span>
                   </div>
                 </div>
               </div>
 
               <div class="rounded-[var(--rt-radius-lg)] border border-border-subtle bg-surface-default p-3.5">
-                <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
                   03 / Density & motion
                 </p>
                 <h3 class="mt-0.5 text-[15px] font-semibold text-text-primary">
@@ -306,10 +307,10 @@ function setScenarioDemo(scenario: ScenarioId) {
                         :style="{ width: `${step.size}px`, height: `${step.size}px` }"
                         aria-hidden="true"
                       />
-                      <span class="rt-numeric text-[9.5px] text-text-muted">{{ step.label }}px</span>
+                      <span class="rt-numeric text-[11px] text-text-muted">{{ step.label }}px</span>
                     </div>
                   </div>
-                  <ul class="space-y-1.5 text-[11px] leading-relaxed text-text-secondary">
+                  <ul class="space-y-1.5 text-helper text-text-secondary">
                     <li class="flex gap-2">
                       <span class="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                       <span>Controls 28–32px tall; Inspector rows 24–28px; panel padding 12–16px.</span>
@@ -330,7 +331,7 @@ function setScenarioDemo(scenario: ScenarioId) {
             <!-- Components -->
             <section aria-labelledby="sg-components">
               <div class="mb-3">
-                <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
                   04 / Components
                 </p>
                 <h3 id="sg-components" class="mt-0.5 text-[15px] font-semibold text-text-primary">
@@ -365,7 +366,7 @@ function setScenarioDemo(scenario: ScenarioId) {
                     <IconButton label="Active toggle" variant="secondary" size="sm" :active="true">
                       <Layers :size="14" />
                     </IconButton>
-                    <span class="text-[10.5px] text-text-muted">28–32px targets · 2px icon stroke</span>
+                    <span class="text-[11px] text-text-muted">28–32px targets · 2px icon stroke</span>
                   </div>
                 </div>
 
@@ -401,12 +402,12 @@ function setScenarioDemo(scenario: ScenarioId) {
                     <div class="flex items-center gap-2">
                       <Switch v-model="demoSwitch" label="Prefer open strings" size="sm" />
                       <span class="text-[11.5px] text-text-secondary">Prefer open strings</span>
-                      <span class="rt-numeric ml-auto text-[10.5px] text-text-muted">
+                      <span class="rt-numeric ml-auto text-[11px] text-text-muted">
                         {{ demoSwitch ? 'On' : 'Off' }}
                       </span>
                     </div>
                     <div class="space-y-1">
-                      <div class="flex items-center justify-between gap-2 text-[10.5px] text-text-muted">
+                      <div class="flex items-center justify-between gap-2 text-[11px] text-text-muted">
                         <span>Confidence threshold</span>
                         <span class="rt-numeric text-text-primary">{{ demoSlider }}%</span>
                       </div>
@@ -484,7 +485,7 @@ function setScenarioDemo(scenario: ScenarioId) {
                       <p class="mt-2 text-[11.5px] leading-relaxed text-text-secondary">
                         {{ FLAG_META[flag].description }}
                       </p>
-                      <p class="mt-2 flex flex-wrap gap-1.5 text-[10px] text-text-muted">
+                      <p class="mt-2 flex flex-wrap gap-1.5 text-[11px] text-text-muted">
                         <span class="rounded-[3px] border border-border-subtle bg-surface-default px-1.5 py-0.5">
                           icon token: {{ FLAG_META[flag].icon }}
                         </span>
@@ -502,7 +503,8 @@ function setScenarioDemo(scenario: ScenarioId) {
                     Destructive confirmation
                   </h4>
                   <p class="mt-1.5 text-[11px] leading-relaxed text-text-muted">
-                    Timing quantization and note deletion ask before changing Transcription data.
+                    Timing quantization and note deletion ask before changing notes, and the
+                    confirmation can be undone.
                   </p>
                   <div class="mt-2.5">
                     <Button variant="danger" size="sm" @click="demoConfirmOpen = true">
@@ -512,8 +514,8 @@ function setScenarioDemo(scenario: ScenarioId) {
                   <ConfirmDialog
                     :open="demoConfirmOpen"
                     title="Remove this note?"
-                    description="E4 at beat 2.5 will be removed from the Transcription. You cannot undo this in the prototype."
-                    confirm-label="Delete note"
+                    description="E4 at beat 2.5 will be removed from the Transcription. Every destructive edit can be undone."
+                    confirm-label="Remove note"
                     tone="danger"
                     @update:open="demoConfirmOpen = $event"
                     @confirm="demoConfirmOpen = false; confirmDemo()"
@@ -527,7 +529,7 @@ function setScenarioDemo(scenario: ScenarioId) {
                   </h4>
                   <p class="mt-1.5 text-[11px] leading-relaxed text-text-muted">
                     Six open-string pitch inputs, live low→high preview, and a reset-to-current
-                    action. Applying in the editor keeps every note and re-solves positions.
+                    action. Applying in the editor keeps every note and chooses positions again.
                   </p>
                   <div class="mt-2.5">
                     <Button variant="secondary" size="sm" @click="demoCustomOpen = true">
@@ -561,12 +563,47 @@ function setScenarioDemo(scenario: ScenarioId) {
                       class="flex items-center gap-2 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2.5 py-2 text-[11px] text-text-muted"
                     >
                       <CircleAlert :size="13" aria-hidden="true" />
-                      Empty state: no projects yet — upload or try a sample take.
+                      Empty state: no projects yet — upload or use the sample take in New transcription.
+                    </div>
+                    <div
+                      v-if="toastDemo !== 'idle'"
+                      class="flex items-start gap-2.5 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-overlay p-2.5 shadow-[var(--rt-shadow-overlay)]"
+                      role="status"
+                    >
+                      <CheckCircle2 :size="15" class="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                      <div class="min-w-0 flex-1">
+                        <p class="text-[12.5px] font-medium text-text-primary">
+                          {{ toastDemo === 'shown' ? 'Example undo' : 'Undone' }}
+                        </p>
+                        <p class="mt-0.5 text-helper text-text-secondary">
+                          {{
+                            toastDemo === 'shown'
+                              ? 'The edit can be undone from this action. Real toasts sit bottom-right and stay inside this dialog preview.'
+                              : 'The note returned to its previous state.'
+                          }}
+                        </p>
+                        <button
+                          v-if="toastDemo === 'shown'"
+                          type="button"
+                          class="mt-2 inline-flex h-7 items-center rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2.5 text-[11px] font-semibold text-accent hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                          @click="toastDemo = 'undone'"
+                        >
+                          Undo
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        class="-mr-1 -mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--rt-radius-sm)] text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                        aria-label="Dismiss toast example"
+                        @click="toastDemo = 'idle'"
+                      >
+                        <X :size="13" aria-hidden="true" />
+                      </button>
                     </div>
                     <button
                       type="button"
                       class="inline-flex h-7 items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2.5 text-[11px] font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                      @click="store.showToast({ title: 'Example toast', message: 'Toasts announce polite status and auto-dismiss after a few seconds.', tone: 'success' })"
+                      @click="toastDemo = 'shown'"
                     >
                       <CheckCircle2 :size="13" aria-hidden="true" />
                       Trigger toast
@@ -583,7 +620,7 @@ function setScenarioDemo(scenario: ScenarioId) {
             >
               <div class="flex flex-wrap items-end justify-between gap-2">
                 <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-[0.16em] text-text-muted">
+                  <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-muted">
                     05 / Prototype scenarios
                   </p>
                   <h3 id="sg-scenarios" class="mt-0.5 text-[15px] font-semibold text-text-primary">
@@ -603,14 +640,15 @@ function setScenarioDemo(scenario: ScenarioId) {
                   @click="setScenarioDemo(scenario as ScenarioId)"
                 >
                   <span class="text-[12px] font-medium text-text-primary">{{ meta.label }}</span>
-                  <span class="mt-0.5 text-[10.5px] leading-snug text-text-muted">
+                  <span class="mt-0.5 text-[11px] leading-snug text-text-muted">
                     {{ meta.description }}
                   </span>
                 </button>
               </div>
-              <p class="mt-2.5 text-[10.5px] leading-relaxed text-text-muted">
-                In the editor, the floating Prototype bar switches scenarios and resets the
-                playhead. In the Library, it switches library and upload states.
+              <p class="mt-2.5 text-[11px] leading-relaxed text-text-muted">
+                In the editor, the floating Prototype bar switches scenarios and moves the playhead
+                to any flagged note. You can collapse or hide the bar when it is in the way. In the
+                Library, it switches library and upload states.
               </p>
             </section>
           </div>

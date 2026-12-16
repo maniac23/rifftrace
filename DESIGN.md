@@ -201,7 +201,7 @@ The palette pairs warm, low-chroma charcoal and bone neutrals with oxidized verd
 
 **UI and body:** `ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`. The system stack keeps the product local, fast, and neutral. Tabular numerals (`font-variant-numeric: tabular-nums`) lock BPM, beats, fret/string positions, confidence, and clocks.
 
-**Monospace keycaps:** `ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace` is reserved for shortcut keycaps (`.rt-kbd`, 10px in 20px-tall bordered chips).
+**Monospace keycaps:** `ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace` is reserved for shortcut keycaps (`.rt-kbd`, 11px in 20px-tall bordered chips).
 
 **Notation:** alphaTab's bundled Bravura music font renders the Score Surface through locally served font files; it is never reused for interface labels.
 
@@ -209,10 +209,11 @@ The palette pairs warm, low-chroma charcoal and bone neutrals with oxidized verd
 
 - **Display** (19px/24px, weight 600, tracking -0.015em): editor project title and library heading; compact enough to sit inside dense desktop chrome.
 - **Numeric readout** (20px/1, weight 600, tabular): the selected note's concert pitch in the Inspector; smaller numeric fields use 11–13px tabular type.
-- **Body** (14px/1.45, weight 400): default application copy, empty-state descriptions, and helper prose.
-- **Control** (13px, weight 500): standard buttons and fields; compact size drops to 12px, large button to 14px. Muted helper text sits at 11–12px.
-- **Label** (10.5–11px, weight 600, uppercase, tracking 0.10–0.15em): section eyebrows and panel metadata; weight 500 is used for chips and badges at 10–11px.
-- **Keycap** (mono 10px): `<kbd>` shortcut chips in tooltips and the shortcuts popover.
+- **Body** (14px/1.45, weight 400): default application copy and empty-state descriptions.
+- **Helper prose** (12px/1.55, weight 400, `text-helper` / `--rt-text-helper`): guidance sentences, warnings, settings notes, and other multi-line explanations. 11px is the floor for compact labels, metadata, keycaps, and button text—not long helper copy.
+- **Control** (13px, weight 500): standard buttons and fields; compact size drops to 12px, large button to 14px.
+- **Label** (11px, weight 600, uppercase, tracking 0.10–0.15em): section eyebrows and panel metadata; weight 500 is used for chips and badges at 11–12px.
+- **Keycap** (mono 11px): `<kbd>` shortcut chips in tooltips and the shortcuts popover.
 
 **The Tabular Digits Rule.** Any number that changes, measures, or aligns—BPM, beat/bar counters, clock times, fret/string, confidence, and keycaps—uses tabular numerals so values never jitter as they update.
 
@@ -223,9 +224,9 @@ Desktop-first, built for a working editor at **≥1280px** and bounded to a **16
 - **Library:** two-column layout at ≥1024px—flexible Project List plus a 340px side rail, widening to a 372px rail and 20px gap at ≥1280px. Project Cards form two columns from ≥768px.
 - **Editor workspace:** at ≥1280px the main column and a docked Inspector (360px wide, max 880px tall, min 560px tall, sticky top offset of 12px within the remaining viewport) share a grid with a 12px gap and a 16px column gap. Collapsing the Inspector animates its track and gap to 0px so the workspace becomes a single full-width column; the reopen control sits beside the project title.
 - **Current workspace anatomy:** the Command Bar carries identity, export, design-reference, shortcut, and theme controls; a transport strip sits above the waveform/score area; a disclosure panel below the score houses tuning, tempo, time signature, quantization, and analysis. This is the validated prototype structure; the production spec may later pull musical controls into the Command Bar.
-- **Inspector drawer:** 1024–1279px uses a right-side drawer (up to 400px wide) opened from the header; below 1024px an explicit desktop-viewport notice replaces the editor—no mobile editing layout is promised.
-- **Density:** 4px base grid; spacing steps 4, 8, 12, 16, 24, 32, 48px. Controls are 28–32px tall (28/32/36px buttons by size), Inspector rows stay 24–28px, panels use 12–16px padding, and chips sit 6–8px apart. Workspace bottom padding is 96px so the last settings row clears persistent overlays.
-- **Settings grid:** transcription controls form two columns from ≥1024px with 24px column gaps and 20px row gaps.
+- **Inspector drawer:** 1024–1279px uses a right-side drawer (up to 400px wide) opened from the header. Below 1024px—including 200% zoom at 720×450—the editor remains usable with a single-column layout and the same Inspector drawer; the compact Library is usable without a modal gate. Dense desktop remains the primary target.
+- **Density:** 4px base grid; spacing steps 4, 8, 12, 16, 24, 32, 48px. Controls are 28–32px tall (28/32/36px buttons by size), Inspector rows stay 24–28px, panels use 12–16px padding, and chips sit 6–8px apart. The Prototype footer is a docked flow strip below the workspace, so content needs no overlay clearance.
+- **Settings grid:** transcription controls flow in two balanced columns from ≥1024px with a 24px column gap and 20px vertical rhythm; the section header can stick within the scroll region while its controls are in view. The tuning trigger matches the 32px control height.
 
 Dense desktop is the default: breakpoints exist to protect the workspace by docking or collapsing the Inspector, not to invite a mobile layout. Spacing, heights, and component padding stay on the 4px scale; use tonal separation and borders before adding off-grid air.
 
@@ -265,21 +266,21 @@ Stay between 4px and 10px on rectangular surfaces. Reserve full rounding for swi
 
 - **Select (`base/Select`):** 28px sm / 32px md height; `surface-sunken` fill, 1px `border-default`, 4px radius, 8px left padding, 28px right padding for the chevron; 12px sm / 13px md text. Hover strengthens the border; focus turns it `accent`; disabled uses 45% opacity.
 - **Number input (`base/NumberInput`):** 32px tall at 4px radius on `surface-sunken`; central 13px tabular input with optional 24px-wide minus/plus steppers and 11px muted suffix. `focus-within` turns the border `accent`; disabled uses 45% opacity.
-- **Switch (`base/Switch`):** pill track 32×18px md (28×16px sm) with a 12px (10px sm) sliding thumb; off is sunken with `border-default`, on is `accent` fill with `on-accent` thumb. An accessible label is always required.
-- **Slider (`base/Slider`):** 6px-high native range accent-colored in `accent`, full width; disabled cuts opacity to 45%. Pair with a numeric field when exact values matter, as in Tempo and Analysis.
+- **Switch (`base/Switch`):** pill track 32×18px md (28×16px sm) with a 12px (10px sm) sliding thumb; off is sunken with `border-default`, on is `accent` fill with `on-accent` thumb. The button hit area is 24px tall around the visual track. An accessible label is always required.
+- **Slider (`base/Slider`):** `.rt-range` native range with a 24px hit area, 4px token-colored track fill, and a 16px thumb; disabled cuts opacity to 45%. Pair with an exact numeric field when values matter, as in Tempo and Analysis.
 
 ### Flags
 
-- **Flag badges (`FlagBadge`):** 18px sm / 24px md tall, 4px radius, 1px flag-base border, flag-subtle fill, flag-text label; 10.5/11px weight 500 with 11/13px icon. Low-confidence uses amber + `TriangleAlert`; out-of-range uses red + `OctagonAlert`; string-overlap uses violet + `Layers`. The title carries the full description. Always color + icon + label.
-- **Flag presentation beyond badges:** waveform markers repeat the hue, icon, and accessible label; the Inspector summary lists counts by flag; selecting a flagged note reveals an inline explanation band using the matching subtle fill.
+- **Flag badges (`FlagBadge`):** 24px tall at both sizes, 4px radius, 1px flag-base border, flag-subtle fill, flag-text label; 11/12px weight 500 with 12px icon. Low-confidence uses amber + `TriangleAlert`; out-of-range uses red + `OctagonAlert`; string-overlap uses violet + `Layers`. The title carries the full description. Always color + icon + label; row aria-labels include the flag label.
+- **Flag presentation beyond badges:** waveform markers and score flags repeat the flag's hue, type-specific Lucide icon, and accessible label, and add a distinct outline shape (low-confidence dashed pill, out-of-range solid square, string-overlap dotted rounded box). The selected marker always shows its short label; hover or keyboard focus reveals the label on inactive markers. The Inspector summary lists counts by flag, and selecting a flagged note reveals an inline explanation band using the matching subtle fill.
 
 ### Cards and workspace surfaces
 
-- **Project Card:** `surface-default`, 1px `border-subtle`, 10px radius, 12px padding, no shadow; hover uses `border-strong` and `surface-raised`. Contains a 36px file-audio tile, 13.5px semibold title, 11.5–12px muted meta, a 44px sunken mini-waveform strip with `accent/50` bars, 24px metadata chips, and a footer with updated label, duration, and arrow turning `accent` on hover. Status shows either an amber "N flagged" chip or an accent check + "Transcribed".
-- **Workspace panels:** Score Surface, Waveform, Transport, and Transcription settings use `surface-default`, a 1px subtle border, 10px radius, and panel shadow. Headers use raised or default strips with 1px subtle dividers and 12px horizontal padding. The Score Surface consumes only `score-*` tokens with a transparent alphaTab canvas and a 320px score host; unplayable notes omitted from the engraving trigger a warning strip in `flag-out` tokens.
-- **Inspector:** right-docked 360px card; raised header with a 24px icon tile, 12px semibold title, 10.5px tabular note summary, `Add note` secondary sm button, and ghost collapse/close controls. The Note List scrolls in the middle with selected rows on `surface-overlay` plus a left accent bar at 24–28px density. The lower Note Inspector pane uses default surface, 12px padding, and a subtle top divider; flag summary chips sit in a compact strip.
-- **Command Bar:** 48px top bar on `surface-default` with a 1px subtle bottom divider. Brand button: 28px accent tile with 16px waveform icon and 13px semibold wordmark; small uppercase 9.5px badge in a sunken chip; breadcrumb/library text 12–13px. Right side: Export, Design system ghost button, shortcuts popover trigger, and bordered theme toggle.
-- **Feedback and overlays:** dialogs and popovers use `surface-overlay`, `border-default`, 10px radius, overlay shadow, and 12–16px padding over a translucent dimmed overlay. Toasts stack bottom-right at up to 360px wide, 6px radius, overlay fill and shadow, 12px padding, with status icon, title, and message. Error banners use inline `flag-out-subtle` fills with a retry action; empty states pair a compact icon badge with a semibold title and muted explanation.
+- **Project Card:** `surface-default`, 1px `border-subtle`, 10px radius, 12px padding, no shadow; hover uses `border-strong` and `surface-raised`. The card uses `min-w-0`, a two-line clamped title with the full title in `title`, and a footer pinned with `mt-auto`; grid rows use `items-start` so flagged cards never stretch siblings. Contains an audio tile, 13.5px semibold title, 12px muted meta, mini-waveform strip, 24px metadata chips, and a footer with updated label, duration, and arrow turning `accent` on hover. Status lists type-aware flag badges with counts or shows an accent check + **Transcribed**.
+- **Workspace panels:** Score Surface, Waveform, Transport, and Transcription settings use `surface-default`, a 1px subtle border, 10px radius, and panel shadow. Headers use raised or default strips with 1px subtle dividers and 12px horizontal padding. The Score Surface consumes only `score-*` tokens with a transparent alphaTab surface; the score host is auto-height (`min-h-[240px]`) and re-renders when its width changes, so notation is never clipped. Unplayable notes omitted from the engraving trigger a warning strip in `flag-out` tokens with singular/plural copy.
+- **Inspector:** right-docked 360px card; raised header with a 24px icon tile, 12.5px semibold title, 11px tabular note summary, `Add note` secondary sm button, and ghost collapse/close controls. The Note List is capped at 38% of the pane and scrolls the active row into view; selected rows use `surface-overlay` plus a 2px accent ring. The lower Note Editor has one scroll region with the **Why this note needs review** explanation at the top, then **Pitch**, **Where to play it**, confidence, and collapsed Technical details; the **Confirm note** / **Remove note** footer stays fixed. Escape and confirmation restore focus to the triggering card action.
+- **Command Bar:** 48px top bar on `surface-default` with a 1px subtle bottom divider. Brand button: 28px accent tile with 16px waveform icon and 13px semibold wordmark; small uppercase 11px badge in a sunken chip; breadcrumb/library text 12–13px. Right side: Export, Design system ghost button, shortcuts popover trigger, and bordered theme toggle.
+- **Feedback and overlays:** dialogs and popovers use `surface-overlay`, `border-default`, 10px radius, overlay shadow, and 12–16px padding over a translucent dimmed overlay with no backdrop blur. Toasts stack **bottom-right** at up to 360px wide, 6px radius, overlay fill and shadow, 12px padding, with status icon, title, message, and optional action. At most one action toast is kept; newer edits clear it and Delete/Confirm actions bind Undo to their own snapshot. The host measures the footer/Inspector/drawer for clearance; while the Design System overlay is open, external toasts are suppressed and its demo toast renders inline. Error banners use inline `flag-out-subtle` fills with a retry action; empty states pair a compact icon badge with a semibold title and muted explanation.
 
 ### Motion
 
@@ -305,4 +306,4 @@ Stay between 4px and 10px on rectangular surfaces. Reserve full rounding for swi
 - **Don't** use glassmorphism, glossy bevels, neon "AI" gradients, oversized radii, or card-grid dashboard chrome.
 - **Don't** rely on color alone to communicate state or hide labels behind icon-only controls without accessible names.
 - **Don't** add an animation library for collapse/disclosure or animate non-essential chrome.
-- **Don't** promise a mobile editor; below 1024px keep the explicit desktop-viewport notice.
+- **Don't** promise a full mobile editing suite; keep the compact single-column editor usable at narrow or zoomed desktop widths without a blocking gate.

@@ -24,24 +24,31 @@ const emit = defineEmits<{
     :aria-checked="props.modelValue"
     :aria-label="props.label"
     :disabled="props.disabled"
-    class="relative inline-flex shrink-0 cursor-pointer items-center rounded-[var(--rt-radius-pill)] border transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-45"
-    :class="[
-      props.size === 'sm' ? 'h-[16px] w-[28px]' : 'h-[18px] w-[32px]',
-      props.modelValue
-        ? 'border-accent bg-accent hover:bg-accent-hover'
-        : 'border-border-default bg-surface-sunken hover:border-border-strong',
-    ]"
+    class="inline-flex h-6 shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed disabled:opacity-45"
+    :class="props.size === 'sm' ? 'w-7' : 'w-8'"
     @click="emit('update:modelValue', !props.modelValue)"
   >
     <span
-      class="inline-block rounded-full transition-transform duration-[var(--rt-motion-fast)]"
+      class="relative inline-flex shrink-0 items-center rounded-[var(--rt-radius-pill)] border transition-colors duration-[var(--rt-motion-fast)]"
       :class="[
-        props.size === 'sm' ? 'h-[10px] w-[10px]' : 'h-[12px] w-[12px]',
+        props.size === 'sm' ? 'h-[16px] w-[28px]' : 'h-[18px] w-[32px]',
         props.modelValue
-          ? 'translate-x-[14px] bg-on-accent'
-          : 'translate-x-[2px] bg-text-muted',
+          ? 'border-accent bg-accent'
+          : 'border-border-default bg-surface-sunken',
       ]"
       aria-hidden="true"
-    />
+    >
+      <span
+        class="inline-block rounded-full transition-transform duration-[var(--rt-motion-fast)]"
+        :class="[
+          props.size === 'sm' ? 'h-[10px] w-[10px]' : 'h-[12px] w-[12px]',
+          props.modelValue
+            ? props.size === 'sm'
+              ? 'translate-x-[14px] bg-on-accent'
+              : 'translate-x-[16px] bg-on-accent'
+            : 'translate-x-[2px] bg-text-muted',
+        ]"
+      />
+    </span>
   </button>
 </template>

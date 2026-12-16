@@ -9,6 +9,13 @@ import {
   X,
 } from 'lucide-vue-next'
 import { useStudioStore } from '~/stores/studio'
+import {
+  AUDIO_ACCEPT,
+  AUDIO_FORMATS,
+  AUDIO_LIMITS,
+  SAMPLE_ACTION_LABEL,
+  SAMPLE_FILE_NAME,
+} from '~/lib/copy'
 
 const store = useStudioStore()
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -17,9 +24,9 @@ const dragDepth = ref(0)
 const dragActive = computed(() => dragDepth.value > 0 && store.uploadState === 'idle')
 
 const ANALYZE_STEPS = [
-  { label: 'Detecting onsets and pitches', done: true },
-  { label: 'Solving fret positions', done: true },
-  { label: 'Quantizing and building tablature', done: false },
+  { label: 'Finding notes in the recording', done: true },
+  { label: 'Choosing strings and frets', done: true },
+  { label: 'Snapping timing and building tablature', done: false },
 ]
 
 function pickFile(): void {
@@ -49,18 +56,21 @@ function onDrop(event: DragEvent): void {
 }
 
 function analyzeSample(): void {
-  store.simulateUpload('neon-tide-take-4.wav')
+  store.simulateUpload(SAMPLE_FILE_NAME)
 }
 </script>
 
 <template>
-  <section class="rounded-[var(--rt-radius-lg)] border border-border-subtle bg-surface-default">
+  <section
+    class="relative overflow-hidden rounded-[var(--rt-radius-lg)] border border-border-subtle bg-surface-default"
+    aria-label="New transcription"
+  >
     <div class="flex h-10 items-center justify-between gap-2 border-b border-border-subtle px-3">
       <h2 class="text-[12px] font-semibold tracking-[0.01em] text-text-primary">
         New transcription
       </h2>
       <span
-        class="inline-flex h-5 items-center rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-muted"
+        class="inline-flex h-6 items-center rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-text-muted"
       >
         Simulated
       </span>
@@ -70,7 +80,7 @@ function analyzeSample(): void {
       <input
         ref="fileInput"
         type="file"
-        accept="audio/*,.wav,.mp3,.m4a,.flac"
+        :accept="AUDIO_ACCEPT"
         class="sr-only"
         aria-label="Choose a source audio file"
         tabindex="-1"
@@ -100,8 +110,9 @@ function analyzeSample(): void {
         <p class="mt-2.5 text-[13px] font-medium leading-5 text-text-primary">
           {{ dragActive ? 'Drop to start simulated analysis' : 'Drop a source audio take here' }}
         </p>
-        <p class="mt-1 max-w-[290px] text-xs leading-relaxed text-text-muted">
-          WAV, MP3, M4A or FLAC. Analysis is simulated in this prototype; nothing leaves your browser.
+        <p class="mt-1 max-w-[290px] text-helper text-text-muted">
+          {{ AUDIO_FORMATS }} · {{ AUDIO_LIMITS }}. Analysis is simulated in this prototype; nothing
+          leaves your browser.
         </p>
         <div class="mt-3.5 flex flex-wrap items-center justify-center gap-2">
           <Button variant="primary" size="sm" @click="pickFile">
@@ -109,7 +120,7 @@ function analyzeSample(): void {
             Choose audio file
           </Button>
           <Button variant="ghost" size="sm" @click="analyzeSample">
-            Try sample take
+            {{ SAMPLE_ACTION_LABEL }}
           </Button>
         </div>
       </div>
@@ -129,7 +140,9 @@ function analyzeSample(): void {
             <p class="truncate text-[13px] font-medium text-text-primary">
               {{ store.uploadFileName || 'source-take.wav' }}
             </p>
-            <p class="text-[11px] text-text-muted">Source Audio · simulated upload</p>
+            <p class="text-helper text-text-muted">
+              {{ store.uploadFileName || 'source-take.wav' }} · simulated upload
+            </p>
           </div>
           <span class="rt-numeric text-[12px] font-medium text-accent">{{ store.uploadProgress }}%</span>
         </div>
@@ -169,9 +182,9 @@ function analyzeSample(): void {
             <LoaderCircle :size="16" :stroke-width="2" class="animate-spin" aria-hidden="true" />
           </span>
           <div class="min-w-0 flex-1">
-            <p class="text-[13px] font-medium text-text-primary">Analyzing performance</p>
-            <p class="truncate text-[11px] text-text-muted">
-              {{ store.uploadFileName || 'source-take.wav' }} · simulating pitch detection
+            <p class="text-[13px] font-medium text-text-primary">Analyzing recording</p>
+            <p class="text-helper text-text-muted">
+              {{ store.uploadFileName || 'source-take.wav' }} · simulated analysis
             </p>
           </div>
         </div>
@@ -182,7 +195,7 @@ function analyzeSample(): void {
           <li
             v-for="step in ANALYZE_STEPS"
             :key="step.label"
-            class="flex items-center gap-2 text-[11.5px]"
+            class="flex items-center gap-2 text-helper"
             :class="step.done ? 'text-text-secondary' : 'text-text-primary'"
           >
             <span
@@ -209,7 +222,7 @@ function analyzeSample(): void {
         <ErrorBanner
           tone="error"
           title="We couldn't read that audio take"
-          :message="`${store.uploadFileName || 'The file'} may be corrupted, empty, or use an unsupported codec. Try another export or re-upload the source.`"
+          :message="`${store.uploadFileName || 'That file'} may be damaged, empty, or in a format RiffTrace cannot read. Pick another file, or retry the simulated upload.`"
         >
           <Button variant="primary" size="sm" @click="store.retryUpload()">
             <RotateCcw :size="13" :stroke-width="2" aria-hidden="true" />
@@ -217,7 +230,7 @@ function analyzeSample(): void {
           </Button>
           <Button variant="secondary" size="sm" @click="pickFile">Choose another file</Button>
         </ErrorBanner>
-        <p class="mt-2 px-0.5 text-[11px] leading-relaxed text-text-muted">
+        <p class="mt-2 px-0.5 text-helper text-text-muted">
           Simulated failure state — no real file was read or uploaded.
         </p>
       </div>

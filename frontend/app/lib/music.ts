@@ -60,6 +60,12 @@ export function formatBeat(beat: number): string {
   return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(2).replace(/0$/, '')
 }
 
+/** Duration in beats with correct singular/plural: "1 beat", "0.5 beats". */
+export function formatBeats(beats: number): string {
+  const rounded = Math.round(beats * 100) / 100
+  return `${formatBeat(beats)} ${rounded === 1 ? 'beat' : 'beats'}`
+}
+
 export function beatLabel(beat: number, numerator: number, denominator: number): string {
   const mlen = measureDurationBeats(numerator, denominator)
   const clamped = Math.max(0, beat)

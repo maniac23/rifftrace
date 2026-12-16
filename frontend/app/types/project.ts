@@ -26,6 +26,10 @@ export interface Note {
   /** 0–1 detection confidence */
   confidence: number
   source: 'detected' | 'user'
+  /** True once the player changes pitch, position, or lock by hand. */
+  editedByUser?: boolean
+  /** Human review state. Confirming a low-confidence note clears its flag. */
+  reviewStatus?: 'unreviewed' | 'confirmed'
   position: NotePosition | null
   flags: FlagType[]
 }
@@ -81,11 +85,19 @@ export interface Project {
   waveformSeed: number
 }
 
+export interface ToastAction {
+  label: string
+  /** History entry this action targets; older or superseded entries refuse to undo. */
+  snapshotId?: string
+  run: () => void
+}
+
 export interface ToastItem {
   id: string
   title: string
   message?: string
   tone: 'neutral' | 'success' | 'error'
+  action?: ToastAction
 }
 
 export const FLAG_META: Record<
@@ -96,21 +108,21 @@ export const FLAG_META: Record<
     label: 'Low confidence',
     shortLabel: 'Low confidence',
     description:
-      'Detection confidence is below the analysis threshold. Verify the pitch and timing, or edit the note to confirm it.',
+      'Detection confidence is below the analysis threshold. Listen, compare the pitch and timing, then confirm the note — or remove it if it is not a note.',
     icon: 'low',
   },
   'out-of-range': {
     label: 'Out of range',
     shortLabel: 'Out of range',
     description:
-      'No string in the current tuning can play this pitch within 24 frets. Change the tuning, pitch, or place it manually on a string.',
+      'No string in the current tuning can play this pitch within 24 frets. Lower the pitch, switch tuning, or choose a playable string position.',
     icon: 'out',
   },
   'string-overlap': {
     label: 'String overlap',
     shortLabel: 'String overlap',
     description:
-      'This note shares a string with another note at the same time. Move a fret position, unlock one of the notes, or adjust timing.',
+      'This note shares a string with another note at the same time. Change its string or fret, unlock one of the notes, or adjust the timing.',
     icon: 'overlap',
   },
 }

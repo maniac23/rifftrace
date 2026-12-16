@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 const props = withDefaults(
   defineProps<{
     modelValue: number
@@ -20,6 +22,12 @@ const emit = defineEmits<{
   'update:modelValue': [value: number]
 }>()
 
+const fillPercent = computed(() => {
+  const span = props.max - props.min
+  if (span <= 0) return 0
+  return Math.min(100, Math.max(0, ((props.modelValue - props.min) / span) * 100))
+})
+
 function onInput(event: Event): void {
   emit('update:modelValue', Number((event.target as HTMLInputElement).value))
 }
@@ -34,7 +42,8 @@ function onInput(event: Event): void {
     :step="props.step"
     :aria-label="props.label"
     :disabled="props.disabled"
-    class="h-1.5 w-full cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-45"
+    :style="{ '--rt-range-fill': `${fillPercent}%` }"
+    class="rt-range"
     @input="onInput"
   />
 </template>
