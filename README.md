@@ -6,20 +6,11 @@ RiffTrace converts a short recorded guitar riff into editable guitar tablature a
 
 - **Stage 1, 2 & 3 (complete):** tech stack confirmed, technical documentation and MVP spec written; design system and clickable UI prototype built, validated, refined, and reviewed for the desktop Command Bar ([prototype notes](docs/prototype-notes.md)).
 - **Planning finalized (issue [#9](https://github.com/maniac23/rifftrace/issues/9), complete):** remaining UX and contract edge cases resolved; product spec, data model, API, architecture, ADRs, glossary, and design docs updated and ready for Stage 4 MVP implementation.
-- **Stage 4 (next):** MVP implementation with the real audio and MIDI pipeline.
+- **Stage 4 (in progress):** MVP implementation with the real audio and MIDI pipeline.
 
-## Prototype
+## Frontend
 
-A throwaway, clickable Nuxt 4 SPA prototype lives in [`frontend/`](frontend/). It demonstrates the Verdigris Studio design system and core flows with mock project data and no real audio pipeline or backend.
-
-```bash
-source ~/.nvm/nvm.sh && nvm use 24.23.0
-cd frontend
-pnpm install
-pnpm dev --host 127.0.0.1 --port 3000
-```
-
-Open `http://127.0.0.1:3000/`. The docked **Prototype** bar switches library/upload states and editor mock scenarios, opens the live design-system reference overlay, and toggles between the validated `Settings panel` layout and the `Docs Command Bar` layout reviewed in issue #9. In the editor, the docked **Inspector** and **Transcription/Analysis settings** can each be collapsed and reopened. See [prototype notes](docs/prototype-notes.md) for flows, what is mocked, and validation status; token/component implementation is recorded in [design-system.md](docs/design-system.md).
+The production Nuxt 4 SPA lives in [`frontend/`](frontend/). The earlier throwaway prototype is archived at commit `bfc5221` and its source files are not part of `HEAD`; inspect any archived prototype file with `git show bfc5221:<path>` (for example `git show bfc5221:frontend/app/lib/alphatex.ts`). See [prototype notes](docs/prototype-notes.md) for the archived file map, flows, and validation record; token/component implementation is recorded in [design-system.md](docs/design-system.md).
 
 ## Stack
 
@@ -62,4 +53,5 @@ The pre-commit hook runs both `./scripts/check` and `./scripts/check-e2e`.
 - [Data model & recalculation rules](docs/data-model.md)
 - [Domain glossary](GLOSSARY.md)
 - [Decision records](docs/adr/)
+- [Coding standards](CODING_STANDARDS.md)
 - [Agent configuration](docs/agents/)

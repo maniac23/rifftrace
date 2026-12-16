@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { makeNote, makePosition, makeProject } from '../fixtures/projects'
-import { BACKEND_URL, makeWavBuffer, startBackend, stopBackend, waitForHealth } from './support'
+import {
+  SCORE_SVG_SELECTOR,
+  makeWavBuffer,
+  openProjectInEditorWithPatch,
+  startBackend,
+  stopBackend,
+  waitForHealth,
+  waitForScoreRendered,
+} from './support'
 
 test('renders real alphaTab tablature, warns about unpositioned notes, and syncs selection', async ({
   page,
@@ -22,12 +30,6 @@ test('renders real alphaTab tablature, warns about unpositioned notes, and syncs
       timeout: 30_000,
     })
     await page.getByRole('button', { name: 'Back to Library', exact: true }).click()
-
-    const summaries = await (await page.request.get(`${BACKEND_URL}/api/projects`)).json()
-    const projectId = summaries[0].id
-    const storedProject = await (
-      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
-    ).json()
 
     const fixture = makeProject({
       title: 'Score Surface Fixture',
@@ -70,56 +72,32 @@ test('renders real alphaTab tablature, warns about unpositioned notes, and syncs
       ],
     })
 
-    const project = {
-      ...storedProject,
+    await openProjectInEditorWithPatch(page, {
       title: fixture.title,
       tempo: fixture.tempo,
       timeSignature: fixture.timeSignature,
       tuning: fixture.tuning,
       measures: fixture.measures,
       notes: fixture.notes,
-    }
-
-    await page.route(`**/api/projects/${projectId}`, async (route) => {
-      if (route.request().method() !== 'GET') {
-        await route.continue()
-        return
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(project),
-      })
     })
 
-    await page.locator(`[data-project-id="${projectId}"]`).click()
-    await expect(page.getByTestId('editor-title')).toHaveText('Score Surface Fixture')
-
     const viewport = page.getByTestId('tablature-viewport')
-    await expect(viewport).toBeVisible()
     await expect(viewport.getByTestId('score-omitted-warning')).toContainText(
       '1 note cannot be shown in the tablature',
     )
     await expect(viewport.getByTestId('score-omitted-warning')).toContainText('Score Surface')
 
-    const scoreSurface = viewport.locator('.at-surface')
-    await expect(scoreSurface).toBeVisible({ timeout: 30_000 })
-    await expect
-      .poll(async () => (await scoreSurface.boundingBox())?.width ?? 0, { timeout: 30_000 })
-      .toBeGreaterThan(120)
-    await expect(viewport.getByText('Engraving tablature…')).toHaveCount(0, { timeout: 30_000 })
-    await expect
-      .poll(async () => viewport.locator('path').count(), { timeout: 30_000 })
-      .toBeGreaterThan(10)
-    const scoreSvgs = scoreSurface.locator('.at-surface-svg')
+    const scoreSurface = await waitForScoreRendered(viewport)
+    const scoreSvgs = scoreSurface.locator(SCORE_SVG_SELECTOR)
     await expect(scoreSvgs.filter({ hasText: 'Score Surface Fixture' })).toBeVisible()
     await expect(scoreSvgs.filter({ hasText: 'Guitar Standard Tuning' })).toBeVisible()
     await expect(scoreSvgs.locator('text').filter({ hasText: /^2$/ }).first()).toBeVisible()
 
-    const firstScoreFill = () => scoreSvgs.locator('path').first().evaluate((el) => getComputedStyle(el).fill)
+    const firstScoreFill = () =>
+      scoreSvgs.locator('path').first().evaluate((el) => getComputedStyle(el).fill)
     const darkScoreFill = await firstScoreFill()
     await page.getByRole('button', { name: /Switch to (light|dark) theme/ }).click()
-    await expect(viewport.getByText('Engraving tablature…')).toHaveCount(0, { timeout: 30_000 })
+    await waitForScoreRendered(viewport)
     await expect.poll(firstScoreFill).not.toBe(darkScoreFill)
 
     await expect(page.locator('[data-note-id="note_unpositioned"]')).toBeVisible()
@@ -156,9 +134,7 @@ test('renders real alphaTab tablature, warns about unpositioned notes, and syncs
     await expect(selection).toHaveAttribute('data-note-id', 'note_open_high')
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(viewport).toBeVisible()
-    await expect(scoreSurface).toBeVisible({ timeout: 30_000 })
-    await expect(viewport.getByText('Engraving tablature…')).toHaveCount(0, { timeout: 30_000 })
+    await waitForScoreRendered(viewport)
     const hasPageHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     )

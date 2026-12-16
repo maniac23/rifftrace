@@ -14,7 +14,7 @@ Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
 ### Contracts
 
-Before implementing or reviewing API, persistence, audio, or UI work, read the relevant contracts in `docs/`: `api.md`, `data-model.md`, `architecture.md`, `product-spec.md`, `design-system.md`, and matching `docs/adr/` records.
+Before implementing or reviewing API, persistence, audio, or UI work, read the relevant contracts in `docs/`: `api.md`, `data-model.md`, `architecture.md`, `product-spec.md`, `design-system.md`, and matching `docs/adr/` records. Review-time judgement calls live in `CODING_STANDARDS.md`.
 
 For UI or component work, read `docs/design-system.md` in full before editing — especially layout (§5), component inventory (§7), Inspector motion (§9), and icon sizes (§11).
 

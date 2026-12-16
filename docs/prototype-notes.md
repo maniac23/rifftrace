@@ -2,6 +2,8 @@
 
 Status: **validated with user and refined** (Dec 16 2026). Visual direction, flags, and flows approved; Inspector and Transcription settings made collapsible per feedback. Issue [#8](https://github.com/maniac23/rifftrace/issues/8) resolved. Prototype design implementation record: [prototype-design-record.md §12–§14](prototype-design-record.md#12-prototype-implementation-record-8). Live production contract: [design-system.md](design-system.md). Issue [#9](https://github.com/maniac23/rifftrace/issues/9) later reviewed the §5 Command Bar with a prototype-only toggle (see [Command Bar prototype review](#command-bar-prototype-review-issue-9-dec-16-2026)) and finalized the production contracts in `docs/`; the prototype remains a throwaway mock.
 
+The prototype source is archived at commit `bfc5221` and is not present in `HEAD`. Retrieve archived files with `git show bfc5221:<path>` (for example `git show bfc5221:frontend/app/lib/alphatex.ts`); paths in this document refer to that archived commit, while the production frontend lives in `frontend/` on `HEAD`.
+
 This is a **throwaway, clickable Nuxt 4 SPA prototype** with mock project data. It has no real audio pipeline, backend, database, authentication, or file downloads. The purpose is to validate the Verdigris Studio design system, component inventory, dense desktop editor workflow, and flag/state presentation before the MVP build. The prototype's mock `artist`/`key`/placeholder analysis fields and old solver shortcuts are not the production contract; canonical schemas and rules are in [data-model.md](data-model.md), [api.md](api.md), and [product-spec.md](product-spec.md).
 
 ## Run it
@@ -196,7 +198,9 @@ A **Chrome → Docs Command Bar** toggle was added to the Prototype footer (prot
 
 **Editor — Inspector and Transcription settings collapsed, dark** (full-width workspace, compact settings summary retained).
 
-## Implementation map
+## Implementation map (archived at `bfc5221`)
+
+The files below describe the archived prototype at commit `bfc5221`, not the production `frontend/` tree on `HEAD`. Use `git show bfc5221:<path>` to inspect them.
 
 - `frontend/nuxt.config.ts` — SPA mode (`ssr: false`), Pinia, Tailwind v4 Vite plugin, theme pre-paint boot script.
 - `frontend/app/assets/css/main.css` — complete two-layer primitive/semantic token contract, dark/light themes, Tailwind `@theme inline`, score-surface integration styles, reduced-motion rule.
