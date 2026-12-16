@@ -71,12 +71,15 @@ FastAPI backend (Python 3.11, uv)
 | FastAPI | `0.168.1` | Requires Python `>=3.11` |
 | Uvicorn | `0.57.0` | Requires Python `>=3.11` |
 | Pydantic | `2.14.4` | API/data schemas |
-| basic-pitch | `0.4.0` | Runtime backend chosen from installed providers (CoreML on macOS) |
+| basic-pitch | `0.4.0` | Verified on Python 3.11.18 Apple Silicon using CoreML (`nmp.mlpackage`, CPU-only); no TensorFlow/ONNX/TFLite installed |
 | librosa | `0.11.0` | Latest 1.1.0 requires Python `>=3.13`, so pinned |
 | scipy | `1.15.3` | Latest 1.18.1 requires Python `>=3.12`, so pinned |
 | numpy | `1.26.4` | Keeps TF `<2.15.1` and Basic Pitch constraints satisfied |
 | mido | `1.3.3` | Standard MIDI File read/write |
 | FFmpeg | `9.1` | System dependency for decode/normalize |
+| setuptools | `<81` (`80.10.2` verified) | Required at runtime because `resampy==0.4.2` imports `pkg_resources`; uv venvs do not seed it |
+
+On Darwin, `basic-pitch==0.4.0` installs `coremltools` (not TensorFlow/ONNX), so Basic Pitch selects its CoreML `nmp.mlpackage` model. The early spike verified `predict` on a short WAV with these pins; see [spike report](research/basic-pitch-python311-spike.md).
 
 ## 4. Frontend architecture
 
@@ -145,7 +148,7 @@ Project JSON is written to a temp file then renamed atomically.
 
 ## 8. Risks and constraints
 
-- **Basic Pitch on Apple Silicon + Python 3.11**: README says Python 3.7–3.11 with M1 only officially supporting 3.10. Run the early spike; fallback to Python 3.10 with compatible FastAPI/Uvicorn pins or an alternative Basic Pitch runtime path.
+- **Basic Pitch on Apple Silicon + Python 3.11 (resolved by spike)**: Verified 2026-12-16 with `uv 0.13.16`, Python `3.11.18`, and the pinned dependencies; Basic Pitch selects CoreML (CPU-only) and `predict` succeeds on a short WAV. Include `setuptools<81` in `backend/pyproject.toml` because `resampy==0.4.2` imports `pkg_resources`; Python 3.10 fallback is not required. CoreML's `predict` prints per-window diagnostics to stdout, and `coremltools` warns about scikit-learn's conversion API (inference unaffected) — see [spike report](research/basic-pitch-python311-spike.md).
 - **Dependency drift**: keep `numpy`, `scipy`, and `librosa` pinned; latest releases require Python 3.12/3.13.
 - **alphaTab license**: MPL-2.0; use as an unmodified dependency and keep modifications to alphaTab files separate if ever needed.
 - **PDF export**: `AlphaTabApi.print()` relies on browser print-to-PDF; research ticket validates whether a direct PDF file generator is needed.
