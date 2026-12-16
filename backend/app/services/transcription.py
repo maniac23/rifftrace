@@ -119,42 +119,56 @@ def limit_simultaneous_notes(
     notes: list[TranscribedNote],
     max_notes: int = MAX_SIMULTANEOUS_NOTES,
 ) -> list[TranscribedNote]:
-    ordered = sorted(
-        enumerate(notes),
-        key=lambda item: (
-            item[1].start_seconds,
-            -item[1].confidence,
-            item[1].pitch,
-            item[1].end_seconds,
-            item[0],
-        ),
+    if len(notes) <= max_notes:
+        return list(notes)
+
+    boundaries = sorted(
+        {boundary for note in notes for boundary in (note.start_seconds, note.end_seconds)}
     )
-    kept: dict[int, TranscribedNote] = {}
-    active: list[tuple[int, TranscribedNote]] = []
-    for index, note in ordered:
-        active = [item for item in active if item[1].end_seconds > note.start_seconds]
-        if len(active) < max_notes:
-            kept[index] = note
-            active.append((index, note))
+    selected_segments: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    for left, right in zip(boundaries, boundaries[1:], strict=False):
+        if right <= left:
             continue
-        contenders = active + [(index, note)]
-        contenders.sort(
-            key=lambda item: (
-                -item[1].confidence,
-                item[1].start_seconds,
-                -item[1].pitch,
-                item[0],
+        active = [
+            index
+            for index, note in enumerate(notes)
+            if note.start_seconds <= left and note.end_seconds >= right
+        ]
+        if len(active) > max_notes:
+            active = sorted(
+                active,
+                key=lambda index: (
+                    -notes[index].confidence,
+                    notes[index].start_seconds,
+                    -notes[index].pitch,
+                    notes[index].end_seconds,
+                    index,
+                ),
+            )[:max_notes]
+        for index in active:
+            selected_segments[index].append((left, right))
+
+    limited: list[TranscribedNote] = []
+    for index, note in enumerate(notes):
+        segments = selected_segments.get(index, [])
+        if not segments:
+            continue
+        merged: list[tuple[float, float]] = []
+        for left, right in segments:
+            if merged and merged[-1][1] == left:
+                merged[-1] = (merged[-1][0], right)
+            else:
+                merged.append((left, right))
+        for left, right in merged:
+            limited.append(
+                TranscribedNote(
+                    pitch=note.pitch,
+                    start_seconds=left,
+                    end_seconds=right,
+                    confidence=note.confidence,
+                )
             )
-        )
-        winners = contenders[:max_notes]
-        winner_indices = {item[0] for item in winners}
-        for active_index, _active_note in active:
-            if active_index not in winner_indices:
-                kept.pop(active_index, None)
-        active = winners
-        if index in winner_indices:
-            kept[index] = note
-    return [note for _, note in sorted(kept.items())]
+    return limited
 
 
 def notes_from_events(
@@ -167,12 +181,12 @@ def notes_from_events(
     notes: list[Note] = []
     for event in normalized:
         start_seconds = max(0.0, event.start_seconds)
-        duration_seconds = max(0.0, event.end_seconds - start_seconds)
+        end_seconds = max(start_seconds, event.end_seconds)
         raw_start_beat = convert_seconds_to_beats(start_seconds, tempo_bpm)
-        raw_duration_beats = convert_seconds_to_beats(duration_seconds, tempo_bpm)
+        raw_end_beat = convert_seconds_to_beats(end_seconds, tempo_bpm)
         start_beat, duration_beats = quantize_timing(
             raw_start_beat,
-            raw_duration_beats,
+            raw_end_beat,
             quantization,
         )
         if duration_beats <= 0:

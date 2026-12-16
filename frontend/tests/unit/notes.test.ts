@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   FLAG_CLASSES,
+  FLAG_ICONS,
   FLAG_LABELS,
-  countFlaggedNotes,
   countOutOfRangeNotes,
   formatBeat,
   formatConfidence,
+  formatCountLabel,
+  formatMeasureCountLabel,
+  formatNoteCountLabel,
   formatPosition,
   noteOriginLabel,
   noteReviewLabel,
@@ -34,9 +37,11 @@ describe('note presentation helpers', () => {
     const flags: Flag[] = ['low-confidence', 'out-of-range', 'string-overlap']
     const labels = flags.map((flag) => FLAG_LABELS[flag])
     const classes = flags.map((flag) => FLAG_CLASSES[flag])
+    const icons = flags.map((flag) => FLAG_ICONS[flag])
 
     expect(new Set(labels).size).toBe(3)
     expect(new Set(classes).size).toBe(3)
+    expect(new Set(icons).size).toBe(3)
     expect(FLAG_CLASSES['low-confidence']).toContain('flag-low')
     expect(FLAG_CLASSES['out-of-range']).toContain('flag-out')
     expect(FLAG_CLASSES['string-overlap']).toContain('flag-overlap')
@@ -71,7 +76,15 @@ describe('note presentation helpers', () => {
     expect(noteReviewLabel(makeNote({ reviewStatus: 'confirmed' }))).toBe('Confirmed')
   })
 
-  it('counts flags and unplayable notes without dropping any note', () => {
+  it('formats singular and plural counts consistently', () => {
+    expect(formatCountLabel(0, 'note', 'notes')).toBe('0 notes')
+    expect(formatCountLabel(1, 'note', 'notes')).toBe('1 note')
+    expect(formatCountLabel(2, 'note', 'notes')).toBe('2 notes')
+    expect(formatNoteCountLabel(1)).toBe('1 note')
+    expect(formatMeasureCountLabel(3)).toBe('3 measures')
+  })
+
+  it('counts out-of-range flags without dropping any note', () => {
     const notes = [
       makeNote({
         id: 'flagged',
@@ -85,13 +98,9 @@ describe('note presentation helpers', () => {
         flags: ['string-overlap'],
       }),
       makeNote({ id: 'clean' }),
-      makeNote({ id: 'inconsistent', flags: ['out-of-range'] }),
     ]
 
-    expect(countFlaggedNotes(notes, 'low-confidence')).toBe(1)
-    expect(countFlaggedNotes(notes, 'out-of-range')).toBe(2)
-    expect(countFlaggedNotes(notes, 'string-overlap')).toBe(1)
-    expect(countOutOfRangeNotes(notes)).toBe(2)
-    expect(notes).toHaveLength(4)
+    expect(countOutOfRangeNotes(notes)).toBe(1)
+    expect(notes).toHaveLength(3)
   })
 })

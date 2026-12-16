@@ -51,6 +51,16 @@ def transcribed_note(
     )
 
 
+def _wav_bytes(pcm: bytes, sample_rate: int = 44100) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(pcm)
+    return buffer.getvalue()
+
+
 def make_harmonic_stack_wav_bytes() -> bytes:
     sample_rate = 44100
     samples = np.zeros(0, dtype=np.float64)
@@ -65,32 +75,21 @@ def make_harmonic_stack_wav_bytes() -> bytes:
         samples = np.concatenate([samples, tone * attack * release * np.exp(-2.5 * times)])
     samples = samples / np.max(np.abs(samples)) * 0.7
     pcm = (samples * 32767).astype("<i2")
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        wav_file.writeframes(pcm.tobytes())
-    return buffer.getvalue()
+    return _wav_bytes(pcm.tobytes(), sample_rate)
 
 
 def make_wav_bytes(duration_seconds: float = 1.0, frequency: float = 220.0) -> bytes:
     sample_rate = 44100
     frame_count = int(sample_rate * duration_seconds)
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav_file:
-        wav_file.setnchannels(1)
-        wav_file.setsampwidth(2)
-        wav_file.setframerate(sample_rate)
-        if frequency > 0:
-            frames = bytearray()
-            for index in range(frame_count):
-                value = int(12000 * math.sin(2 * math.pi * frequency * index / sample_rate))
-                frames.extend(struct.pack("<h", value))
-            wav_file.writeframes(bytes(frames))
-        else:
-            wav_file.writeframes(b"\x00\x00" * frame_count)
-    return buffer.getvalue()
+    if frequency > 0:
+        frames = bytearray()
+        for index in range(frame_count):
+            value = int(12000 * math.sin(2 * math.pi * frequency * index / sample_rate))
+            frames.extend(struct.pack("<h", value))
+        pcm = bytes(frames)
+    else:
+        pcm = b"\x00\x00" * frame_count
+    return _wav_bytes(pcm, sample_rate)
 
 
 def fake_tempo_detector(_wav_path: Path) -> Tempo:

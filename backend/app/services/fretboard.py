@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 from app.models.project import FlagType, Note, Position, Tuning
+
+
+def calculate_hand_span(candidate_fret: int, overlapping_frets: Iterable[int]) -> int:
+    fretted = [fret for fret in (candidate_fret, *overlapping_frets) if fret > 0]
+    return max(fretted) - min(fretted) if len(fretted) >= 2 else 0
 
 
 def _overlaps(first: Note, second: Note) -> bool:
@@ -24,14 +31,16 @@ def solve_positions(
     overlap_indices: set[int] = set()
     out_of_range_indices: set[int] = set()
 
-    locked_indices = sorted(
-        (
-            index
-            for index, note in enumerate(notes)
-            if note.position is not None and note.position.locked
-        ),
-        key=lambda index: (_processing_key(notes[index]), index),
-    )
+    locked_indices: list[int] = []
+    unlocked_indices: list[int] = []
+    for index, note in enumerate(notes):
+        if note.position is not None and note.position.locked:
+            locked_indices.append(index)
+        else:
+            unlocked_indices.append(index)
+    locked_indices.sort(key=lambda index: _processing_key(notes[index]))
+    unlocked_indices.sort(key=lambda index: _processing_key(notes[index]))
+
     for index in locked_indices:
         note = notes[index]
         assert note.position is not None
@@ -44,14 +53,6 @@ def solve_positions(
             overlap_indices.add(index)
         assigned.append((note, position))
 
-    unlocked_indices = sorted(
-        (
-            index
-            for index, note in enumerate(notes)
-            if not (note.position is not None and note.position.locked)
-        ),
-        key=lambda index: (_processing_key(notes[index]), index),
-    )
     for index in unlocked_indices:
         note = notes[index]
         candidates: list[tuple[int, int]] = []
@@ -68,17 +69,13 @@ def solve_positions(
         best_key: tuple[int, int, int, int] | None = None
         best_position: Position | None = None
         best_overlap_count = 0
+        overlapping = [
+            other_position for other_note, other_position in assigned if _overlaps(note, other_note)
+        ]
+        overlapping_frets = [position.fret for position in overlapping]
         for string_number, fret in candidates:
-            overlap_count = 0
-            fretted: list[int] = [fret] if fret > 0 else []
-            for other_note, other_position in assigned:
-                if not _overlaps(note, other_note):
-                    continue
-                if other_position.string == string_number:
-                    overlap_count += 1
-                if other_position.fret > 0:
-                    fretted.append(other_position.fret)
-            hand_span = max(fretted) - min(fretted) if len(fretted) >= 2 else 0
+            overlap_count = sum(1 for position in overlapping if position.string == string_number)
+            hand_span = calculate_hand_span(fret, overlapping_frets)
             cost = (overlap_count, fret, hand_span, string_number)
             if best_key is None or cost < best_key:
                 best_key = cost

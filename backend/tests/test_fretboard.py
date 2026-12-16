@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from app.models.project import Note, Position, Tuning, TuningString
-from app.services.fretboard import solve_positions
+from app.services.fretboard import calculate_hand_span, solve_positions
 from app.services.tunings import default_tuning
 
 
@@ -94,6 +94,15 @@ def test_overlap_count_precedes_fret_and_marks_only_the_later_conflicting_note()
         0.5,
     )
     assert [note.flags for note in touching] == [[], []]
+
+
+def test_hand_span_accounts_for_fretted_positions_and_excludes_open_strings():
+    assert calculate_hand_span(7, []) == 0
+    assert calculate_hand_span(0, [5]) == 0
+    assert calculate_hand_span(7, [0]) == 0
+    assert calculate_hand_span(0, []) == 0
+    assert calculate_hand_span(7, [2]) == 5
+    assert calculate_hand_span(5, [2, 12, 0]) == 10
 
 
 def test_ordering_uses_start_then_pitch_descending_then_id_ascending():

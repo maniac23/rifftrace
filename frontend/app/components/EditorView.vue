@@ -8,6 +8,7 @@ import {
   formatTimestamp,
   tuningSequence,
 } from '~/lib/format'
+import { formatMeasureCountLabel, formatNoteCountLabel } from '~/lib/notes'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
@@ -156,13 +157,10 @@ const metadata = computed(() => {
               data-testid="transcription-summary"
             >
               <p class="text-[13px] font-medium text-text-primary">
-                {{ project.notes.length }}
-                {{ project.notes.length === 1 ? 'note' : 'notes' }} analyzed
+                {{ formatNoteCountLabel(project.notes.length) }} analyzed
               </p>
               <p class="mt-1 text-xs leading-relaxed text-text-muted">
-                Spans
-                {{ project.measures.length }}
-                {{ project.measures.length === 1 ? 'measure' : 'measures' }}. Review pitch,
+                Spans {{ formatMeasureCountLabel(project.measures.length) }}. Review pitch,
                 confidence, origin, review state, and flags in the Inspector Note List.
               </p>
             </div>
@@ -171,7 +169,7 @@ const metadata = computed(() => {
               :icon="Flag"
               compact
               title="No notes detected"
-              :description="`Analysis found no notes in this audio. The project is saved with ${project.measures.length} ${project.measures.length === 1 ? 'measure' : 'measures'} and is ready for editing.`"
+              :description="`Analysis found no notes in this audio. The project is saved with ${formatMeasureCountLabel(project.measures.length)} and is ready for editing.`"
             />
           </section>
 

@@ -224,6 +224,31 @@ def test_quantization_disabled_preserves_fractional_beats_and_one_eighth_grid_sn
     ]
 
 
+def test_quantization_snaps_onset_and_offset_then_keeps_minimum_grid_step(
+    data_dir: Path,
+):
+    events = [
+        transcribed_note(64, 0.30, 1.10, confidence=0.9),
+        transcribed_note(40, 1.2, 1.21, confidence=0.9),
+    ]
+    client, _ = _client_with_events(data_dir, events)
+    with client:
+        response = _post_project(
+            client,
+            data={
+                "tempo": json.dumps(120),
+                "quantization": json.dumps({"enabled": True, "grid": "1/16"}),
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    notes = response.json()["notes"]
+    assert [(note["pitch"], note["startBeat"], note["durationBeats"]) for note in notes] == [
+        (64, 0.5, 1.75),
+        (40, 2.5, 0.25),
+    ]
+
+
 def test_measures_are_contiguous_full_bars_from_beat_zero(data_dir: Path):
     events = [
         transcribed_note(64, 0.0, 0.5, confidence=0.9),
@@ -246,6 +271,17 @@ def test_measures_are_contiguous_full_bars_from_beat_zero(data_dir: Path):
         {"index": 1, "startBeat": 3.0, "durationBeats": 3.0},
         {"index": 2, "startBeat": 6.0, "durationBeats": 3.0},
     ]
+
+
+def test_empty_project_has_one_contiguous_full_bar_measure(data_dir: Path):
+    client, _ = _client_with_events(data_dir, [])
+    with client:
+        response = _post_project(client)
+
+    assert response.status_code == 201, response.text
+    project = response.json()
+    assert project["notes"] == []
+    assert project["measures"] == [{"index": 0, "startBeat": 0.0, "durationBeats": 4.0}]
 
 
 def test_overlapping_same_pitch_detections_are_deduplicated_without_touching_other_pitches(
@@ -304,6 +340,33 @@ def test_more_than_six_simultaneous_detections_trim_to_highest_confidence_per_re
         {"index": 0, "startBeat": 0.0, "durationBeats": 4.0},
         {"index": 1, "startBeat": 4.0, "durationBeats": 4.0},
     ]
+
+
+def test_simultaneous_trim_keeps_non_peak_regions_of_quieter_notes(data_dir: Path):
+    events = [transcribed_note(40, 0.0, 1.0, confidence=0.3)]
+    events.extend(
+        transcribed_note(pitch, 0.25, 0.75, confidence=0.9) for pitch in (45, 50, 55, 59, 64, 69)
+    )
+    client, _ = _client_with_events(data_dir, events)
+    with client:
+        response = _post_project(
+            client,
+            data={
+                "tempo": json.dumps(120),
+                "quantization": json.dumps({"enabled": False, "grid": "1/16"}),
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    notes = response.json()["notes"]
+    low_notes = [note for note in notes if note["pitch"] == 40]
+    high_notes = [note for note in notes if note["pitch"] != 40]
+    assert len(high_notes) == 6
+    assert sorted((note["startBeat"], note["durationBeats"]) for note in low_notes) == [
+        (0.0, 0.5),
+        (1.5, 0.5),
+    ]
+    assert all(note["flags"] == ["low-confidence"] for note in low_notes)
 
 
 def test_create_applies_solver_flags_and_never_drops_flagged_notes(data_dir: Path):

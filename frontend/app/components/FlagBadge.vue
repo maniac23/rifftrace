@@ -1,16 +1,9 @@
 <script setup lang="ts">
-import { Layers, OctagonX, TriangleAlert } from 'lucide-vue-next'
-import { computed, type Component } from 'vue'
-import { FLAG_CLASSES, FLAG_LABELS } from '~/lib/notes'
+import { computed } from 'vue'
+import { FLAG_CLASSES, FLAG_ICONS, FLAG_LABELS } from '~/lib/notes'
 import type { Flag } from '~/lib/schemas'
 
 const props = defineProps<{ flag: Flag }>()
-
-const FLAG_ICONS: Record<Flag, Component> = {
-  'low-confidence': TriangleAlert,
-  'out-of-range': OctagonX,
-  'string-overlap': Layers,
-}
 
 const flagClass = computed(() => FLAG_CLASSES[props.flag])
 const flagLabel = computed(() => FLAG_LABELS[props.flag])
@@ -24,7 +17,7 @@ const flagIcon = computed(() => FLAG_ICONS[props.flag])
     :data-flag="props.flag"
     data-testid="flag-badge"
   >
-    <Icon :icon="flagIcon" :size="16" class="h-3 w-3" />
+    <Icon :icon="flagIcon" :size="16" />
     <span>{{ flagLabel }}</span>
   </span>
 </template>

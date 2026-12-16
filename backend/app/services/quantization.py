@@ -21,12 +21,13 @@ def snap_to_grid(value: float, step: float) -> float:
 
 def quantize_timing(
     start_beat: float,
-    duration_beats: float,
+    end_beat: float,
     quantization: QuantizationSettings,
 ) -> tuple[float, float]:
     if not quantization.enabled:
-        return start_beat, duration_beats
+        return start_beat, end_beat - start_beat
     step = grid_step_beats(quantization.grid)
     snapped_start = max(0.0, snap_to_grid(start_beat, step))
-    snapped_duration = max(step, snap_to_grid(duration_beats, step))
-    return snapped_start, snapped_duration
+    snapped_end = snap_to_grid(end_beat, step)
+    snapped_end = max(snapped_end, snapped_start + step)
+    return snapped_start, snapped_end - snapped_start

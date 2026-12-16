@@ -2,6 +2,7 @@
 import { ChevronRight, FileAudio, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { formatDuration, formatTempo, formatTimestamp } from '~/lib/format'
+import { formatNoteCountLabel } from '~/lib/notes'
 import type { ProjectSummary } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
@@ -13,9 +14,7 @@ const emit = defineEmits<{
 
 const store = useStudioStore()
 
-const noteLabel = computed(
-  () => `${props.project.noteCount} ${props.project.noteCount === 1 ? 'note' : 'notes'}`,
-)
+const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
 </script>
 
 <template>
