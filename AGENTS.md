@@ -16,4 +16,6 @@ Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
 Before implementing or reviewing API, persistence, audio, or UI work, read the relevant contracts in `docs/`: `api.md`, `data-model.md`, `architecture.md`, `product-spec.md`, `design-system.md`, and matching `docs/adr/` records.
 
-`design-system.md` is the live production design contract. `prototype-design-record.md` and `prototype-notes.md` are historical prototype context, not production requirements.
+For UI or component work, read `docs/design-system.md` in full before editing — especially layout (§5), component inventory (§7), Inspector motion (§9), and icon sizes (§11).
+
+`docs/design-system.md` and `docs/product-spec.md` are the live production contracts. Root `DESIGN.md` and `PRODUCT.md` are historical seed documents; `prototype-design-record.md` and `prototype-notes.md` are historical prototype context, not production requirements.

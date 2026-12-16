@@ -25,6 +25,8 @@ Base path: `/api`. All request and response bodies are JSON unless multipart/bin
 | `500` | `ANALYSIS_FAILED` | Basic Pitch/librosa/analysis failure; previous project state remains unchanged |
 | `500` | `INTERNAL_ERROR` | Unexpected server error |
 
+Corrupt, unsupported, empty, or undecodable uploads return `400 INVALID_AUDIO`. Unexpected failures during normalization, tempo detection, transcription, or another analysis stage return `500 ANALYSIS_FAILED` and leave no stored project or normalized audio behind.
+
 ---
 
 ## Health

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+NVM_SH="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+if [[ -s "$NVM_SH" ]]; then
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  # shellcheck source=/dev/null
+  source "$NVM_SH"
+  nvm use --silent "$(cat "$ROOT/frontend/.nvmrc")" >/dev/null
+fi
+
+echo "==> Frontend E2E"
+(
+  cd "$ROOT/frontend"
+  pnpm test:e2e
+)

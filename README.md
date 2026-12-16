@@ -42,13 +42,15 @@ Run the backend and frontend checks with:
 ./scripts/check
 ```
 
+Playwright E2E runs separately with `./scripts/check-e2e` or `cd frontend && pnpm test:e2e`.
+
 Enable the pre-commit hook once per clone:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-Playwright E2E remains a separate command: `cd frontend && pnpm test:e2e`.
+The pre-commit hook runs both `./scripts/check` and `./scripts/check-e2e`.
 
 ## Documentation
 

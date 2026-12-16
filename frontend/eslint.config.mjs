@@ -60,6 +60,46 @@ const booleanNamePrefix = {
   },
 }
 
+const ICON_SIZE_CLASS_PATTERN =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)?(?:h|w|size)-(?:\[[^\]]+\]|[^\s'"`]+)/
+
+function getIconClassAttributes(node) {
+  if (node.rawName !== 'Icon') return []
+
+  return node.startTag.attributes.filter((attribute) => {
+    if (attribute.key.type === 'VIdentifier') return attribute.key.name === 'class'
+    return (
+      attribute.key.type === 'VDirectiveKey' &&
+      attribute.key.name === 'bind' &&
+      attribute.key.argument?.type === 'VIdentifier' &&
+      attribute.key.argument.name === 'class'
+    )
+  })
+}
+
+const iconTokenSize = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Forbid width/height utility classes that override Icon token sizes.' },
+    messages: {
+      size: 'Use the Icon size prop (16, 20, or 24) instead of overriding its size with classes.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const services = context.sourceCode.parserServices
+    if (!services?.defineTemplateBodyVisitor) return {}
+    return services.defineTemplateBodyVisitor({
+      VElement(node) {
+        for (const attribute of getIconClassAttributes(node)) {
+          if (!ICON_SIZE_CLASS_PATTERN.test(context.sourceCode.getText(attribute))) continue
+          context.report({ node: attribute, messageId: 'size' })
+        }
+      },
+    })
+  },
+}
+
 export default withNuxt(
   {
     files: ['app/**/*.{ts,vue}'],
@@ -70,10 +110,13 @@ export default withNuxt(
       },
     },
     plugins: {
-      local: { rules: { 'boolean-name-prefix': booleanNamePrefix } },
+      local: {
+        rules: { 'boolean-name-prefix': booleanNamePrefix, 'icon-token-size': iconTokenSize },
+      },
     },
     rules: {
       'local/boolean-name-prefix': 'error',
+      'local/icon-token-size': 'error',
     },
   },
   {

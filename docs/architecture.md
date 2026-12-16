@@ -29,8 +29,8 @@ FastAPI backend (Python 3.11, uv)
 /
 ├── AGENTS.md
 ├── GLOSSARY.md
-├── PRODUCT.md
-├── DESIGN.md
+├── PRODUCT.md                # historical seed; live spec is docs/product-spec.md
+├── DESIGN.md                 # historical seed; live contract is docs/design-system.md
 ├── README.md
 ├── docs/
 │   ├── agents/
