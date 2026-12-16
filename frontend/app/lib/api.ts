@@ -1,4 +1,4 @@
-import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
+import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
 import {
   errorEnvelopeSchema,
   projectListSchema,
@@ -41,12 +41,18 @@ function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
 
 const NETWORK_ERROR_MESSAGE =
   'Could not reach the RiffTrace server. Check that it is running and try again.'
+const INVALID_PROJECT_MESSAGE = 'The server returned an invalid project response.'
+const INVALID_PROJECT_LIST_MESSAGE = 'The server returned an invalid project list response.'
 
 async function request(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init)
   } catch {
-    throw new ApiRequestError(0, ERROR_CODES.INTERNAL_ERROR, NETWORK_ERROR_MESSAGE)
+    throw new ApiRequestError(
+      NETWORK_ERROR_STATUS,
+      ERROR_CODES.INTERNAL_ERROR,
+      NETWORK_ERROR_MESSAGE,
+    )
   }
 }
 
@@ -68,10 +74,17 @@ function parseProject(payload: unknown): Project {
     throw new ApiRequestError(
       HTTP_STATUS.INTERNAL_SERVER_ERROR,
       ERROR_CODES.INTERNAL_ERROR,
-      'The server returned an invalid project response.',
+      INVALID_PROJECT_MESSAGE,
     )
   }
   return parsed.data
+}
+
+async function readProjectResponse(response: Response): Promise<Project> {
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  return parseProject(await readJson(response, INVALID_PROJECT_MESSAGE))
 }
 
 export async function fetchProjects(baseUrl: string): Promise<ProjectSummary[]> {
@@ -81,13 +94,13 @@ export async function fetchProjects(baseUrl: string): Promise<ProjectSummary[]> 
   if (!response.ok) {
     throw parseErrorResponse(response.status, await response.text())
   }
-  const payload = await readJson(response, 'The server returned an invalid project list response.')
+  const payload = await readJson(response, INVALID_PROJECT_LIST_MESSAGE)
   const parsed = projectListSchema.safeParse(payload)
   if (!parsed.success) {
     throw new ApiRequestError(
       HTTP_STATUS.INTERNAL_SERVER_ERROR,
       ERROR_CODES.INTERNAL_ERROR,
-      'The server returned an invalid project list response.',
+      INVALID_PROJECT_LIST_MESSAGE,
     )
   }
   return parsed.data
@@ -97,10 +110,7 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
   const response = await request(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}`, {
     headers: { Accept: 'application/json' },
   })
-  if (!response.ok) {
-    throw parseErrorResponse(response.status, await response.text())
-  }
-  return parseProject(await readJson(response, 'The server returned an invalid project response.'))
+  return readProjectResponse(response)
 }
 
 export async function updateProjectTitle(
@@ -113,10 +123,7 @@ export async function updateProjectTitle(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: title.trim() }),
   })
-  if (!response.ok) {
-    throw parseErrorResponse(response.status, await response.text())
-  }
-  return parseProject(await readJson(response, 'The server returned an invalid project response.'))
+  return readProjectResponse(response)
 }
 
 export async function deleteProject(baseUrl: string, projectId: string): Promise<void> {
@@ -151,7 +158,9 @@ export function createProject(
     }
     xhr.upload.onload = () => callbacks.onProgress?.(100)
     xhr.onerror = () => {
-      reject(new ApiRequestError(0, ERROR_CODES.INTERNAL_ERROR, NETWORK_ERROR_MESSAGE))
+      reject(
+        new ApiRequestError(NETWORK_ERROR_STATUS, ERROR_CODES.INTERNAL_ERROR, NETWORK_ERROR_MESSAGE),
+      )
     }
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {

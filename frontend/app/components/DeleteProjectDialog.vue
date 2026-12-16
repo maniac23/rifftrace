@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import {
   AlertDialogContent,
   AlertDialogDescription,
@@ -8,14 +8,12 @@ import {
   AlertDialogRoot,
   AlertDialogTitle,
 } from 'reka-ui'
-import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
-import { ApiRequestError } from '~/lib/api'
-import { ERROR_CODES } from '~/lib/constants'
+import { useActionError } from '~/composables/useActionError'
 import type { ProjectSummary } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
 const props = defineProps<{
-  open: boolean
+  isOpen: boolean
   project: ProjectSummary | null
 }>()
 
@@ -24,35 +22,28 @@ const emit = defineEmits<{
 }>()
 
 const store = useStudioStore()
-const deleting = ref(false)
-const error = ref<ApiRequestError | null>(null)
-const errorMeta = useApiErrorMeta(() => error.value)
+const isDeleting = ref(false)
+const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
+  'Could not delete the project.',
+)
 
 watch(
-  () => [props.open, props.project?.id] as const,
+  () => [props.isOpen, props.project?.id] as const,
   ([isOpen]) => {
     if (!isOpen) return
-    deleting.value = false
-    error.value = null
+    isDeleting.value = false
+    clearError()
   },
   { immediate: true },
 )
 
-const isNotFound = computed(() => error.value?.code === ERROR_CODES.PROJECT_NOT_FOUND)
-const errorMessage = computed(() => {
-  const value = error.value
-  if (!value) return ''
-  const details = value.details?.length ? ` ${value.details.join(' ')}` : ''
-  return `${value.message}${details}${errorMeta.value ? ` (${errorMeta.value})` : ''}`
-})
-
 function handleOpenChange(nextOpen: boolean): void {
-  if (deleting.value && !nextOpen) return
+  if (isDeleting.value && !nextOpen) return
   emit('update:open', nextOpen)
 }
 
 function cancel(): void {
-  if (deleting.value) return
+  if (isDeleting.value) return
   emit('update:open', false)
 }
 
@@ -62,33 +53,26 @@ function refreshLibrary(): void {
 }
 
 async function confirmDelete(): Promise<void> {
-  if (!props.project || deleting.value) return
-  deleting.value = true
-  error.value = null
+  if (!props.project || isDeleting.value) return
+  isDeleting.value = true
+  clearError()
   try {
     await store.deleteProject(props.project.id)
     emit('update:open', false)
   } catch (caught) {
-    error.value =
-      caught instanceof ApiRequestError
-        ? caught
-        : new ApiRequestError(
-            0,
-            ERROR_CODES.INTERNAL_ERROR,
-            caught instanceof Error ? caught.message : 'Could not delete the project.',
-          )
+    setError(caught)
   } finally {
-    deleting.value = false
+    isDeleting.value = false
   }
 }
 </script>
 
 <template>
-  <AlertDialogRoot :open="props.open" @update:open="handleOpenChange">
+  <AlertDialogRoot :open="props.isOpen" @update:open="handleOpenChange">
     <AlertDialogPortal>
       <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-default p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
         data-testid="delete-dialog"
       >
         <AlertDialogTitle class="text-sm font-semibold text-text-primary">
@@ -118,7 +102,7 @@ async function confirmDelete(): Promise<void> {
           <Button
             variant="secondary"
             size="md"
-            :disabled="deleting"
+            :disabled="isDeleting"
             data-testid="delete-cancel"
             @click="cancel"
           >
@@ -127,11 +111,11 @@ async function confirmDelete(): Promise<void> {
           <Button
             variant="danger"
             size="md"
-            :loading="deleting"
+            :loading="isDeleting"
             data-testid="delete-confirm"
             @click="confirmDelete"
           >
-            {{ deleting ? 'Deleting…' : 'Delete project' }}
+            {{ isDeleting ? 'Deleting…' : 'Delete project' }}
           </Button>
         </div>
       </AlertDialogContent>

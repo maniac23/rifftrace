@@ -9,9 +9,9 @@ import { useStudioStore } from '~/stores/studio'
 const store = useStudioStore()
 const searchQuery = ref('')
 const errorMeta = useApiErrorMeta(() => store.libraryError)
-const renameOpen = ref(false)
+const isRenameOpen = ref(false)
 const renameTarget = ref<ProjectSummary | null>(null)
-const deleteOpen = ref(false)
+const isDeleteOpen = ref(false)
 const deleteTarget = ref<ProjectSummary | null>(null)
 
 const filteredProjects = computed(() =>
@@ -24,12 +24,12 @@ function clearSearch(): void {
 
 function openRename(project: ProjectSummary): void {
   renameTarget.value = project
-  renameOpen.value = true
+  isRenameOpen.value = true
 }
 
 function openDelete(project: ProjectSummary): void {
   deleteTarget.value = project
-  deleteOpen.value = true
+  isDeleteOpen.value = true
 }
 </script>
 
@@ -131,7 +131,15 @@ function openDelete(project: ProjectSummary): void {
       </EmptyState>
     </template>
 
-    <RenameProjectDialog v-model:open="renameOpen" :project="renameTarget" />
-    <DeleteProjectDialog v-model:open="deleteOpen" :project="deleteTarget" />
+    <RenameProjectDialog
+      :is-open="isRenameOpen"
+      :project="renameTarget"
+      @update:open="isRenameOpen = $event"
+    />
+    <DeleteProjectDialog
+      :is-open="isDeleteOpen"
+      :project="deleteTarget"
+      @update:open="isDeleteOpen = $event"
+    />
   </section>
 </template>

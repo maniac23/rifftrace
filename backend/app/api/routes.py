@@ -97,6 +97,13 @@ def _parse_json_object(raw: str, field_name: str) -> dict[str, Any]:
     return parsed
 
 
+def _clean_title(title: str) -> str:
+    trimmed = title.strip()
+    if not 1 <= len(trimmed) <= 80:
+        raise _validation_error(["title: must be 1-80 trimmed characters."])
+    return trimmed
+
+
 def _resolve_title(title: str | None, original_filename: str) -> str:
     if title is None:
         stem = Path(original_filename).stem.strip()
@@ -104,10 +111,7 @@ def _resolve_title(title: str | None, original_filename: str) -> str:
         if not candidate:
             candidate = "Untitled"
         return candidate
-    trimmed = title.strip()
-    if not 1 <= len(trimmed) <= 80:
-        raise _validation_error(["title: must be 1-80 trimmed characters."])
-    return trimmed
+    return _clean_title(title)
 
 
 def _resolve_tuning(raw: str | None) -> Tuning:
@@ -240,11 +244,11 @@ def update_project(project_id: str, payload: ProjectUpdate, request: Request) ->
     project = store.load_project(project_id)
     if payload.title is None:
         raise _validation_error(["title: is required."])
-    trimmed = payload.title.strip()
-    if not 1 <= len(trimmed) <= 80:
-        raise _validation_error(["title: must be 1-80 trimmed characters."])
     updated = project.model_copy(
-        update={"title": trimmed, "updatedAt": _next_updated_at(project.updatedAt)}
+        update={
+            "title": _clean_title(payload.title),
+            "updatedAt": _next_updated_at(project.updatedAt),
+        }
     )
     store.save_project(updated)
     return updated

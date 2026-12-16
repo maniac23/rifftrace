@@ -8,7 +8,13 @@ import {
   fetchProjects,
   updateProjectTitle,
 } from '~/lib/api'
-import { ERROR_CODES, THEME_STORAGE_KEY, THEMES, type Theme } from '~/lib/constants'
+import {
+  ERROR_CODES,
+  NETWORK_ERROR_STATUS,
+  THEME_STORAGE_KEY,
+  THEMES,
+  type Theme,
+} from '~/lib/constants'
 import { projectToSummary } from '~/lib/project'
 import type { Project, ProjectSummary } from '~/lib/schemas'
 import { validateAudioUpload } from '~/lib/upload'
@@ -32,7 +38,7 @@ function sortByUpdatedAt(projects: ProjectSummary[]): ProjectSummary[] {
 function toApiError(error: unknown): ApiRequestError {
   if (error instanceof ApiRequestError) return error
   return new ApiRequestError(
-    0,
+    NETWORK_ERROR_STATUS,
     ERROR_CODES.INTERNAL_ERROR,
     error instanceof Error ? error.message : 'An unexpected error occurred.',
   )
@@ -148,26 +154,27 @@ export const useStudioStore = defineStore('studio', () => {
     return updated
   }
 
+  function clearActiveProject(): void {
+    activeProjectId.value = null
+    activeProject.value = null
+    activeStatus.value = LOAD_STATUS.IDLE
+    activeError.value = null
+  }
+
   async function deleteProject(projectId: string): Promise<void> {
     await deleteProjectRequest(apiBase, projectId)
     projects.value = projects.value.filter((project) => project.id !== projectId)
     libraryError.value = null
     libraryStatus.value = projects.value.length === 0 ? LIBRARY_STATUS.EMPTY : LIBRARY_STATUS.READY
     if (activeProjectId.value === projectId) {
-      activeProjectId.value = null
-      activeProject.value = null
-      activeStatus.value = LOAD_STATUS.IDLE
-      activeError.value = null
+      clearActiveProject()
       view.value = VIEWS.LIBRARY
     }
   }
 
   function goToLibrary(): void {
     view.value = VIEWS.LIBRARY
-    activeProjectId.value = null
-    activeProject.value = null
-    activeStatus.value = LOAD_STATUS.IDLE
-    activeError.value = null
+    clearActiveProject()
     void loadProjects()
   }
 

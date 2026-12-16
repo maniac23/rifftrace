@@ -10,15 +10,13 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui'
-import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
-import { ApiRequestError } from '~/lib/api'
-import { ERROR_CODES } from '~/lib/constants'
+import { useActionError } from '~/composables/useActionError'
 import { PROJECT_TITLE_MAX_LENGTH, validateProjectTitle } from '~/lib/project'
 import type { ProjectSummary } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
 const props = defineProps<{
-  open: boolean
+  isOpen: boolean
   project: ProjectSummary | null
 }>()
 
@@ -30,42 +28,34 @@ const store = useStudioStore()
 const titleInput = ref<HTMLInputElement | null>(null)
 const initialTitle = ref('')
 const title = ref('')
-const touched = ref(false)
-const saving = ref(false)
-const error = ref<ApiRequestError | null>(null)
-const errorMeta = useApiErrorMeta(() => error.value)
+const isTouched = ref(false)
+const isSaving = ref(false)
+const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
+  'Could not rename the project.',
+)
 
 watch(
-  () => [props.open, props.project?.id] as const,
+  () => [props.isOpen, props.project?.id] as const,
   ([isOpen]) => {
     if (!isOpen) return
     initialTitle.value = props.project?.title ?? ''
     title.value = initialTitle.value
-    touched.value = false
-    saving.value = false
-    error.value = null
+    isTouched.value = false
+    isSaving.value = false
+    clearError()
   },
   { immediate: true },
 )
 
-watch(title, () => {
-  if (error.value) error.value = null
-})
+watch(title, clearError)
 
 const validation = computed(() => validateProjectTitle(title.value))
 const trimmedTitle = computed(() => title.value.trim())
-const showValidation = computed(() => touched.value && !validation.value.ok)
+const shouldShowValidation = computed(() => isTouched.value && !validation.value.ok)
 const validationMessage = computed(() => (validation.value.ok ? '' : validation.value.message))
-const isNotFound = computed(() => error.value?.code === ERROR_CODES.PROJECT_NOT_FOUND)
-const errorMessage = computed(() => {
-  const value = error.value
-  if (!value) return ''
-  const details = value.details?.length ? ` ${value.details.join(' ')}` : ''
-  return `${value.message}${details}${errorMeta.value ? ` (${errorMeta.value})` : ''}`
-})
 
 function handleOpenChange(nextOpen: boolean): void {
-  if (saving.value && !nextOpen) return
+  if (isSaving.value && !nextOpen) return
   emit('update:open', nextOpen)
 }
 
@@ -83,39 +73,32 @@ function refreshLibrary(): void {
 }
 
 async function submit(): Promise<void> {
-  touched.value = true
-  if (!props.project || saving.value || !validation.value.ok) return
+  isTouched.value = true
+  if (!props.project || isSaving.value || !validation.value.ok) return
   if (validation.value.value === initialTitle.value) {
     emit('update:open', false)
     return
   }
 
-  saving.value = true
-  error.value = null
+  isSaving.value = true
+  clearError()
   try {
     await store.renameProject(props.project.id, validation.value.value)
     emit('update:open', false)
   } catch (caught) {
-    error.value =
-      caught instanceof ApiRequestError
-        ? caught
-        : new ApiRequestError(
-            0,
-            ERROR_CODES.INTERNAL_ERROR,
-            caught instanceof Error ? caught.message : 'Could not rename the project.',
-          )
+    setError(caught)
   } finally {
-    saving.value = false
+    isSaving.value = false
   }
 }
 </script>
 
 <template>
-  <DialogRoot :open="props.open" @update:open="handleOpenChange">
+  <DialogRoot :open="props.isOpen" @update:open="handleOpenChange">
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-default p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
         data-testid="rename-dialog"
         @open-auto-focus="handleOpenAutoFocus"
       >
@@ -129,7 +112,12 @@ async function submit(): Promise<void> {
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <IconButton label="Close rename dialog" variant="ghost" size="sm" :disabled="saving">
+            <IconButton
+              label="Close rename dialog"
+              variant="ghost"
+              size="sm"
+              :disabled="isSaving"
+            >
               <Icon :icon="X" :size="16" />
             </IconButton>
           </DialogClose>
@@ -150,12 +138,14 @@ async function submit(): Promise<void> {
               type="text"
               autocomplete="off"
               spellcheck="false"
-              :disabled="saving"
-              :aria-invalid="showValidation || undefined"
-              :aria-describedby="showValidation ? 'rename-project-title-error' : 'rename-project-title-hint'"
+              :disabled="isSaving"
+              :aria-invalid="shouldShowValidation || undefined"
+              :aria-describedby="
+                shouldShowValidation ? 'rename-project-title-error' : 'rename-project-title-hint'
+              "
               class="h-8 w-full rounded-[var(--rt-radius-sm)] border bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-60"
               :class="
-                showValidation
+                shouldShowValidation
                   ? 'border-flag-out-base focus:border-flag-out-base'
                   : 'border-border-default focus:border-accent'
               "
@@ -163,7 +153,7 @@ async function submit(): Promise<void> {
             >
             <div class="mt-1 flex items-start justify-between gap-2">
               <p
-                v-if="showValidation"
+                v-if="shouldShowValidation"
                 id="rename-project-title-error"
                 role="alert"
                 class="text-xs text-flag-out-text"
@@ -176,7 +166,7 @@ async function submit(): Promise<void> {
               </p>
               <span
                 class="rt-numeric shrink-0 text-[11px] text-text-muted"
-                :class="showValidation ? 'text-flag-out-text' : ''"
+                :class="shouldShowValidation ? 'text-flag-out-text' : ''"
               >
                 {{ trimmedTitle.length }}/{{ PROJECT_TITLE_MAX_LENGTH }}
               </span>
@@ -196,7 +186,12 @@ async function submit(): Promise<void> {
 
           <div class="flex justify-end gap-2">
             <DialogClose as-child>
-              <Button variant="secondary" size="md" :disabled="saving" data-testid="rename-cancel">
+              <Button
+                variant="secondary"
+                size="md"
+                :disabled="isSaving"
+                data-testid="rename-cancel"
+              >
                 Cancel
               </Button>
             </DialogClose>
@@ -204,10 +199,10 @@ async function submit(): Promise<void> {
               variant="primary"
               size="md"
               type="submit"
-              :loading="saving"
+              :loading="isSaving"
               data-testid="rename-submit"
             >
-              {{ saving ? 'Saving…' : 'Save title' }}
+              {{ isSaving ? 'Saving…' : 'Save title' }}
             </Button>
           </div>
         </form>

@@ -9,6 +9,8 @@ export const ERROR_CODES = {
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const
 
+export const NETWORK_ERROR_STATUS = 0
+
 export const HTTP_STATUS = {
   BAD_REQUEST: 400,
   PAYLOAD_TOO_LARGE: 413,
