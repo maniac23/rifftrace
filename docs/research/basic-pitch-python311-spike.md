@@ -16,7 +16,7 @@ Environment: Apple M3 Pro (`arm64`), macOS 27.3 (26C62), Homebrew 7.0.21, FFmpeg
 
 ## Exact bootstrap steps
 
-On this Apple Silicon Mac:
+On this Apple Silicon Mac (run step 3 from `backend/` in Stage 4; the spike ran it in a temporary directory outside the repo):
 
 ```bash
 # 1. Provision uv
@@ -27,8 +27,7 @@ uv --version                               # 0.13.16
 uv python install 3.11
 uv python list | rg '3\.11'                # expect cpython-3.11.18-macos-aarch64-none
 
-# 3. From backend/ (Stage 4; the spike ran this in a temporary directory outside the repo),
-#    create the environment and install pinned dependencies
+# 3. Create the backend environment and install pinned dependencies
 uv venv --python 3.11 .venv
 uv pip install \
   "basic-pitch==0.4.0" \
@@ -55,14 +54,14 @@ Key resolved versions in the spike environment:
 
 ## Verification method and observations
 
-Generated a 2.6 s mono 44.1 kHz WAV containing three sequential decaying harmonic-stack tones (E3 164.81 Hz, G3 196.00 Hz, A3 220.00 Hz), then ran:
+Generated a 2.6 s mono 44.1 kHz WAV containing three sequential decaying harmonic-stack signals (E3 164.81 Hz, G3 196.00 Hz, A3 220.00 Hz), then ran:
 
 - Python API: constructed `basic_pitch.inference.Model(basic_pitch.ICASSP_2022_MODEL_PATH)`, confirmed `model.model_type.name == "COREML"`, and called `predict("sample.wav", model)`.
 - CLI: `.venv/bin/basic-pitch --save-note-events cli-out sample.wav`.
 
 Observed:
 
-- Model loaded in ~0.12 s; first `predict` call completed in ~6.6 s for the 2.6 s clip (single-run timing, not a benchmark).
+- Model loaded in ~0.12 s; first `predict` call completed in ~6.6 s for the 2.6 s WAV (single-run timing, not a benchmark).
 - Output arrays had shapes `note: (223, 88)`, `onset: (223, 88)`, `contour: (223, 264)`.
 - Note events matched the three generated pitches: MIDI 52 (E3), 55 (G3), 57 (A3); the CLI wrote `sample_basic_pitch.mid` and `sample_basic_pitch.csv`.
 
