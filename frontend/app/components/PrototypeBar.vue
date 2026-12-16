@@ -1,0 +1,161 @@
+<script setup lang="ts">
+import {
+  CheckCircle2,
+  FlaskConical,
+  Layers,
+  OctagonAlert,
+  Palette,
+  TriangleAlert,
+} from 'lucide-vue-next'
+import { useStudioStore } from '~/stores/studio'
+import type { LibraryState, ScenarioId, UploadState } from '~/types/project'
+
+const store = useStudioStore()
+
+const libraryStates: Array<{ value: LibraryState; label: string }> = [
+  { value: 'ready', label: 'Ready' },
+  { value: 'loading', label: 'Loading' },
+  { value: 'empty', label: 'Empty' },
+  { value: 'error', label: 'Error' },
+]
+
+const uploadStates: Array<{ value: Exclude<UploadState, 'idle'> | 'idle'; label: string }> = [
+  { value: 'idle', label: 'Idle' },
+  { value: 'uploading', label: 'Uploading' },
+  { value: 'analyzing', label: 'Analyzing' },
+  { value: 'failed', label: 'Failed' },
+]
+
+const scenarios: Array<{
+  value: ScenarioId
+  label: string
+  icon: typeof CheckCircle2
+  tone: string
+}> = [
+  { value: 'default', label: 'Default', icon: CheckCircle2, tone: 'text-accent' },
+  { value: 'low-confidence', label: 'Low confidence', icon: TriangleAlert, tone: 'text-flag-low-base' },
+  { value: 'out-of-range', label: 'Out of range', icon: OctagonAlert, tone: 'text-flag-out-base' },
+  { value: 'string-overlap', label: 'String overlap', icon: Layers, tone: 'text-flag-overlap-base' },
+]
+
+function setLibrary(next: LibraryState) {
+  store.setLibraryState(next)
+}
+
+function setUpload(next: UploadState) {
+  store.forceUploadState(next)
+}
+
+function setScenario(next: ScenarioId) {
+  store.setScenario(next)
+}
+</script>
+
+<template>
+  <div class="pointer-events-none fixed inset-x-0 bottom-3 z-[65] flex justify-center px-3">
+    <div
+      class="pointer-events-auto flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 rounded-[var(--rt-radius-lg)] border border-border-strong bg-surface-overlay/95 px-2.5 py-1.5 shadow-[var(--rt-shadow-overlay)] backdrop-blur-sm"
+      role="region"
+      aria-label="Prototype state controls"
+      data-prototype-bar
+    >
+      <span
+        class="inline-flex items-center gap-1.5 pl-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-text-muted"
+      >
+        <FlaskConical :size="12" :stroke-width="2" class="text-accent" aria-hidden="true" />
+        Prototype
+      </span>
+
+      <template v-if="store.view === 'library'">
+        <div
+          class="inline-flex items-center gap-0.5 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken p-0.5"
+          role="group"
+          aria-label="Library state"
+        >
+          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Library</span>
+          <button
+            v-for="item in libraryStates"
+            :key="item.value"
+            type="button"
+            class="inline-flex h-6 items-center rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            :class="
+              store.libraryState === item.value
+                ? 'bg-accent text-on-accent'
+                : 'text-text-secondary hover:bg-surface-raised hover:text-text-primary'
+            "
+            :aria-pressed="store.libraryState === item.value"
+            @click="setLibrary(item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+
+        <div
+          class="inline-flex items-center gap-0.5 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken p-0.5"
+          role="group"
+          aria-label="Upload state"
+        >
+          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Upload</span>
+          <button
+            v-for="item in uploadStates"
+            :key="item.value"
+            type="button"
+            class="inline-flex h-6 items-center rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            :class="
+              store.uploadState === item.value
+                ? 'bg-accent text-on-accent'
+                : 'text-text-secondary hover:bg-surface-raised hover:text-text-primary'
+            "
+            :aria-pressed="store.uploadState === item.value"
+            @click="setUpload(item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+      </template>
+
+      <template v-else>
+        <div
+          class="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken p-0.5"
+          role="group"
+          aria-label="Editor mock scenario"
+        >
+          <span class="px-1.5 text-[9.5px] uppercase tracking-[0.08em] text-text-muted">Editor</span>
+          <button
+            v-for="item in scenarios"
+            :key="item.value"
+            type="button"
+            class="inline-flex h-6 items-center gap-1 rounded-[3px] px-2 text-[10.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+            :class="
+              store.scenario === item.value
+                ? 'bg-accent text-on-accent'
+                : 'text-text-secondary hover:bg-surface-raised hover:text-text-primary'
+            "
+            :aria-pressed="store.scenario === item.value"
+            @click="setScenario(item.value)"
+          >
+            <component
+              :is="item.icon"
+              :size="11"
+              :stroke-width="2.2"
+              :class="store.scenario === item.value ? '' : item.tone"
+              aria-hidden="true"
+            />
+            {{ item.label }}
+          </button>
+        </div>
+      </template>
+
+      <span class="hidden h-4 w-px bg-border-default sm:block" aria-hidden="true" />
+
+      <button
+        type="button"
+        class="inline-flex h-6 items-center gap-1.5 rounded-[var(--rt-radius-sm)] px-2 text-[10.5px] font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+        @click="store.styleguideOpen = true"
+      >
+        <Palette :size="12" :stroke-width="2" aria-hidden="true" />
+        Design system
+      </button>
+    </div>
+  </div>
+</template>

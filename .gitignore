@@ -1,0 +1,24 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# Nuxt
+.nuxt/
+.output/
+.data/
+dist/
+.nitro/
+.cache/
+frontend/.nuxt/
+frontend/.output/
+frontend/.data/
+frontend/dist/
+frontend/.nitro/
+frontend/.cache/
+
+# local
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
