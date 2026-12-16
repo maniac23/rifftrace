@@ -14,6 +14,10 @@ _Avoid_: clip, sample, track, song
 The normalized mono 44.1 kHz WAV derived from a **Riff** and used for playback and transcription.
 _Avoid_: upload, original file
 
+**Loop Region**:
+A temporary start/end range of a **Project**'s audio chosen for repeated playback during an editing session; it is not stored with the **Project**.
+_Avoid_: loop setting, saved loop
+
 **Project**:
 The root workspace holding one **Source Audio**, its **Transcription**, edits, and exports.
 _Avoid_: song, file, session
@@ -25,7 +29,7 @@ _Avoid_: detection, result
 ### Musical structure
 
 **Beat**:
-The musical time unit derived from **Tempo**; all note timing is stored in beats.
+The musical time unit derived from **Tempo**; one beat is a quarter note and all note timing is stored in beats.
 _Avoid_: using seconds for musical timing
 
 **Tempo**:
@@ -55,6 +59,10 @@ _Avoid_: grid snap, timing fix
 **Confidence**:
 The per-note strength reported by transcription, used to flag a **Note** as low-confidence.
 _Avoid_: velocity, amplitude
+
+**Review Status**:
+Whether a detected **Note** is still awaiting review or has been confirmed by the user; confirming suppresses a `low-confidence` **Flag** without changing the **Note**'s pitch, timing, or **Position**, and leaves playability **Flags** intact.
+_Avoid_: solved, resolved, verified
 
 ### Guitar mapping
 
@@ -106,6 +114,10 @@ _Avoid_: sidebar, properties panel, details panel
 **Score Surface**:
 The theme-bound tablature rendering area of the **Editor**; its styling follows the active theme without changing notation meaning.
 _Avoid_: sheet, paper, canvas
+
+**Undo History**:
+The session-only sequence of **Project** states the **Editor** can step backward and forward through; it is discarded when the editing session ends and is not stored with the **Project**.
+_Avoid_: version history, revisions
 
 **Flag**:
 A visible condition on a **Note** — `low-confidence`, `out-of-range`, or `string-overlap` — signaling review or a placement conflict, identified by icon and label as well as color.

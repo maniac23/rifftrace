@@ -1,6 +1,6 @@
 # RiffTrace Design System
 
-Status: requirements locked from [#7](https://github.com/maniac23/rifftrace/issues/7); implemented in the clickable Nuxt 4 prototype for [#8](https://github.com/maniac23/rifftrace/issues/8) — see §12–§14 and [prototype-notes.md](prototype-notes.md).
+Status: requirements locked from [#7](https://github.com/maniac23/rifftrace/issues/7), implemented in the clickable Nuxt 4 prototype for [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for Stage 4 MVP implementation after [#9](https://github.com/maniac23/rifftrace/issues/9) — see §12–§14 and [prototype-notes.md](prototype-notes.md).
 
 ## 1. Visual direction
 
@@ -51,15 +51,15 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
 **Editor workspace**
 
-- **Command Bar** (top): project title, transport, tempo, time signature, quantization, tuning, export.
+- **Command Bar** (top): project title, transport, tempo, time signature, quantization menu, compact tuning picker, and export. The project metadata header is omitted in desktop Command Bar mode (metadata is in the project-title tooltip and Inspector). A collapsible **Analysis settings** panel remains below the score; full flag summary stays in the bar until 1536px and in the Inspector at desktop widths.
 - **Main column**: Waveform Player strip above the Tablature Viewport.
-- **Right side**: collapsible Inspector (note list, note editor, position control, flags).
+- **Right side**: collapsible Inspector (note list, note editor, position control, flags, review status).
 
 **Viewport behavior**
 
-- `≥1280px`: full layout with the Inspector docked.
-- `1024–1279px`: Inspector collapses to a right-side drawer.
-- `<1024px`: compact single-column library and editor remain usable with the same drawer; the Prototype footer hides while the drawer is open. There is no blocking desktop-viewport gate.
+- `≥1280px`: full layout with the Inspector docked and a single-row 48px Command Bar (`≥1536px` also shows the full FlagSummary in the bar; `1280–1359px` hides the brand wordmark so all controls fit).
+- `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
+- `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Transcription settings panel. The Prototype footer hides while the drawer is open. There is no blocking desktop-viewport gate.
 
 ## 6. Token architecture
 
@@ -81,7 +81,7 @@ Rules:
 | App shell | `AppShell`, `CommandBar` | Persistent chrome and top actions |
 | Project landing | `ProjectList`, `ProjectCard`, `UploadDropzone` | Separate landing view |
 | Editor | `WaveformPlayer`, `TablatureViewport`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge` | `WaveformPlayer` wraps wavesurfer.js; `TablatureViewport` renders alphaTab |
-| Musical controls | `TuningPicker`, `CustomTuningDialog`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `AnalysisSettingsPanel` | Reka UI primitives where one fits |
+| Musical controls | `TuningPicker`, `CustomTuningDialog`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` | Reka UI primitives where one fits |
 | Export | `ExportMenu` | Six export formats |
 | Feedback | `ConfirmDialog`, `Toast` / `ErrorBanner`, `Tooltip`, `Popover` | |
 | Base controls | `Button`, `IconButton`, `Select`, `NumberInput`, `Switch`, `Slider` | Reka UI primitives where one fits |
@@ -202,7 +202,7 @@ The requirements above are realized in the clickable Nuxt 4 SPA prototype under 
 
 - Flags always pair **color + icon + label**: `FlagBadge.vue` uses `FLAG_META` plus the Lucide icon per flag; waveform and score markers use the flag's hue, its type-specific Lucide icon (`TriangleAlert` / `OctagonAlert` / `Layers`), and a distinct outline shape — dashed pill for `low-confidence`, solid 3px-radius square for `out-of-range`, dotted 6px-radius box for `string-overlap`. The selected marker always shows its short label and `aria-pressed`; inactive markers reveal the label on hover or keyboard focus and keep a descriptive `aria-label`. The score annotation layer sits above the alphaTab SVG canvas so marker buttons receive pointer and keyboard input. The Inspector lists active flags and the per-note explanation. `low-confidence` uses the amber `flag-low` tokens, `out-of-range` the red `flag-out` tokens, and `string-overlap` the violet `flag-overlap` tokens.
 - Aggregate status is type-aware: `FlagSummary.vue` (Command Bar) and `ProjectCard.vue` list each flag type with its own badge and count instead of collapsing mixed flags into an amber total. A Project with no flags reads **Transcribed** with an accent check icon and no flag color.
-- Low-confidence notes can be resolved directly in the Inspector with **Confirm note**. Confirming clears that note's review flag, updates all counts and score/waveform marks, advances selection to the next flagged note, and offers **Undo** in the toast. `editedByUser` and `reviewStatus` are preserved by the solver.
+- Low-confidence notes can be resolved directly in the Inspector with **Confirm note**. In the production contract, confirming persists `reviewStatus: "confirmed"` through `PATCH /api/notes/{noteId}` and suppresses the derived `low-confidence` flag (without clearing other flags or changing the note's content); the prototype records `reviewStatus` and clears the flag, updating counts and score/waveform marks, advancing selection to the next flagged note, and offering **Undo** via session history. `editedByUser` and `reviewStatus` are preserved by every recalculation.
 - Semantic feedback uses the same restrained hardware language: inline `ErrorBanner` with actions where recovery is possible, `ConfirmDialog` before quantizing/removing notes, and toasts anchored **bottom-right** at up to 360px wide, stacked upward with an optional action such as **Undo**. The host measures the Prototype bar, docked Inspector, and open drawer so toasts sit 12px clear of them instead of covering the title, waveform, or editing controls. At most one action toast is kept, and snapshot-bound Undo actions clear when a newer edit arrives. While the Design System overlay is open, external toasts are suppressed and its demo toast renders inline.
 - Loading and empty states are shown in-context: Project List skeletons during library loading, `EmptyState` for zero projects/notes/flagged notes, an error banner with retry for library/upload failure, and an inline alphaTab error overlay with retry on render failure. Empty Library states point to the one primary upload/sample action in the New transcription panel and demote **Restore demo projects** to a secondary action.
 
@@ -220,11 +220,10 @@ The requirements above are realized in the clickable Nuxt 4 SPA prototype under 
 
 ### 12.6 Prototype deviations to revisit before production
 
-- **Mock waveform and transport:** `WaveformPlayer.vue` draws a deterministic SVG waveform from `generateWaveform(seed)` and the transport is a page-timer simulation; `wavesurfer.js` is not wired in this prototype because there is no real audio pipeline yet.
-- **Mocked exports:** all six Export menu entries validate the menu, loading spinner, filename, and toast flow only; no file is written. Real alphaTex generation exists for rendering, but MusicXML/ASCII/MIDI/PDF/GP7/JSON export generators are out of scope for the prototype.
-- **Layout hierarchy:** the §5 sketch groups project title, transport, tempo, time signature, quantization, tuning, and export in the top Command Bar. The prototype keeps identity/export/theme/help in the Command Bar and uses a dedicated transport strip plus a settings panel below the score for tuning, tempo, meter, quantization, and analysis. This is an intentional legibility choice to validate live; if §5 is strict, those controls move into the Command Bar.
-- **Icons:** the prototype imports Lucide icons directly and sizes them compactly (mostly 10–18px with stroke widths around 1.9–2.2) rather than routing every icon through a single 16/20/24px `Icon` wrapper. A production pass should either add that wrapper or amend §11 to allow compact chrome sizes.
-- **Solver/quantization heuristics:** position solving and quantization implement the documented rules in `app/lib/fretboard.ts` for prototype feedback; final edge-case behavior is subject to review in [#9](https://github.com/maniac23/rifftrace/issues/9). Mock timing deliberately includes a few non-grid note durations so quantization has visible work to preview.
+- **Mock waveform, transport, and exports (still prototype-only):** `WaveformPlayer.vue` draws a deterministic SVG waveform from `generateWaveform(seed)` and the transport is a page-timer simulation; `wavesurfer.js` is not wired in this prototype because there is no real audio pipeline yet. All six Export menu entries validate the menu, loading spinner, filename, and toast flow only; real generators are Stage 4 work.
+- **Layout hierarchy and shared-note metadata (resolved in #9):** the validated prototype's panel layout remains the `<1024px` fallback; `≥1024px` uses the §5 Command Bar reviewed in §12.11 (single row ≥1280px, two-row wrap at 1024–1279px). The prototype schema fields `artist`/`key`/placeholder analysis settings are mock-only and do not belong to the production contract; `reviewStatus` is canonical.
+- **Icons (Stage 4 requirement):** the prototype imports Lucide icons directly and sizes them compactly (mostly 10–18px with stroke widths around 1.9–2.2) rather than routing every icon through a single 16/20/24px `Icon` wrapper. Production must add the `Icon` wrapper or amend §11 deliberately; prototype compact chrome is not the production sizing rule.
+- **Solver/quantization heuristics (resolved in #9):** the prototype implements the intent, but production uses the canonical rules in `docs/data-model.md` §4: cost tuple `(overlapCount, fret, handSpan, string)`, later-note `string-overlap` flagging, canonical analysis thresholds, `PATCH` vs `POST /quantize`, review metadata, and single-voice tie-split projection. Mock timing deliberately includes non-grid durations so quantization has visible work to preview.
 
 ### 12.7 Critique follow-up (Dec 16 2026)
 
@@ -282,6 +281,15 @@ Implemented and browser-verified with headless Chrome CDP at 1440×900, 720×450
   - Search placeholder is **Search projects…** with a visible hint that search matches title, artist, key, tuning, audio filename, or format. Verified a `Drop D` search returns the matching card.
 - **Verification:** `pnpm typecheck` and `pnpm build` pass; data and screenshot-detail checks are recorded in [prototype-notes.md](prototype-notes.md#second-critique-implementation-dec-16-2026). Uncommitted in the working tree.
 
+### 12.11 Command Bar prototype review (issue #9, Dec 16 2026)
+
+After the panel layout was validated in #8, #9 asked whether the §5 Command Bar could hold the musical controls. A prototype-only toggle (**Chrome → Docs Command Bar**) was added to the Prototype footer; the panel layout remains unchanged for comparison and the `<1024px` fallback.
+
+- **Outcome:** accepted for production at `≥1024px`. The Command Bar holds title, compact transport, tempo, time signature, quantization popover, compact tuning picker, and export; desktop project metadata header and transport strip/duplicate settings controls are hidden, leaving a collapsible **Analysis settings** panel below the score.
+- **Measured behavior:** single 48px row at 1440/1360/1280 (left/musical/right = 227–310/589/290px); at 1280 the brand wordmark is hidden; at 1024–1279 musical controls wrap to a second row (about 85px tall); at 390px the bar grows to 155px across three rows and is rejected in favor of the `<1024px` fallback. Full FlagSummary cannot fit beside the controls below 1536px, so it is hidden there (outer wrapper controls visibility) and remains available in the Inspector; at 1536px both flag badges fit.
+- **Accepted trade-offs:** compact 28px `sm` controls; tempo slider/helper, separate meter selects, tuning helper/sequence preview, full transport clock/bar labels, and the project metadata header are not shown in the bar (metadata via tooltip/Inspector; Meter/tempo can be adjusted in place; analysis settings stay below the score). Quantization preview/confirmation moves into a popover but keeps the same control and dialog.
+- **Implementation:** prototype files `CommandBar.vue`, `CommandBarMusical.vue`, `QuantizationMenu.vue`, compact mode in `TuningPicker.vue`, `sm` size in `base/NumberInput.vue`, and `commandBarPrototype` in `stores/studio.ts`. `pnpm typecheck` passed; CDP review screenshots were temporary and are not committed. Production Stage 4 implements the same layout with real API/transport/export behavior and the shared `Icon` wrapper.
+
 ## 13. Prototype visual reference
 
 Screenshots captured from the running prototype (Dec 16 2026, 1680×1045 desktop viewport):
@@ -303,4 +311,4 @@ Live validation was completed with the user on Dec 16 2026:
 - **Mock flows and export menu:** approved.
 - **Requested refinement:** make the Inspector and Transcription settings collapsible. Implemented and browser-verified — see §12.5 and the post-validation entry in [prototype-notes.md](prototype-notes.md#validation-record-dec-16-2026).
 
-Issue #8 is resolved with the validated prototype as the visual baseline. Further production hardening items remain documented in §12.6 for the MVP effort.
+Issue #8 is resolved with the validated prototype as the visual baseline. Issue #9 finalized the production planning package and reviewed the desktop Command Bar prototype (§12.11); §12.6 remains the Stage 4 production checklist.
