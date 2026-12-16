@@ -6,6 +6,8 @@ from typing import Protocol
 
 from app.models.project import Tempo
 
+DEFAULT_DETECTED_BPM = 120.0
+
 
 class TempoDetector(Protocol):
     def __call__(self, wav_path: Path) -> Tempo: ...
@@ -32,13 +34,13 @@ def detect_tempo(wav_path: Path) -> Tempo:
 
     samples, sample_rate = librosa.load(str(wav_path), sr=44100, mono=True)
     if samples.size == 0:
-        return Tempo(bpm=120.0, source="detected", confidence=0.0)
+        return Tempo(bpm=DEFAULT_DETECTED_BPM, source="detected", confidence=0.0)
 
     estimated, beat_frames = librosa.beat.beat_track(y=samples, sr=sample_rate)
     bpm_array = np.atleast_1d(estimated)
     bpm = float(bpm_array[0]) if bpm_array.size else 0.0
     if not math.isfinite(bpm) or bpm <= 0:
-        return Tempo(bpm=120.0, source="detected", confidence=0.0)
+        return Tempo(bpm=DEFAULT_DETECTED_BPM, source="detected", confidence=0.0)
 
     beat_times = librosa.frames_to_time(beat_frames, sr=sample_rate)
     confidence = _confidence_from_beats([float(value) for value in beat_times])

@@ -2,9 +2,9 @@
 import { ArrowLeft, FileAudio, Flag, RefreshCw } from 'lucide-vue-next'
 import { computed } from 'vue'
 import {
-  formatConfidence,
   formatDuration,
   formatTempo,
+  formatTempoConfidence,
   formatTimestamp,
   tuningSequence,
 } from '~/lib/format'
@@ -31,7 +31,7 @@ const metadata = computed(() => {
     },
     {
       label: 'Normalized audio',
-      value: `${(value.audio.sampleRate / 1000).toFixed(1)} kHz · ${value.audio.channels === 1 ? 'Mono' : 'Stereo'} · ${value.audio.storedFile}`,
+      value: `${(value.audio.sampleRate / 1000).toFixed(1)} kHz · Mono · ${value.audio.storedFile}`,
       testId: 'editor-normalized-audio',
     },
     {
@@ -41,7 +41,7 @@ const metadata = computed(() => {
     },
     {
       label: 'Tempo',
-      value: `${formatTempo(value.tempo.bpm)} · ${formatConfidence(value.tempo.confidence)}`,
+      value: `${formatTempo(value.tempo.bpm)} · ${formatTempoConfidence(value.tempo.confidence)}`,
       testId: 'editor-tempo',
     },
     {

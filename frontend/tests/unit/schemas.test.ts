@@ -85,6 +85,21 @@ describe('canonical Project Zod schemas', () => {
         analysis: { ...validProject.analysis, modelVersion: 'other' },
       }).success,
     ).toBe(false)
+    expect(
+      projectSchema.safeParse({
+        ...validProject,
+        title: ' E minor riff ',
+      }).success,
+    ).toBe(false)
+    expect(
+      projectSchema.safeParse({
+        ...validProject,
+        tuning: {
+          ...validProject.tuning,
+          strings: [...validProject.tuning.strings].reverse(),
+        },
+      }).success,
+    ).toBe(false)
   })
 
   it('parses canonical project summaries, health, and error envelopes', () => {

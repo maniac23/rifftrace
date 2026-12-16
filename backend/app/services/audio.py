@@ -21,7 +21,7 @@ _MIME_TYPES = {
 
 
 def ffmpeg_available() -> bool:
-    return shutil.which("ffmpeg") is not None
+    return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
 
 
 def sanitize_filename(filename: str | None) -> str:

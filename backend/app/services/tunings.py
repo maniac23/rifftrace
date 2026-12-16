@@ -33,7 +33,3 @@ def default_tuning() -> Tuning:
     tuning = builtin_tuning("standard")
     assert tuning is not None
     return tuning
-
-
-def all_tunings() -> dict[str, Tuning]:
-    return {tuning_id: builtin_tuning(tuning_id) for tuning_id in BUILTIN_TUNING_IDS}  # type: ignore[misc]

@@ -74,14 +74,15 @@ def error_response(
     )
 
 
-def validation_details(errors: list[dict[str, Any]]) -> list[str]:
+def validation_details(errors: list[dict[str, Any]], *, prefix: str = "") -> list[str]:
     details: list[str] = []
     for error in errors:
         location = ".".join(
             str(part) for part in error.get("loc", ()) if part not in ("body", "query", "path")
         )
+        field = f"{prefix}.{location}" if prefix and location else location or prefix
         message = str(error.get("msg", "Invalid value."))
-        details.append(f"{location}: {message}" if location else message)
+        details.append(f"{field}: {message}" if field else message)
     return details
 
 

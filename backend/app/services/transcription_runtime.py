@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import Literal
 
@@ -14,21 +15,22 @@ _PROVIDERS: tuple[tuple[TranscriptionRuntime, str], ...] = (
 )
 
 
-def _module_available(module_name: str) -> bool:
+def _module_spec(module_name: str) -> ModuleSpec | None:
     try:
-        return importlib.util.find_spec(module_name) is not None
+        return importlib.util.find_spec(module_name)
     except (ImportError, ModuleNotFoundError, ValueError):
-        return False
+        return None
+
+
+def _module_available(module_name: str) -> bool:
+    return _module_spec(module_name) is not None
 
 
 def _basic_pitch_model_available() -> bool:
-    if not _module_available("basic_pitch"):
+    spec = _module_spec("basic_pitch")
+    if spec is None:
         return False
-    try:
-        spec = importlib.util.find_spec("basic_pitch")
-    except (ImportError, ModuleNotFoundError, ValueError):
-        return False
-    locations = list(spec.submodule_search_locations or []) if spec else []
+    locations = list(spec.submodule_search_locations or [])
     if not locations:
         return False
     package_dir = Path(locations[0])

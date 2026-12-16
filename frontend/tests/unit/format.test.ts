@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  formatConfidence,
   formatDuration,
   formatTempo,
+  formatTempoConfidence,
   matchesProjectSearch,
   tuningSequence,
 } from '../../app/lib/format'
@@ -27,8 +27,8 @@ describe('format helpers', () => {
     expect(formatDuration(12.4)).toBe('12.4 s')
     expect(formatTempo(120)).toBe('120 BPM')
     expect(formatTempo(92.5)).toBe('92.5 BPM')
-    expect(formatConfidence(0.9)).toBe('Detected · 90% confidence')
-    expect(formatConfidence(null)).toBe('Manual')
+    expect(formatTempoConfidence(0.9)).toBe('Detected · 90% confidence')
+    expect(formatTempoConfidence(null)).toBe('Manual')
     expect(
       tuningSequence({
         id: 'standard',

@@ -1,3 +1,4 @@
+import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import {
   errorEnvelopeSchema,
   projectListSchema,
@@ -33,7 +34,7 @@ function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
   }
   return new ApiRequestError(
     status,
-    'INTERNAL_ERROR',
+    ERROR_CODES.INTERNAL_ERROR,
     bodyText.trim() || 'The server returned an unexpected response.',
   )
 }
@@ -41,7 +42,11 @@ function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
 function parseProject(payload: unknown): Project {
   const parsed = projectSchema.safeParse(payload)
   if (!parsed.success) {
-    throw new ApiRequestError(500, 'INTERNAL_ERROR', 'The server returned an invalid project response.')
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      'The server returned an invalid project response.',
+    )
   }
   return parsed.data
 }
@@ -55,7 +60,11 @@ export async function fetchProjects(baseUrl: string): Promise<ProjectSummary[]> 
   }
   const parsed = projectListSchema.safeParse(await response.json())
   if (!parsed.success) {
-    throw new ApiRequestError(500, 'INTERNAL_ERROR', 'The server returned an invalid project list response.')
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      'The server returned an invalid project list response.',
+    )
   }
   return parsed.data
 }
@@ -95,7 +104,7 @@ export function createProject(
       reject(
         new ApiRequestError(
           0,
-          'INTERNAL_ERROR',
+          ERROR_CODES.INTERNAL_ERROR,
           'Could not reach the RiffTrace server. Check that it is running and try again.',
         ),
       )
@@ -108,7 +117,11 @@ export function createProject(
           reject(
             error instanceof ApiRequestError
               ? error
-              : new ApiRequestError(500, 'INTERNAL_ERROR', 'The server returned an invalid project response.'),
+              : new ApiRequestError(
+                  HTTP_STATUS.INTERNAL_SERVER_ERROR,
+                  ERROR_CODES.INTERNAL_ERROR,
+                  'The server returned an invalid project response.',
+                ),
           )
         }
         return

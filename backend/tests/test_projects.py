@@ -202,6 +202,12 @@ def test_unsupported_corrupt_empty_too_large_and_too_long_are_rejected_with_exac
     )
     long_wav = make_wav_bytes(61.0, frequency=0)
     assert_error(upload_wav(content=long_wav, filename="long.wav"), 413, "AUDIO_TOO_LONG")
+    sub_millisecond_wav = make_wav_bytes(0.0004, frequency=0)
+    assert_error(
+        upload_wav(content=sub_millisecond_wav, filename="tiny.wav"),
+        400,
+        "INVALID_AUDIO",
+    )
 
     assert client.get("/api/projects").json() == []
     project_dirs = [path for path in (data_dir / "projects").iterdir() if path.is_dir()]

@@ -11,8 +11,10 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
 from app import __version__
-from app.errors import ApiError
+from app.errors import ApiError, validation_details
 from app.models.project import (
+    DEFAULT_QUANTIZATION,
+    DEFAULT_TIME_SIGNATURE,
     AnalysisOverrides,
     AnalysisSettings,
     AudioMetadata,
@@ -53,13 +55,9 @@ def _validation_error(details: list[str]) -> ApiError:
 
 
 def _format_pydantic_error(error: ValidationError, field_name: str) -> list[str]:
-    details: list[str] = []
-    for item in error.errors():
-        location = ".".join(str(part) for part in item.get("loc", ()))
-        message = str(item.get("msg", "Invalid value."))
-        prefix = f"{field_name}.{location}" if field_name and location else location or field_name
-        details.append(f"{prefix}: {message}" if prefix else message)
-    return details or [f"{field_name}: Invalid value."]
+    return validation_details(list(error.errors()), prefix=field_name) or [
+        f"{field_name}: Invalid value."
+    ]
 
 
 def _validate_model(model: type[Any], data: Any, field_name: str) -> Any:
@@ -171,21 +169,21 @@ def _resolve_tempo(raw: str | None) -> Tempo | None:
 
 def _resolve_time_signature(raw: str | None) -> TimeSignature:
     if raw is None or raw.strip() == "":
-        return TimeSignature(numerator=4, denominator=4)
+        return DEFAULT_TIME_SIGNATURE.model_copy()
     parsed = _parse_json_object(raw, "timeSignature")
     if set(parsed) - {"numerator", "denominator"}:
         raise _validation_error(["timeSignature: contains unknown fields."])
-    merged = {"numerator": 4, "denominator": 4, **parsed}
+    merged = {**DEFAULT_TIME_SIGNATURE.model_dump(), **parsed}
     return _validate_model(TimeSignature, merged, "timeSignature")
 
 
 def _resolve_quantization(raw: str | None) -> QuantizationSettings:
     if raw is None or raw.strip() == "":
-        return QuantizationSettings(enabled=True, grid="1/16")
+        return DEFAULT_QUANTIZATION.model_copy()
     parsed = _parse_json_object(raw, "quantization")
     if set(parsed) - {"enabled", "grid"}:
         raise _validation_error(["quantization: contains unknown fields."])
-    merged = {"enabled": True, "grid": "1/16", **parsed}
+    merged = {**DEFAULT_QUANTIZATION.model_dump(), **parsed}
     return _validate_model(QuantizationSettings, merged, "quantization")
 
 
@@ -195,8 +193,6 @@ def _resolve_analysis(raw: str | None) -> AnalysisSettings:
     parsed = _parse_json_object(raw, "analysis")
     overrides = _validate_model(AnalysisOverrides, parsed, "analysis")
     merged = overrides.model_dump(exclude_none=True)
-    if "modelVersion" in merged:
-        raise _validation_error(["analysis.modelVersion: is server-managed."])
     return _validate_model(AnalysisSettings, merged, "analysis")
 
 
@@ -268,6 +264,9 @@ async def create_project(
             normalized_duration = await run_in_threadpool(probe_duration_seconds, normalized_path)
             if normalized_duration > MAX_DURATION_SECONDS:
                 raise ApiError("AUDIO_TOO_LONG")
+            rounded_duration = round(normalized_duration, 3)
+            if rounded_duration <= 0:
+                raise ApiError("INVALID_AUDIO")
 
             if manual_tempo is not None:
                 resolved_tempo = manual_tempo
@@ -286,7 +285,7 @@ async def create_project(
                 audio=AudioMetadata(
                     originalFilename=original_filename,
                     mimeType=default_mime_type(audio_format, audio.content_type),
-                    durationSec=round(normalized_duration, 3),
+                    durationSec=rounded_duration,
                     sampleRate=44100,
                     channels=1,
                     storedFile="source.wav",

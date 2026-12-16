@@ -66,9 +66,15 @@ class TimeSignature(ApiModel):
         return _reject_bool(value, "numerator")
 
 
+DEFAULT_TIME_SIGNATURE = TimeSignature(numerator=4, denominator=4)
+
+
 class QuantizationSettings(ApiModel):
     enabled: bool = True
     grid: Grid = "1/16"
+
+
+DEFAULT_QUANTIZATION = QuantizationSettings()
 
 
 class AnalysisSettings(ApiModel):

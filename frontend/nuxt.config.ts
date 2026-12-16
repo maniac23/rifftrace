@@ -1,4 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
+import { THEME_STORAGE_KEY, THEMES } from './app/lib/constants'
+
+const themeBootScript = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t===${JSON.stringify(THEMES.LIGHT)}||t===${JSON.stringify(THEMES.DARK)}){document.documentElement.setAttribute('data-theme',t)}}catch(e){}})()`
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-16',
@@ -19,8 +22,7 @@ export default defineNuxtConfig({
       script: [
         {
           key: 'rt-theme-boot',
-          innerHTML:
-            "(function(){try{var t=localStorage.getItem('rifftrace-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t)}}catch(e){}})()",
+          innerHTML: themeBootScript,
         },
       ],
       meta: [

@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import { FolderOpen, RefreshCw, Search, SearchX } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
+import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
 import { matchesProjectSearch } from '~/lib/format'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
 const searchQuery = ref('')
+const errorMeta = useApiErrorMeta(() => store.libraryError)
 
 const filteredProjects = computed(() =>
   store.projects.filter((project) => matchesProjectSearch(project, searchQuery.value)),
 )
-
-const errorMeta = computed(() => {
-  const error = store.libraryError
-  if (!error) return undefined
-  return error.status > 0 ? `${error.code} · HTTP ${error.status}` : error.code
-})
 
 function clearSearch(): void {
   searchQuery.value = ''

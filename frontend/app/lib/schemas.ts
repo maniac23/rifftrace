@@ -13,11 +13,22 @@ export const tuningStringSchema = z.strictObject({
   openPitch: z.number().int().min(0).max(127),
 })
 
-export const tuningSchema = z.strictObject({
-  id: z.string().min(1).max(80),
-  name: z.string().min(1).max(80),
-  strings: z.array(tuningStringSchema).length(6),
-})
+export const tuningSchema = z
+  .strictObject({
+    id: z.string().min(1).max(80),
+    name: z.string().min(1).max(80),
+    strings: z.array(tuningStringSchema).length(6),
+  })
+  .superRefine((tuning, context) => {
+    const order = tuning.strings.map((entry) => entry.string).join(',')
+    if (order !== '6,5,4,3,2,1') {
+      context.addIssue({
+        code: 'custom',
+        message: 'Tuning strings must contain each string 1-6 once, ordered 6 to 1.',
+        path: ['strings'],
+      })
+    }
+  })
 
 export const timeSignatureSchema = z.strictObject({
   numerator: z.number().int().min(1).max(16),
@@ -74,7 +85,11 @@ export const tempoSchema = z.strictObject({
 
 export const projectSchema = z.strictObject({
   id: z.string().min(1),
-  title: z.string().min(1).max(80),
+  title: z
+    .string()
+    .min(1)
+    .max(80)
+    .refine((value) => value === value.trim(), 'Title must be trimmed.'),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   audio: audioMetadataSchema,
@@ -89,7 +104,11 @@ export const projectSchema = z.strictObject({
 
 export const projectSummarySchema = z.strictObject({
   id: z.string().min(1),
-  title: z.string().min(1),
+  title: z
+    .string()
+    .min(1)
+    .max(80)
+    .refine((value) => value === value.trim(), 'Title must be trimmed.'),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   originalFilename: z.string().min(1),

@@ -26,7 +26,7 @@ export function formatTempo(bpm: number): string {
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2).replace(/0$/, '')} BPM`
 }
 
-export function formatConfidence(confidence: number | null): string {
+export function formatTempoConfidence(confidence: number | null): string {
   if (confidence === null) return 'Manual'
   return `Detected · ${Math.round(confidence * 100)}% confidence`
 }

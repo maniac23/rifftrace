@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { Music2, Upload } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
+import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
 import { AUDIO_ACCEPT, AUDIO_FORMAT_SUMMARY, UPLOAD_HELPER } from '~/lib/copy'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
 const fileInput = ref<HTMLInputElement | null>(null)
 const isDragging = ref(false)
-
-const errorMeta = computed(() => {
-  const error = store.uploadError
-  if (!error) return undefined
-  return error.status > 0 ? `${error.code} · HTTP ${error.status}` : error.code
-})
+const errorMeta = useApiErrorMeta(() => store.uploadError)
 
 function openPicker(): void {
   if (store.isUploading) return

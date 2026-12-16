@@ -157,3 +157,52 @@ test('shows the canonical rejection message and lets the player choose another f
     await stopBackend(backend)
   }
 })
+
+test('rejects corrupt, empty, too-large, and too-long audio through the browser UI', async ({
+  page,
+}) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'rifftrace-e2e-limits-'))
+  const backend = startBackend(dataDir)
+  try {
+    await waitForHealth()
+    await page.goto('/')
+
+    const input = page.locator('input[type="file"]')
+    const errorBanner = page.getByTestId('upload-error')
+
+    await input.setInputFiles({
+      name: 'broken.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.from('not real audio'),
+    })
+    await expect(errorBanner).toContainText('INVALID_AUDIO · HTTP 400')
+    await expect(errorBanner).toContainText(
+      'The audio file is unsupported, empty, corrupted, or cannot be decoded.',
+    )
+
+    await input.setInputFiles({
+      name: 'empty.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.alloc(0),
+    })
+    await expect(errorBanner).toContainText('INVALID_AUDIO · HTTP 400')
+
+    await input.setInputFiles({
+      name: 'huge.wav',
+      mimeType: 'audio/wav',
+      buffer: Buffer.alloc(25 * 1024 * 1024 + 1),
+    })
+    await expect(errorBanner).toContainText('AUDIO_TOO_LARGE · HTTP 413')
+    await expect(errorBanner).toContainText('Audio files must be 25 MB or smaller.')
+
+    await input.setInputFiles({
+      name: 'long.wav',
+      mimeType: 'audio/wav',
+      buffer: makeWavBuffer(61, 110),
+    })
+    await expect(errorBanner).toContainText('AUDIO_TOO_LONG · HTTP 413', { timeout: 30_000 })
+    await expect(errorBanner).toContainText('Audio must be 60 seconds or shorter.')
+  } finally {
+    await stopBackend(backend)
+  }
+})
