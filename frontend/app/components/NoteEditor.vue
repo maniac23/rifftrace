@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, RotateCcw, Save, Trash2 } from 'lucide-vue-next'
+import { Save, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import type { NoteUpdateInput } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
@@ -17,7 +17,6 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   save: [patch: NoteUpdateInput]
-  review: [reviewStatus: 'confirmed' | 'unreviewed']
   delete: []
 }>()
 
@@ -68,10 +67,6 @@ watch(
 
 const pitchName = computed(() => midiToNoteName(props.note.pitch))
 const reviewLabel = computed(() => noteReviewLabel(props.note))
-const reviewActionLabel = computed(() =>
-  props.note.reviewStatus === 'confirmed' ? 'Mark unreviewed' : 'Confirm note',
-)
-const reviewActionIcon = computed(() => (props.note.reviewStatus === 'confirmed' ? RotateCcw : Check))
 const originLabel = computed(() => noteOriginLabel(props.note))
 
 const validation = computed(() => {
@@ -153,164 +148,75 @@ function submit(): void {
     data-testid="note-editor"
     :data-note-id="props.note.id"
   >
-    <div class="flex min-w-0 items-start justify-between gap-2">
-      <div class="min-w-0">
-        <h3 id="note-editor-heading" class="text-xs font-semibold text-text-primary">
-          Edit note
-          <span data-testid="note-editor-heading-value">
-            {{ pitchName }} · MIDI {{ props.note.pitch }}
-          </span>
-        </h3>
-        <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-muted">
-          <span data-testid="note-editor-origin">{{ originLabel }}</span>
-          <span aria-hidden="true">·</span>
-          <span data-testid="note-editor-review-status">{{ reviewLabel }}</span>
-        </p>
-      </div>
-      <button
-        type="button"
-        class="inline-flex h-7 shrink-0 items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-[11px] font-medium text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-45"
-        :disabled="props.isBusy"
-        data-testid="note-review-toggle"
-        @click="emit('review', props.note.reviewStatus === 'confirmed' ? 'unreviewed' : 'confirmed')"
-      >
-        <Icon :icon="reviewActionIcon" :size="16" />
-        {{ reviewActionLabel }}
-      </button>
+    <div class="min-w-0">
+      <h3 id="note-editor-heading" class="text-xs font-semibold text-text-primary">
+        Edit note
+        <span data-testid="note-editor-heading-value">
+          {{ pitchName }} · MIDI {{ props.note.pitch }}
+        </span>
+      </h3>
+      <p class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-muted">
+        <span data-testid="note-editor-origin">{{ originLabel }}</span>
+        <span aria-hidden="true">·</span>
+        <span data-testid="note-editor-review-status">{{ reviewLabel }}</span>
+      </p>
     </div>
 
     <form class="mt-3 flex min-w-0 flex-col gap-2.5" novalidate @submit.prevent="submit">
       <div class="grid min-w-0 grid-cols-2 gap-2.5">
-        <div class="min-w-0">
-          <label
-            for="note-editor-pitch"
-            class="mb-1 flex items-baseline justify-between gap-1 text-[11px] font-medium text-text-secondary"
-          >
-            <span>Pitch (MIDI)</span>
+        <NumberField
+          id="note-editor-pitch"
+          v-model="pitchInput"
+          label="Pitch (MIDI)"
+          :min="0"
+          :max="127"
+          :step="1"
+          :disabled="props.isBusy"
+          :error="showFieldError('pitch') ? validation.errors.pitch : null"
+          data-testid="note-editor-pitch"
+        >
+          <template #label-aside>
             <span class="rt-numeric text-text-muted" data-testid="note-editor-pitch-name">
               {{ draftPitchName }}
             </span>
-          </label>
-          <input
-            id="note-editor-pitch"
-            v-model="pitchInput"
-            type="number"
-            inputmode="numeric"
-            min="0"
-            max="127"
-            step="1"
-            :disabled="props.isBusy"
-            :aria-invalid="showFieldError('pitch') || undefined"
-            :aria-describedby="showFieldError('pitch') ? 'note-editor-pitch-error' : undefined"
-            class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-            data-testid="note-editor-pitch"
-          >
-          <p
-            v-if="showFieldError('pitch')"
-            id="note-editor-pitch-error"
-            role="alert"
-            class="mt-1 text-[11px] text-flag-out-text"
-          >
-            {{ validation.errors.pitch }}
-          </p>
-        </div>
+          </template>
+        </NumberField>
 
-        <div class="min-w-0">
-          <label
-            for="note-editor-velocity"
-            class="mb-1 block text-[11px] font-medium text-text-secondary"
-          >
-            Velocity
-          </label>
-          <input
-            id="note-editor-velocity"
-            v-model="velocityInput"
-            type="number"
-            inputmode="numeric"
-            min="1"
-            max="127"
-            step="1"
-            :disabled="props.isBusy"
-            :aria-invalid="showFieldError('velocity') || undefined"
-            :aria-describedby="
-              showFieldError('velocity') ? 'note-editor-velocity-error' : undefined
-            "
-            class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-            data-testid="note-editor-velocity"
-          >
-          <p
-            v-if="showFieldError('velocity')"
-            id="note-editor-velocity-error"
-            role="alert"
-            class="mt-1 text-[11px] text-flag-out-text"
-          >
-            {{ validation.errors.velocity }}
-          </p>
-        </div>
+        <NumberField
+          id="note-editor-velocity"
+          v-model="velocityInput"
+          label="Velocity"
+          :min="1"
+          :max="127"
+          :step="1"
+          :disabled="props.isBusy"
+          :error="showFieldError('velocity') ? validation.errors.velocity : null"
+          data-testid="note-editor-velocity"
+        />
 
-        <div class="min-w-0">
-          <label
-            for="note-editor-start-beat"
-            class="mb-1 block text-[11px] font-medium text-text-secondary"
-          >
-            Start beat
-          </label>
-          <input
-            id="note-editor-start-beat"
-            v-model="startBeatInput"
-            type="number"
-            inputmode="decimal"
-            min="0"
-            step="any"
-            :disabled="props.isBusy"
-            :aria-invalid="showFieldError('startBeat') || undefined"
-            :aria-describedby="
-              showFieldError('startBeat') ? 'note-editor-start-beat-error' : undefined
-            "
-            class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-            data-testid="note-editor-start-beat"
-          >
-          <p
-            v-if="showFieldError('startBeat')"
-            id="note-editor-start-beat-error"
-            role="alert"
-            class="mt-1 text-[11px] text-flag-out-text"
-          >
-            {{ validation.errors.startBeat }}
-          </p>
-        </div>
+        <NumberField
+          id="note-editor-start-beat"
+          v-model="startBeatInput"
+          label="Start beat"
+          input-mode="decimal"
+          :min="0"
+          step="any"
+          :disabled="props.isBusy"
+          :error="showFieldError('startBeat') ? validation.errors.startBeat : null"
+          data-testid="note-editor-start-beat"
+        />
 
-        <div class="min-w-0">
-          <label
-            for="note-editor-duration"
-            class="mb-1 block text-[11px] font-medium text-text-secondary"
-          >
-            Duration (beats)
-          </label>
-          <input
-            id="note-editor-duration"
-            v-model="durationInput"
-            type="number"
-            inputmode="decimal"
-            min="0.01"
-            step="any"
-            :disabled="props.isBusy"
-            :aria-invalid="showFieldError('durationBeats') || undefined"
-            :aria-describedby="
-              showFieldError('durationBeats') ? 'note-editor-duration-error' : undefined
-            "
-            class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
-            data-testid="note-editor-duration"
-          >
-          <p
-            v-if="showFieldError('durationBeats')"
-            id="note-editor-duration-error"
-            role="alert"
-            class="mt-1 text-[11px] text-flag-out-text"
-          >
-            {{ validation.errors.durationBeats }}
-          </p>
-        </div>
+        <NumberField
+          id="note-editor-duration"
+          v-model="durationInput"
+          label="Duration (beats)"
+          input-mode="decimal"
+          :min="0.01"
+          step="any"
+          :disabled="props.isBusy"
+          :error="showFieldError('durationBeats') ? validation.errors.durationBeats : null"
+          data-testid="note-editor-duration"
+        />
       </div>
 
       <p class="text-[11px] leading-relaxed text-text-muted">

@@ -95,24 +95,18 @@ function toggleLock(): void {
           {{ currentPositionLabel }}
         </p>
       </div>
-      <button
+      <Button
         v-if="props.note.position"
-        type="button"
-        class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-[var(--rt-radius-sm)] border px-2.5 text-xs font-medium transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-45"
-        :class="
-          isLocked
-            ? 'border-accent bg-accent/10 text-accent hover:bg-accent hover:text-on-accent'
-            : 'border-border-default bg-surface-raised text-text-primary hover:border-border-strong hover:bg-surface-overlay'
-        "
-        :aria-pressed="isLocked"
-        :aria-label="isLocked ? 'Unlock position' : 'Lock position'"
+        :variant="isLocked ? 'accent-outline' : 'secondary'"
+        size="sm"
+        :pressed="isLocked"
         :disabled="props.isBusy"
         data-testid="position-lock-toggle"
         @click="toggleLock"
       >
         <Icon :icon="isLocked ? Lock : LockOpen" :size="16" />
         {{ isLocked ? 'Locked' : 'Unlocked' }}
-      </button>
+      </Button>
     </div>
 
     <div class="mt-2.5 flex min-w-0 flex-wrap items-end gap-2">
@@ -137,23 +131,19 @@ function toggleLock(): void {
       </div>
 
       <div class="min-w-0 flex-1 basis-[88px]">
-        <label for="position-fret" class="mb-1 block text-[11px] font-medium text-text-secondary">
-          Fret
-        </label>
-        <input
+        <NumberField
           id="position-fret"
           v-model="fretInput"
-          type="number"
-          inputmode="numeric"
-          min="0"
-          max="24"
-          step="1"
+          label="Fret"
+          :input-mode="'numeric'"
+          :min="0"
+          :max="24"
+          :step="1"
           :disabled="props.isBusy"
-          :aria-invalid="shouldShowFretError || undefined"
-          :aria-describedby="shouldShowFretError ? 'position-fret-error' : undefined"
-          class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+          :error="shouldShowFretError ? fretValidation : null"
+          error-test-id="position-fret-error"
           data-testid="position-fret"
-        >
+        />
       </div>
 
       <Button
@@ -166,15 +156,5 @@ function toggleLock(): void {
         Apply
       </Button>
     </div>
-
-    <p
-      v-if="shouldShowFretError"
-      id="position-fret-error"
-      role="alert"
-      class="mt-1.5 text-[11px] text-flag-out-text"
-      data-testid="position-fret-error"
-    >
-      {{ fretValidation }}
-    </p>
   </section>
 </template>

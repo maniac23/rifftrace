@@ -3,6 +3,8 @@ import {
   errorEnvelopeSchema,
   projectListSchema,
   projectSchema,
+  type Note,
+  type Position,
   type Project,
   type ProjectSummary,
 } from '~/lib/schemas'
@@ -126,27 +128,18 @@ export async function updateProjectTitle(
   return readProjectResponse(response)
 }
 
-export interface NotePositionInput {
-  string: number
-  fret: number
-  locked?: boolean
-}
+export type NotePositionInput = Pick<Position, 'string' | 'fret'> & { locked?: boolean }
 
-export interface NoteCreateInput {
-  pitch: number
-  startBeat?: number
-  durationBeats?: number
-  velocity?: number
-  position?: NotePositionInput
-}
+type NoteContent = Pick<Note, 'pitch' | 'startBeat' | 'durationBeats' | 'velocity'>
 
-export interface NoteUpdateInput {
-  pitch?: number
-  startBeat?: number
-  durationBeats?: number
-  velocity?: number
+export type NoteCreateInput = Pick<NoteContent, 'pitch'> &
+  Partial<Omit<NoteContent, 'pitch'>> & {
+    position?: NotePositionInput
+  }
+
+export type NoteUpdateInput = Partial<NoteContent> & {
   position?: NotePositionInput
-  reviewStatus?: 'confirmed' | 'unreviewed'
+  reviewStatus?: Note['reviewStatus']
 }
 
 function noteUrl(baseUrl: string, projectId: string, noteId?: string): string {

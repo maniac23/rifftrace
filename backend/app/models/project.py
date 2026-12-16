@@ -114,26 +114,22 @@ class AnalysisOverrides(ApiModel):
         return _reject_bool(value, "analysis threshold")
 
 
-class Position(ApiModel):
+class PositionBase(ApiModel):
     string: int = Field(ge=1, le=6)
     fret: int = Field(ge=0, le=24)
+
+    @field_validator("string", "fret", mode="before")
+    @classmethod
+    def reject_boolean(cls, value: object) -> object:
+        return _reject_bool(value, "position value")
+
+
+class Position(PositionBase):
     locked: bool = False
 
-    @field_validator("string", "fret", mode="before")
-    @classmethod
-    def reject_boolean(cls, value: object) -> object:
-        return _reject_bool(value, "position value")
 
-
-class PositionInput(ApiModel):
-    string: int = Field(ge=1, le=6)
-    fret: int = Field(ge=0, le=24)
+class PositionInput(PositionBase):
     locked: bool = True
-
-    @field_validator("string", "fret", mode="before")
-    @classmethod
-    def reject_boolean(cls, value: object) -> object:
-        return _reject_bool(value, "position value")
 
     @field_validator("locked", mode="before")
     @classmethod
@@ -143,50 +139,23 @@ class PositionInput(ApiModel):
         return value
 
 
-class NoteCreate(ApiModel):
+class NoteFields(ApiModel):
     pitch: int = Field(ge=0, le=127)
     startBeat: float = Field(ge=0)
     durationBeats: float = Field(gt=0)
-    velocity: int = Field(default=100, ge=1, le=127)
-    position: PositionInput | None = None
+    velocity: int = Field(ge=1, le=127)
 
-    @field_validator("pitch", "velocity", mode="before")
+    @field_validator("pitch", "velocity", mode="before", check_fields=False)
     @classmethod
     def reject_integer_bool(cls, value: object) -> object:
         return _reject_bool(value, "note value")
 
-    @field_validator("startBeat", "durationBeats", mode="before")
+    @field_validator("startBeat", "durationBeats", mode="before", check_fields=False)
     @classmethod
     def reject_beat_bool(cls, value: object) -> object:
         return _reject_bool(value, "beat value")
 
-    @field_validator("startBeat", "durationBeats")
-    @classmethod
-    def require_finite(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("beat value must be finite")
-        return value
-
-
-class NoteUpdate(ApiModel):
-    pitch: int | None = Field(default=None, ge=0, le=127)
-    startBeat: float | None = Field(default=None, ge=0)
-    durationBeats: float | None = Field(default=None, gt=0)
-    velocity: int | None = Field(default=None, ge=1, le=127)
-    position: PositionInput | None = None
-    reviewStatus: ReviewStatus | None = None
-
-    @field_validator("pitch", "velocity", mode="before")
-    @classmethod
-    def reject_integer_bool(cls, value: object) -> object:
-        return _reject_bool(value, "note value")
-
-    @field_validator("startBeat", "durationBeats", mode="before")
-    @classmethod
-    def reject_beat_bool(cls, value: object) -> object:
-        return _reject_bool(value, "beat value")
-
-    @field_validator("startBeat", "durationBeats")
+    @field_validator("startBeat", "durationBeats", check_fields=False)
     @classmethod
     def require_finite(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
@@ -194,30 +163,28 @@ class NoteUpdate(ApiModel):
         return value
 
 
-class Note(ApiModel):
+class NoteCreate(NoteFields):
+    velocity: int = Field(default=100, ge=1, le=127)
+    position: PositionInput | None = None
+
+
+class NoteUpdate(NoteFields):
+    pitch: int | None = Field(default=None, ge=0, le=127)
+    startBeat: float | None = Field(default=None, ge=0)
+    durationBeats: float | None = Field(default=None, gt=0)
+    velocity: int | None = Field(default=None, ge=1, le=127)
+    position: PositionInput | None = None
+    reviewStatus: ReviewStatus | None = None
+
+
+class Note(NoteFields):
     id: str = Field(min_length=1)
-    pitch: int = Field(ge=0, le=127)
-    startBeat: float = Field(ge=0)
-    durationBeats: float = Field(gt=0)
-    velocity: int = Field(ge=1, le=127)
     confidence: float | None = Field(default=None, ge=0, le=1)
     source: NoteSource
     reviewStatus: ReviewStatus = "unreviewed"
     editedByUser: bool = False
     position: Position | None = None
     flags: list[FlagType] = Field(default_factory=list)
-
-    @field_validator("startBeat", "durationBeats", mode="before")
-    @classmethod
-    def reject_boolean(cls, value: object) -> object:
-        return _reject_bool(value, "beat value")
-
-    @field_validator("startBeat", "durationBeats")
-    @classmethod
-    def require_finite(cls, value: float) -> float:
-        if not math.isfinite(value):
-            raise ValueError("beat value must be finite")
-        return value
 
 
 class Measure(ApiModel):

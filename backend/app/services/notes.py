@@ -11,8 +11,7 @@ from app.models.project import (
     QuantizationSettings,
     Tuning,
 )
-from app.services.fretboard import solve_positions
-from app.services.measures import derive_measures
+from app.services.derivation import derive_arrangement
 from app.services.quantization import GRID_BEATS, grid_step_beats, snap_to_grid
 
 DEFAULT_EDIT_GRID_STEP = GRID_BEATS["1/16"]
@@ -44,14 +43,8 @@ def resolve_requested_position(
     requested: PositionInput,
 ) -> tuple[int, Position]:
     open_pitch = next(
-        (entry.openPitch for entry in tuning.strings if entry.string == requested.string),
-        None,
+        entry.openPitch for entry in tuning.strings if entry.string == requested.string
     )
-    if open_pitch is None:
-        raise ApiError(
-            "VALIDATION_ERROR",
-            details=[f"position.string: string {requested.string} is not in the current tuning."],
-        )
     sounding_pitch = open_pitch + requested.fret
     if not 0 <= sounding_pitch <= 127:
         raise ApiError(
@@ -73,12 +66,12 @@ def rebuild_project_notes(
     notes: list[Note],
     updated_at: str,
 ) -> Project:
-    solved_notes = solve_positions(
+    solved_notes, measures = derive_arrangement(
         notes,
         project.tuning,
         project.analysis.lowConfidenceThreshold,
+        project.timeSignature,
     )
-    measures = derive_measures(solved_notes, project.timeSignature)
     return project.model_copy(
         update={
             "notes": solved_notes,

@@ -18,9 +18,10 @@ const props = withDefaults(
 const emit = defineEmits<{ 'select-note': [noteId: string] }>()
 
 const store = useStudioStore()
-const { errorMessage, clearError, setError } = useActionError('Could not update the note.')
+const { errorMessage, clearError, setError } = useActionError('Could not save the note change.')
 const isCollapsed = ref(false)
 const isMutating = ref(false)
+const errorTitle = ref("Couldn't update the note")
 
 const hasNotes = computed(() => props.notes.length > 0)
 const outOfRangeCount = computed(() => countOutOfRangeNotes(props.notes))
@@ -35,9 +36,10 @@ watch(
   () => clearError(),
 )
 
-async function runMutation(action: () => Promise<void>): Promise<void> {
+async function runMutation(title: string, action: () => Promise<void>): Promise<void> {
   if (isMutating.value) return
   isMutating.value = true
+  errorTitle.value = title
   clearError()
   try {
     await action()
@@ -49,31 +51,27 @@ async function runMutation(action: () => Promise<void>): Promise<void> {
 }
 
 function addNote(): void {
-  void runMutation(() => store.addNote({ pitch: 64, startBeat: 0, durationBeats: 1 }))
+  void runMutation("Couldn't add the note", () =>
+    store.addNote({ pitch: 64, startBeat: 0, durationBeats: 1 }),
+  )
 }
 
 function saveNote(patch: NoteUpdateInput): void {
   const note = selectedNote.value
   if (!note) return
-  void runMutation(() => store.updateNote(note.id, patch))
+  void runMutation("Couldn't update the note", () => store.updateNote(note.id, patch))
 }
 
 function updatePosition(position: NotePositionInput): void {
   const note = selectedNote.value
   if (!note) return
-  void runMutation(() => store.updateNote(note.id, { position }))
-}
-
-function updateReview(reviewStatus: 'confirmed' | 'unreviewed'): void {
-  const note = selectedNote.value
-  if (!note) return
-  void runMutation(() => store.updateNote(note.id, { reviewStatus }))
+  void runMutation("Couldn't update the note", () => store.updateNote(note.id, { position }))
 }
 
 function deleteNote(): void {
   const note = selectedNote.value
   if (!note) return
-  void runMutation(() => store.deleteNote(note.id))
+  void runMutation("Couldn't delete the note", () => store.deleteNote(note.id))
 }
 
 const outOfRangeMessage = computed(() => {
@@ -150,7 +148,7 @@ const outOfRangeMessage = computed(() => {
         v-if="errorMessage"
         class="mt-3"
         tone="error"
-        title="Couldn't update the note"
+        :title="errorTitle"
         :message="errorMessage"
         dismissible
         data-testid="note-editor-error"
@@ -163,7 +161,6 @@ const outOfRangeMessage = computed(() => {
           :is-busy="isMutating"
           :has-mutation-error="Boolean(errorMessage)"
           @save="saveNote"
-          @review="updateReview"
           @delete="deleteNote"
         />
         <PositionControl
@@ -179,7 +176,7 @@ const outOfRangeMessage = computed(() => {
         class="mt-3 text-xs leading-relaxed text-text-muted"
         data-testid="note-editor-hint"
       >
-        Select a note to edit its pitch, timing, position, lock, or review state.
+        Select a note to edit its pitch, timing, position, or lock.
       </p>
     </div>
   </section>

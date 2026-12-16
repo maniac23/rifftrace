@@ -269,6 +269,61 @@ def test_timing_and_velocity_edits_snap_preserve_review_and_locked_position(clie
     assert note["durationBeats"] == 0.5
 
 
+def test_patch_timing_snaps_to_sixteenth_and_minimum_step_when_quantization_disabled(
+    client, upload_wav
+):
+    project = _project(
+        upload_wav,
+        data={"quantization": json.dumps({"enabled": False, "grid": "1/8"})},
+    )
+    _, with_note = _post_note(
+        client,
+        project["id"],
+        {"pitch": 64, "startBeat": 0, "durationBeats": 1},
+    )
+    note_id = with_note["notes"][0]["id"]
+
+    status, updated = _patch_note(
+        client,
+        project["id"],
+        note_id,
+        {"startBeat": 1.38, "durationBeats": 0.01},
+    )
+
+    assert status == 200, updated
+    note = _note_by_id(updated, note_id)
+    assert note["startBeat"] == 1.5
+    assert note["durationBeats"] == 0.25
+
+
+def test_pitch_only_edit_clears_locked_position_and_resolves_playable(client, upload_wav):
+    project = _project(upload_wav)
+    _, with_note = _post_note(
+        client,
+        project["id"],
+        {"pitch": 64, "startBeat": 0, "durationBeats": 1},
+    )
+    note_id = with_note["notes"][0]["id"]
+    _, locked = _patch_note(
+        client,
+        project["id"],
+        note_id,
+        {"position": {"string": 2, "fret": 5}},
+    )
+    assert _note_by_id(locked, note_id)["position"] == {
+        "string": 2,
+        "fret": 5,
+        "locked": True,
+    }
+
+    status, updated = _patch_note(client, project["id"], note_id, {"pitch": 67})
+
+    assert status == 200, updated
+    note = _note_by_id(updated, note_id)
+    assert note["pitch"] == 67
+    assert note["position"] == {"string": 1, "fret": 3, "locked": False}
+
+
 def test_review_flow_on_detected_low_confidence_out_of_range_note(client, upload_wav, transcriber):
     transcriber.events.extend(
         [
@@ -560,8 +615,10 @@ def test_create_note_validation_errors(client, upload_wav, payload, expected_fie
         ({"pitch": 128}, "pitch"),
         ({"pitch": True}, "pitch"),
         ({"startBeat": -0.25}, "startBeat"),
+        ({"startBeat": True}, "startBeat"),
         ({"durationBeats": 0}, "durationBeats"),
         ({"durationBeats": -1}, "durationBeats"),
+        ({"durationBeats": True}, "durationBeats"),
         ({"velocity": 0}, "velocity"),
         ({"velocity": 128}, "velocity"),
         ({"velocity": True}, "velocity"),
@@ -569,7 +626,9 @@ def test_create_note_validation_errors(client, upload_wav, payload, expected_fie
         ({"confidence": 0.4}, "confidence"),
         ({"locked": True}, "locked"),
         ({"reviewStatus": "pending"}, "reviewStatus"),
+        ({"position": {"string": 0, "fret": 0}}, "position.string"),
         ({"position": {"string": 7, "fret": 0}}, "position.string"),
+        ({"position": {"string": 1, "fret": -1}}, "position.fret"),
         ({"position": {"string": 1, "fret": 25}}, "position.fret"),
         ({"position": {"string": 1, "fret": True}}, "position.fret"),
         ({"position": {"string": 1, "fret": 0, "locked": "no"}}, "position.locked"),
@@ -591,6 +650,91 @@ def test_patch_note_validation_errors(client, upload_wav, payload, expected_fiel
     assert body["error"]["code"] == "VALIDATION_ERROR"
     assert body["error"]["message"] == "Invalid project settings."
     assert any(detail.startswith(f"{expected_field}:") for detail in _error_details(body)), body
+    assert client.get(f"/api/projects/{project['id']}").json() == with_note
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_details"),
+    [
+        (
+            {"pitch": -1, "startBeat": 0, "durationBeats": 1},
+            ["pitch: Input should be greater than or equal to 0"],
+        ),
+        (
+            {"pitch": 64, "startBeat": 0, "durationBeats": True},
+            ["durationBeats: Value error, beat value must be a number, not a boolean"],
+        ),
+        (
+            {"pitch": 64, "startBeat": 0, "durationBeats": 1, "source": "user"},
+            ["source: Extra inputs are not permitted"],
+        ),
+        (
+            {
+                "pitch": 64,
+                "startBeat": 0,
+                "durationBeats": 1,
+                "position": {"string": 1, "fret": 0, "locked": "yes"},
+            },
+            ["position.locked: Value error, locked must be a boolean"],
+        ),
+    ],
+)
+def test_create_note_validation_details_are_exact(client, upload_wav, payload, expected_details):
+    project = _project(upload_wav)
+
+    status, body = _post_note(client, project["id"], payload)
+
+    assert status == 422
+    assert body == {
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "Invalid project settings.",
+            "details": expected_details,
+        }
+    }
+    assert client.get(f"/api/projects/{project['id']}").json()["notes"] == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_details"),
+    [
+        (
+            {"reviewStatus": "pending"},
+            ["reviewStatus: Input should be 'unreviewed' or 'confirmed'"],
+        ),
+        (
+            {"position": {"string": 0, "fret": 0}},
+            ["position.string: Input should be greater than or equal to 1"],
+        ),
+        (
+            {"position": {"string": 1, "fret": 25}},
+            ["position.fret: Input should be less than or equal to 24"],
+        ),
+        (
+            {"startBeat": True},
+            ["startBeat: Value error, beat value must be a number, not a boolean"],
+        ),
+    ],
+)
+def test_patch_note_validation_details_are_exact(client, upload_wav, payload, expected_details):
+    project = _project(upload_wav)
+    _, with_note = _post_note(
+        client,
+        project["id"],
+        {"pitch": 64, "startBeat": 0, "durationBeats": 1},
+    )
+    note_id = with_note["notes"][0]["id"]
+
+    status, body = _patch_note(client, project["id"], note_id, payload)
+
+    assert status == 422
+    assert body == {
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "Invalid project settings.",
+            "details": expected_details,
+        }
+    }
     assert client.get(f"/api/projects/{project['id']}").json() == with_note
 
 

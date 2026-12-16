@@ -99,10 +99,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
     await expect(page.getByTestId('position-current')).toHaveText('String 1 · Fret 0')
     await expect(page.getByTestId('position-lock-toggle')).toHaveText('Unlocked')
     await expect(page.getByTestId('position-lock-toggle')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.getByTestId('position-lock-toggle')).toHaveAttribute(
-      'aria-label',
-      'Lock position',
-    )
+    await expect(page.getByTestId('position-lock-toggle')).toHaveAccessibleName('Unlocked')
 
     previousScore = await expectScoreRefreshed(viewport, previousScore)
     await expect(page.getByTestId('score-selection')).toHaveAttribute('data-note-id', noteId!)
@@ -156,10 +153,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
     await expect(row).toContainText('MIDI 64')
     await expect(page.getByTestId('position-lock-toggle')).toHaveText('Locked')
     await expect(page.getByTestId('position-lock-toggle')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('position-lock-toggle')).toHaveAttribute(
-      'aria-label',
-      'Unlock position',
-    )
+    await expect(page.getByTestId('position-lock-toggle')).toHaveAccessibleName('Locked')
     await expect(page.getByTestId('note-editor-pitch')).toHaveValue('64')
     await expect(page.getByTestId('position-string')).toHaveValue('2')
     await expect(page.getByTestId('position-fret')).toHaveValue('5')
@@ -199,10 +193,8 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
     await expect(page.getByTestId('position-fret')).toHaveValue('3')
     previousScore = await expectScoreRefreshed(viewport, previousScore)
 
-    await page.getByTestId('note-review-toggle').click()
-    await expect(row.getByTestId('note-review')).toHaveText('Confirmed')
-    await expect(page.getByTestId('note-editor-review-status')).toHaveText('Confirmed')
-    await expect(page.getByTestId('note-review-toggle')).toHaveText('Mark unreviewed')
+    await expect(row.getByTestId('note-review')).toHaveText('Unreviewed')
+    await expect(page.getByTestId('note-editor-review-status')).toHaveText('Unreviewed')
     await expect(row.getByTestId('note-origin')).toHaveText('Edited by you')
 
     await page.setViewportSize({ width: 390, height: 844 })

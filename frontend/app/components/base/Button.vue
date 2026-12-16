@@ -10,6 +10,7 @@ const props = withDefaults(
     disabled?: boolean
     loading?: boolean
     active?: boolean
+    pressed?: boolean
   }>(),
   {
     variant: 'secondary',
@@ -18,6 +19,7 @@ const props = withDefaults(
     disabled: false,
     loading: false,
     active: false,
+    pressed: undefined,
   },
 )
 
@@ -43,7 +45,9 @@ const SIZE_CLASSES: Record<Size, string> = {
     :type="props.type"
     :disabled="props.disabled || props.loading"
     :aria-busy="props.loading || undefined"
-    :aria-pressed="props.active || undefined"
+    :aria-pressed="
+      props.pressed === undefined ? (props.active ? 'true' : undefined) : props.pressed ? 'true' : 'false'
+    "
     class="inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-45"
     :class="[
       VARIANT_CLASSES[props.variant],
