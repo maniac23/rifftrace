@@ -106,7 +106,7 @@ test('searches, renames with validation, reorders, persists, and updates the edi
     )
     await expect(renamedCard).toContainText('alpha-take.wav · WAV')
     await expect(renamedCard).toContainText('Standard E')
-    await expect(renamedCard).toContainText('0 notes')
+    await expect(renamedCard).toContainText('1 note')
     await expect(renamedCard).toContainText('BPM')
     await expect(renamedCard).toContainText('s')
 

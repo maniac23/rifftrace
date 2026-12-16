@@ -27,6 +27,7 @@ from app.models.project import (
     TimeSignature,
     Tuning,
 )
+from app.services.analysis import analyze_transcription
 from app.services.audio import (
     MAX_DURATION_SECONDS,
     MAX_UPLOAD_BYTES,
@@ -38,8 +39,8 @@ from app.services.audio import (
     validate_audio_filename,
     validate_duration,
 )
-from app.services.measures import derive_measures
 from app.services.tempo import TempoDetector
+from app.services.transcription import Transcriber
 from app.services.transcription_runtime import detect_transcription_runtime
 from app.services.tunings import BUILTIN_TUNING_IDS, builtin_tuning, default_tuning
 from app.storage.projects import ProjectStore
@@ -283,6 +284,7 @@ async def create_project(
 
     store: ProjectStore = request.app.state.store
     tempo_detector: TempoDetector = request.app.state.tempo_detector
+    transcriber: Transcriber = request.app.state.transcriber
     project_id = ProjectStore.new_project_id()
     upload_path = store.temp_upload_path()
     try:
@@ -303,8 +305,15 @@ async def create_project(
 
         with store.staging_directory(project_id) as staging:
             normalized_path = staging / "source.wav"
-            await run_in_threadpool(normalize_audio, upload_path, normalized_path)
-            normalized_duration = await run_in_threadpool(probe_duration_seconds, normalized_path)
+            try:
+                await run_in_threadpool(normalize_audio, upload_path, normalized_path)
+                normalized_duration = await run_in_threadpool(
+                    probe_duration_seconds, normalized_path
+                )
+            except ApiError:
+                raise
+            except Exception:
+                raise ApiError("ANALYSIS_FAILED") from None
             if normalized_duration > MAX_DURATION_SECONDS:
                 raise ApiError("AUDIO_TOO_LONG")
             rounded_duration = round(normalized_duration, 3)
@@ -318,6 +327,20 @@ async def create_project(
                     resolved_tempo = await run_in_threadpool(tempo_detector, normalized_path)
                 except Exception:
                     raise ApiError("ANALYSIS_FAILED") from None
+
+            try:
+                notes, measures = await run_in_threadpool(
+                    analyze_transcription,
+                    normalized_path,
+                    transcriber,
+                    resolved_analysis,
+                    resolved_tempo,
+                    resolved_quantization,
+                    resolved_tuning,
+                    resolved_time_signature,
+                )
+            except Exception:
+                raise ApiError("ANALYSIS_FAILED") from None
 
             timestamp = _utc_now_iso()
             project = Project(
@@ -338,8 +361,8 @@ async def create_project(
                 tuning=resolved_tuning,
                 quantization=resolved_quantization,
                 analysis=resolved_analysis,
-                measures=derive_measures([], resolved_time_signature),
-                notes=[],
+                measures=measures,
+                notes=notes,
             )
             try:
                 store.finalize_project(project, staging)

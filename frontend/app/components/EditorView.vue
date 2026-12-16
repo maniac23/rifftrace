@@ -150,34 +150,55 @@ const metadata = computed(() => {
                 Editor
               </span>
             </div>
+            <div
+              v-if="project.notes.length > 0"
+              class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-4"
+              data-testid="transcription-summary"
+            >
+              <p class="text-[13px] font-medium text-text-primary">
+                {{ project.notes.length }}
+                {{ project.notes.length === 1 ? 'note' : 'notes' }} analyzed
+              </p>
+              <p class="mt-1 text-xs leading-relaxed text-text-muted">
+                Spans
+                {{ project.measures.length }}
+                {{ project.measures.length === 1 ? 'measure' : 'measures' }}. Review pitch,
+                confidence, origin, review state, and flags in the Inspector Note List.
+              </p>
+            </div>
             <EmptyState
+              v-else
               :icon="Flag"
               compact
-              title="No notes in this project yet"
-              :description="`Saved with ${project.measures.length} ${project.measures.length === 1 ? 'measure' : 'measures'} and ${project.notes.length} notes. Transcription and editing will build on this project.`"
+              title="No notes detected"
+              :description="`Analysis found no notes in this audio. The project is saved with ${project.measures.length} ${project.measures.length === 1 ? 'measure' : 'measures'} and is ready for editing.`"
             />
           </section>
 
-          <section class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4" aria-labelledby="metadata-heading">
-            <h2 id="metadata-heading" class="mb-3 text-sm font-semibold text-text-primary">
-              Project metadata
-            </h2>
-            <dl class="flex flex-col gap-2.5">
-              <div
-                v-for="item in metadata"
-                :key="item.label"
-                class="grid min-w-0 grid-cols-[minmax(0,96px)_minmax(0,1fr)] gap-2 border-b border-border-subtle pb-2.5 last:border-b-0 last:pb-0"
-              >
-                <dt class="text-xs text-text-muted">{{ item.label }}</dt>
-                <dd
-                  class="min-w-0 break-words text-xs text-text-primary"
-                  :data-testid="item.testId"
+          <div class="flex min-w-0 flex-col gap-4">
+            <InspectorPanel :notes="project.notes" />
+
+            <section class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4" aria-labelledby="metadata-heading">
+              <h2 id="metadata-heading" class="mb-3 text-sm font-semibold text-text-primary">
+                Project metadata
+              </h2>
+              <dl class="flex flex-col gap-2.5">
+                <div
+                  v-for="item in metadata"
+                  :key="item.label"
+                  class="grid min-w-0 grid-cols-[minmax(0,96px)_minmax(0,1fr)] gap-2 border-b border-border-subtle pb-2.5 last:border-b-0 last:pb-0"
                 >
-                  {{ item.value }}
-                </dd>
-              </div>
-            </dl>
-          </section>
+                  <dt class="text-xs text-text-muted">{{ item.label }}</dt>
+                  <dd
+                    class="min-w-0 break-words text-xs text-text-primary"
+                    :data-testid="item.testId"
+                  >
+                    {{ item.value }}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          </div>
         </div>
       </template>
 

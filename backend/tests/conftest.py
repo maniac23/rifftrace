@@ -5,14 +5,73 @@ import math
 import struct
 import wave
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.models.project import Tempo
+from app.models.project import AnalysisSettings, Tempo
+from app.services.transcription import TranscribedNote
+
+
+@dataclass(frozen=True)
+class TranscriberCall:
+    wav_path: Path
+    analysis: AnalysisSettings
+    existed: bool
+
+
+@dataclass
+class FixtureTranscriber:
+    events: list[TranscribedNote] = field(default_factory=list)
+    calls: list[TranscriberCall] = field(default_factory=list)
+
+    def __call__(self, wav_path: Path, analysis: AnalysisSettings) -> list[TranscribedNote]:
+        self.calls.append(
+            TranscriberCall(wav_path=wav_path, analysis=analysis, existed=wav_path.exists())
+        )
+        return list(self.events)
+
+
+def transcribed_note(
+    pitch: int,
+    start_seconds: float,
+    end_seconds: float,
+    confidence: float = 0.9,
+) -> TranscribedNote:
+    return TranscribedNote(
+        pitch=pitch,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        confidence=confidence,
+    )
+
+
+def make_harmonic_stack_wav_bytes() -> bytes:
+    sample_rate = 44100
+    samples = np.zeros(0, dtype=np.float64)
+    for frequency, duration in ((164.81, 0.85), (196.00, 0.85), (220.00, 0.85)):
+        times = np.arange(int(sample_rate * duration), dtype=np.float64) / sample_rate
+        tone = sum(
+            (1.0 / harmonic**1.5) * np.sin(2 * math.pi * frequency * harmonic * times)
+            for harmonic in range(1, 6)
+        )
+        attack = np.minimum(1.0, times / 0.01)
+        release = np.minimum(1.0, (duration - times) / 0.03)
+        samples = np.concatenate([samples, tone * attack * release * np.exp(-2.5 * times)])
+    samples = samples / np.max(np.abs(samples)) * 0.7
+    pcm = (samples * 32767).astype("<i2")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(pcm.tobytes())
+    return buffer.getvalue()
 
 
 def make_wav_bytes(duration_seconds: float = 1.0, frequency: float = 220.0) -> bytes:
@@ -44,8 +103,17 @@ def data_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def app(data_dir: Path):
-    return create_app(data_dir=data_dir, tempo_detector=fake_tempo_detector)
+def transcriber() -> FixtureTranscriber:
+    return FixtureTranscriber()
+
+
+@pytest.fixture
+def app(data_dir: Path, transcriber: FixtureTranscriber):
+    return create_app(
+        data_dir=data_dir,
+        tempo_detector=fake_tempo_detector,
+        transcriber=transcriber,
+    )
 
 
 @pytest.fixture
