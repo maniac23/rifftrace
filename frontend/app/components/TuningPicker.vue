@@ -14,6 +14,7 @@ import { tuningSequence } from '~/lib/music'
 import type { Tuning } from '~/types/project'
 
 const store = useStudioStore()
+const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const open = ref(false)
 const customOpen = ref(false)
 
@@ -50,8 +51,8 @@ function applyCustom(next: Tuning) {
 </script>
 
 <template>
-  <div v-if="tuning" class="space-y-2">
-    <div class="flex items-center justify-between gap-2">
+  <div v-if="tuning" :class="props.compact ? '' : 'space-y-2'">
+    <div v-if="!props.compact" class="flex items-center justify-between gap-2">
       <h3 class="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary">
         Tuning
       </h3>
@@ -62,16 +63,24 @@ function applyCustom(next: Tuning) {
       <PopoverTrigger as-child>
         <button
           type="button"
-          class="flex h-8 w-full items-center justify-between gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken px-2.5 text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus data-[state=open]:border-accent"
+          class="flex w-full items-center justify-between gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken text-left transition-colors hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus data-[state=open]:border-accent"
+          :class="props.compact ? 'h-7 rounded-[var(--rt-radius-sm)] px-2' : 'h-8 px-2.5'"
           :aria-label="`Tuning: ${tuning.name}, ${sequence(tuning)}. Change tuning`"
+          :title="props.compact ? `${tuning.name} · ${sequence(tuning)}` : undefined"
         >
           <span class="flex min-w-0 items-center gap-2">
-            <span class="truncate text-[12.5px] font-medium text-text-primary">{{ tuning.name }}</span>
-            <span class="rt-numeric hidden truncate text-[11px] text-text-muted sm:inline">
+            <span
+              class="truncate font-medium text-text-primary"
+              :class="props.compact ? 'text-xs' : 'text-[12.5px]'"
+            >{{ tuning.name }}</span>
+            <span
+              v-if="!props.compact"
+              class="rt-numeric hidden truncate text-[11px] text-text-muted sm:inline"
+            >
               {{ sequence(tuning) }}
             </span>
           </span>
-          <ChevronDown :size="14" class="shrink-0 text-text-muted" />
+          <ChevronDown :size="13" class="shrink-0 text-text-muted" />
         </button>
       </PopoverTrigger>
 
@@ -126,7 +135,7 @@ function applyCustom(next: Tuning) {
       </PopoverPortal>
     </PopoverRoot>
 
-    <p class="text-helper text-text-muted">
+    <p v-if="!props.compact" class="text-helper text-text-muted">
       Changing tuning keeps each note's pitch and timing. Locked positions that no longer fit are
       unlocked, and automatic string and fret choices are made again.
     </p>

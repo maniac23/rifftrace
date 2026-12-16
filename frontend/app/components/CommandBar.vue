@@ -21,6 +21,9 @@ import { useStudioStore } from '~/stores/studio'
 import { SHORTCUT_GROUPS } from '~/lib/shortcuts'
 
 const store = useStudioStore()
+const commandLayout = computed(
+  () => store.view === 'editor' && !!store.activeProject && store.commandBarPrototype === 'command',
+)
 
 const themeLabel = computed(() =>
   store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
@@ -43,9 +46,14 @@ const visibleShortcutGroups = computed(() =>
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface-default px-2.5 sm:px-3"
+    class="flex shrink-0 items-center justify-between gap-x-2 gap-y-1 border-b border-border-subtle bg-surface-default px-2.5 sm:px-3"
+    :class="
+      commandLayout
+        ? 'min-h-12 flex-wrap py-1.5 min-[1280px]:h-12 min-[1280px]:flex-nowrap min-[1280px]:py-0'
+        : 'h-12 gap-3'
+    "
   >
-    <div class="flex min-w-0 items-center gap-1.5">
+    <div class="order-1 flex min-w-0 items-center gap-1.5">
       <button
         id="command-bar-home"
         type="button"
@@ -58,18 +66,26 @@ const visibleShortcutGroups = computed(() =>
         >
           <AudioWaveform :size="16" :stroke-width="2.2" aria-hidden="true" />
         </span>
-        <span class="hidden text-[13px] font-semibold tracking-[-0.01em] text-text-primary sm:inline">
+        <span
+          class="font-semibold tracking-[-0.01em] text-text-primary"
+          :class="commandLayout ? 'hidden text-[13px] min-[1360px]:inline' : 'hidden text-[13px] sm:inline'"
+        >
           RiffTrace
         </span>
       </button>
 
       <span
+        v-if="!commandLayout"
         class="hidden h-5 items-center rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted md:inline-flex"
       >
         Prototype
       </span>
 
-      <span class="mx-1 hidden h-5 w-px bg-border-subtle sm:block" aria-hidden="true" />
+      <span
+        class="mx-1 h-5 w-px bg-border-subtle"
+        :class="commandLayout ? 'hidden min-[1360px]:block' : 'hidden sm:block'"
+        aria-hidden="true"
+      />
 
       <template v-if="store.view === 'library'">
         <span class="flex items-center gap-1.5 text-[13px] text-text-secondary">
@@ -82,22 +98,41 @@ const visibleShortcutGroups = computed(() =>
         <button
           type="button"
           class="hidden h-8 items-center gap-1 rounded-[var(--rt-radius-sm)] px-1.5 text-xs text-text-muted transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised hover:text-text-primary lg:inline-flex"
+          :aria-label="commandLayout ? 'Back to library' : undefined"
           @click="store.goToLibrary()"
         >
           <ChevronLeft :size="13" :stroke-width="2" aria-hidden="true" />
-          Library
+          <span v-if="!commandLayout">Library</span>
         </button>
         <span class="hidden text-text-muted lg:inline" aria-hidden="true">/</span>
-        <span class="truncate text-[13px] font-medium text-text-primary" :title="store.activeProject.title">
+        <span
+          class="truncate text-[13px] font-medium text-text-primary"
+          :class="commandLayout ? 'max-w-[140px] min-[1360px]:max-w-[170px]' : ''"
+          :title="
+            commandLayout
+              ? `${store.activeProject.title} · ${store.activeProject.artist} · ${store.activeProject.audioFile} · ${Math.round(store.activeProject.durationSeconds)}s`
+              : store.activeProject.title
+          "
+        >
           {{ store.activeProject.title }}
         </span>
 
         <!-- One global transcription status: type-aware chips (never a single amber blob). -->
-        <FlagSummary class="ml-1 hidden sm:flex" />
+        <span
+          class="ml-1"
+          :class="commandLayout ? 'hidden min-[1536px]:flex' : 'hidden sm:flex'"
+        >
+          <FlagSummary />
+        </span>
       </template>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1 sm:gap-1.5">
+    <CommandBarMusical v-if="commandLayout" />
+
+    <div
+      class="flex shrink-0 items-center gap-1 sm:gap-1.5"
+      :class="commandLayout ? 'order-2 min-[1280px]:order-3' : ''"
+    >
       <template v-if="store.view === 'editor' && store.activeProject">
         <Tooltip :content="undoLabel" side="bottom">
           <IconButton
@@ -131,7 +166,7 @@ const visibleShortcutGroups = computed(() =>
           @click="store.styleguideOpen = true"
         >
           <Palette :size="15" :stroke-width="2" aria-hidden="true" />
-          <span class="hidden xl:inline">Design system</span>
+          <span :class="commandLayout ? 'hidden' : 'hidden xl:inline'">Design system</span>
         </Button>
       </Tooltip>
 

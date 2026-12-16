@@ -15,11 +15,17 @@ const store = useStudioStore()
 const project = computed(() => store.activeProject)
 const scenarioMeta = computed(() => SCENARIO_META[store.scenario])
 const settingsCollapsed = ref(false)
+const commandLayout = computed(() => store.commandBarPrototype === 'command')
 const settingsSummary = computed(() => {
   const active = project.value
   if (!active) return ''
   const quantize = active.quantization.enabled ? `Quantize ${active.quantization.grid}` : 'Quantize off'
   return `${active.tuning.name} · ${active.tempo} BPM · ${active.timeSignature.numerator}/${active.timeSignature.denominator} · ${quantize}`
+})
+const analysisSummary = computed(() => {
+  const active = project.value
+  if (!active) return ''
+  return `Confidence ${Math.round(active.analysis.confidenceThreshold * 100)}% · shortest ${active.analysis.minNoteMs} ms`
 })
 
 function expandInspector() {
@@ -36,7 +42,7 @@ function expandInspector() {
         :data-inspector-collapsed="store.inspectorCollapsed ? 'true' : 'false'"
       >
         <div class="min-w-0 space-y-3 pb-6">
-          <header class="flex flex-wrap items-start justify-between gap-2">
+          <header v-if="!commandLayout" class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
               <h1
                 class="truncate text-[19px] font-semibold leading-6 tracking-[-0.015em] text-text-primary"
@@ -103,9 +109,51 @@ function expandInspector() {
             </div>
           </header>
 
+          <template v-else>
+            <div v-if="store.inspectorCollapsed" class="rt-reveal hidden justify-end xl:flex">
+              <Button
+                id="expand-inspector-button"
+                variant="secondary"
+                size="sm"
+                aria-label="Expand Inspector"
+                aria-controls="inspector-panel"
+                :aria-expanded="false"
+                @click="expandInspector"
+              >
+                <PanelRightOpen :size="14" :stroke-width="2" aria-hidden="true" />
+                Inspector
+                <span
+                  v-if="store.flags.total > 0"
+                  class="rt-numeric ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-raised px-1 text-[11px] font-semibold text-text-secondary"
+                >
+                  {{ store.flags.total }}
+                </span>
+              </Button>
+            </div>
+            <div class="flex justify-end xl:hidden">
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label="Open Inspector"
+                aria-controls="inspector-panel"
+                :aria-expanded="store.inspectorOpen"
+                @click="store.inspectorOpen = true"
+              >
+                <PanelRightOpen :size="14" :stroke-width="2" aria-hidden="true" />
+                Inspector
+                <span
+                  v-if="store.flags.total > 0"
+                  class="rt-numeric ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-raised px-1 text-[11px] font-semibold text-text-secondary"
+                >
+                  {{ store.flags.total }}
+                </span>
+              </Button>
+            </div>
+          </template>
+
           <WaveformPlayer />
 
-          <TransportControls />
+          <TransportControls v-if="!commandLayout" />
 
           <TablatureViewport />
 
@@ -129,7 +177,7 @@ function expandInspector() {
                 </span>
                 <span class="flex min-w-0 flex-col">
                   <span class="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-                    Transcription settings
+                    {{ commandLayout ? 'Analysis settings' : 'Transcription settings' }}
                   </span>
                   <span class="text-helper font-normal normal-case tracking-normal text-text-muted">
                     Changes apply to this prototype immediately
@@ -138,14 +186,18 @@ function expandInspector() {
               </h2>
               <div class="flex items-center gap-2">
                 <span class="rt-numeric hidden text-[11px] text-text-muted lg:inline">
-                  {{ settingsSummary }}
+                  {{ commandLayout ? analysisSummary : settingsSummary }}
                 </span>
                 <button
                   type="button"
                   class="group inline-flex h-8 items-center gap-1.5 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-raised px-2 text-[11px] font-medium text-text-secondary transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   :aria-expanded="!settingsCollapsed"
                   aria-controls="transcription-settings-body"
-                  :aria-label="settingsCollapsed ? 'Show transcription settings' : 'Hide transcription settings'"
+                  :aria-label="
+                    settingsCollapsed
+                      ? `Show ${commandLayout ? 'analysis' : 'transcription'} settings`
+                      : `Hide ${commandLayout ? 'analysis' : 'transcription'} settings`
+                  "
                   @click="settingsCollapsed = !settingsCollapsed"
                 >
                   {{ settingsCollapsed ? 'Show' : 'Hide' }}
@@ -168,20 +220,22 @@ function expandInspector() {
               :aria-hidden="settingsCollapsed || undefined"
             >
               <div class="rt-collapse__inner">
-                <div class="pt-3 lg:columns-2 lg:gap-x-6">
-                  <div class="mb-5 break-inside-avoid">
-                    <TuningPicker />
-                  </div>
+                <div :class="commandLayout ? 'max-w-xl pt-3' : 'pt-3 lg:columns-2 lg:gap-x-6'">
+                  <template v-if="!commandLayout">
+                    <div class="mb-5 break-inside-avoid">
+                      <TuningPicker />
+                    </div>
 
-                  <div class="mb-5 break-inside-avoid space-y-4">
-                    <TempoControl />
-                    <div class="h-px bg-border-subtle" />
-                    <TimeSignatureControl />
-                  </div>
+                    <div class="mb-5 break-inside-avoid space-y-4">
+                      <TempoControl />
+                      <div class="h-px bg-border-subtle" />
+                      <TimeSignatureControl />
+                    </div>
 
-                  <div class="mb-5 break-inside-avoid">
-                    <QuantizationControl />
-                  </div>
+                    <div class="mb-5 break-inside-avoid">
+                      <QuantizationControl />
+                    </div>
+                  </template>
 
                   <div class="break-inside-avoid">
                     <AnalysisSettingsPanel />

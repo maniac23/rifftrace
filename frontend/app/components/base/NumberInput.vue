@@ -14,6 +14,7 @@ const props = withDefaults(
     controls?: boolean
     disabled?: boolean
     widthClass?: string
+    size?: 'sm' | 'md'
   }>(),
   {
     min: 0,
@@ -22,6 +23,7 @@ const props = withDefaults(
     controls: false,
     disabled: false,
     widthClass: 'w-14',
+    size: 'md',
   },
 )
 
@@ -80,8 +82,8 @@ watch(
 
 <template>
   <div
-    class="inline-flex h-8 items-stretch overflow-hidden rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken transition-colors focus-within:border-accent"
-    :class="props.disabled ? 'opacity-45' : ''"
+    class="inline-flex items-stretch overflow-hidden rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken transition-colors focus-within:border-accent"
+    :class="[props.size === 'sm' ? 'h-7' : 'h-8', props.disabled ? 'opacity-45' : '']"
   >
     <button
       v-if="props.controls"
@@ -100,8 +102,8 @@ watch(
       :value="props.modelValue"
       :aria-label="props.ariaLabel"
       :disabled="props.disabled"
-      class="rt-numeric min-w-0 bg-transparent px-1.5 text-center text-[13px] text-text-primary outline-none disabled:cursor-not-allowed"
-      :class="props.widthClass"
+      class="rt-numeric min-w-0 bg-transparent px-1.5 text-center text-text-primary outline-none disabled:cursor-not-allowed"
+      :class="[props.widthClass, props.size === 'sm' ? 'text-xs' : 'text-[13px]']"
       @focus="onFocus"
       @keydown.enter.prevent="onEnter"
       @blur="onBlur"

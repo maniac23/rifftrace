@@ -127,6 +127,8 @@ export const useStudioStore = defineStore('studio', () => {
   /** Desktop (xl+) docked Inspector visibility; tablet/mobile use inspectorOpen drawer instead. */
   const inspectorCollapsed = ref(false)
   const prototypeBarCollapsed = ref(false)
+  /** Prototype-only editor chrome comparison: current settings panel vs docs Command Bar. */
+  const commandBarPrototype = ref<'panel' | 'command'>('panel')
   const styleguideOpen = ref(false)
   const exportFormat = ref<ExportFormat | null>(null)
 
@@ -1109,6 +1111,7 @@ export const useStudioStore = defineStore('studio', () => {
     inspectorOpen,
     inspectorCollapsed,
     prototypeBarCollapsed,
+    commandBarPrototype,
     styleguideOpen,
     exportFormat,
     isPlaying,

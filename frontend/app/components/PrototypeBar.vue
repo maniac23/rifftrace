@@ -171,6 +171,41 @@ function setScenario(next: ScenarioId) {
 
       <span class="hidden h-4 w-px bg-border-default sm:block" aria-hidden="true" />
 
+      <div
+        v-if="store.view === 'editor'"
+        class="inline-flex items-center gap-0.5 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken p-0.5"
+        role="group"
+        aria-label="Editor chrome prototype"
+      >
+        <span class="px-1.5 text-[11px] uppercase tracking-[0.06em] text-text-muted">Chrome</span>
+        <button
+          type="button"
+          class="inline-flex h-7 items-center rounded-[3px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+          :class="
+            store.commandBarPrototype === 'panel'
+              ? 'bg-accent text-on-accent'
+              : 'text-text-secondary hover:bg-surface-raised hover:text-text-primary'
+          "
+          :aria-pressed="store.commandBarPrototype === 'panel'"
+          @click="store.commandBarPrototype = 'panel'"
+        >
+          Settings panel
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-7 items-center rounded-[3px] px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
+          :class="
+            store.commandBarPrototype === 'command'
+              ? 'bg-accent text-on-accent'
+              : 'text-text-secondary hover:bg-surface-raised hover:text-text-primary'
+          "
+          :aria-pressed="store.commandBarPrototype === 'command'"
+          @click="store.commandBarPrototype = 'command'"
+        >
+          Docs Command Bar
+        </button>
+      </div>
+
       <button
         type="button"
         class="inline-flex h-7 items-center gap-1.5 rounded-[var(--rt-radius-sm)] px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus"
