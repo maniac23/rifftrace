@@ -34,6 +34,22 @@ Open `http://127.0.0.1:3000/`. The docked **Prototype** bar switches library/upl
 | MIDI / audio tooling | mido 1.3.3, FFmpeg 9.1 |
 | Storage | local JSON project store, single-user |
 
+## Checks
+
+Run the backend and frontend checks with:
+
+```bash
+./scripts/check
+```
+
+Enable the pre-commit hook once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Playwright E2E remains a separate command: `cd frontend && pnpm test:e2e`.
+
 ## Documentation
 
 - [Product spec](docs/product-spec.md)
