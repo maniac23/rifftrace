@@ -4,7 +4,15 @@ import { computed, ref } from 'vue'
 import { countOutOfRangeNotes, formatNoteCountLabel } from '~/lib/notes'
 import type { Note } from '~/lib/schemas'
 
-const props = defineProps<{ notes: Note[] }>()
+const props = withDefaults(
+  defineProps<{
+    notes: Note[]
+    selectedNoteId?: string | null
+  }>(),
+  { selectedNoteId: null },
+)
+
+const emit = defineEmits<{ 'select-note': [noteId: string] }>()
 
 const isCollapsed = ref(false)
 const hasNotes = computed(() => props.notes.length > 0)
@@ -63,7 +71,11 @@ const outOfRangeMessage = computed(() => {
           :message="outOfRangeMessage"
           data-testid="inspector-out-of-range-warning"
         />
-        <NoteList :notes="props.notes" />
+        <NoteList
+          :notes="props.notes"
+          :selected-note-id="props.selectedNoteId"
+          @select-note="emit('select-note', $event)"
+        />
       </template>
     </div>
   </section>

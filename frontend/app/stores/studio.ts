@@ -59,6 +59,12 @@ export const useStudioStore = defineStore('studio', () => {
   const activeProject = ref<Project | null>(null)
   const activeStatus = ref<LoadStatus>(LOAD_STATUS.IDLE)
   const activeError = ref<ApiRequestError | null>(null)
+  const selectedNoteId = ref<string | null>(null)
+  const selectedNote = computed(() => {
+    const noteId = selectedNoteId.value
+    if (!noteId) return null
+    return activeProject.value?.notes.find((note) => note.id === noteId) ?? null
+  })
 
   const uploadStatus = ref<UploadStatus>(UPLOAD_STATUS.IDLE)
   const uploadProgress = ref(0)
@@ -119,18 +125,36 @@ export const useStudioStore = defineStore('studio', () => {
       if (activeProjectId.value !== projectId) return
       activeProject.value = project
       activeStatus.value = LOAD_STATUS.READY
+      syncSelectedNote()
     } catch (error) {
       if (activeProjectId.value !== projectId) return
       activeProject.value = null
+      selectedNoteId.value = null
       activeError.value = toApiError(error)
       activeStatus.value = LOAD_STATUS.ERROR
     }
+  }
+
+  function selectNote(noteId: string | null): void {
+    if (noteId === null) {
+      selectedNoteId.value = null
+      return
+    }
+    const hasNote = activeProject.value?.notes.some((note) => note.id === noteId) ?? false
+    selectedNoteId.value = hasNote ? noteId : null
+  }
+
+  function syncSelectedNote(): void {
+    if (!selectedNoteId.value) return
+    const hasNote = activeProject.value?.notes.some((note) => note.id === selectedNoteId.value)
+    if (!hasNote) selectedNoteId.value = null
   }
 
   function openProject(projectId: string): void {
     view.value = VIEWS.EDITOR
     activeProjectId.value = projectId
     activeProject.value = null
+    selectedNoteId.value = null
     void fetchActiveProject(projectId)
   }
 
@@ -150,6 +174,7 @@ export const useStudioStore = defineStore('studio', () => {
     }
     if (activeProjectId.value === projectId) {
       activeProject.value = updated
+      syncSelectedNote()
     }
     return updated
   }
@@ -159,6 +184,7 @@ export const useStudioStore = defineStore('studio', () => {
     activeProject.value = null
     activeStatus.value = LOAD_STATUS.IDLE
     activeError.value = null
+    selectedNoteId.value = null
   }
 
   async function deleteProject(projectId: string): Promise<void> {
@@ -207,6 +233,7 @@ export const useStudioStore = defineStore('studio', () => {
       activeProject.value = project
       activeStatus.value = LOAD_STATUS.READY
       activeError.value = null
+      selectedNoteId.value = null
       view.value = VIEWS.EDITOR
       void loadProjects()
     } catch (error) {
@@ -231,6 +258,8 @@ export const useStudioStore = defineStore('studio', () => {
     activeProject,
     activeStatus,
     activeError,
+    selectedNoteId,
+    selectedNote,
     uploadStatus,
     uploadProgress,
     uploadFileName,
@@ -240,6 +269,7 @@ export const useStudioStore = defineStore('studio', () => {
     toggleTheme,
     loadProjects,
     openProject,
+    selectNote,
     retryActiveProject,
     renameProject,
     deleteProject,

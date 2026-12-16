@@ -1,0 +1,203 @@
+import type { Note, Project } from './schemas'
+import { midiToNoteName } from './format'
+
+export interface AlphaTexResult {
+  tex: string
+  omittedNotes: Note[]
+  voiceCount: number
+  measureCount: number
+}
+
+export interface AlphaTabNoteTarget {
+  /** alphaTab model string number: 1 is the lowest string. */
+  string: number
+  fret: number
+  /** Quarter-note beat position of the rendered segment. */
+  beat: number
+  isTieDestination?: boolean
+}
+
+// alphaTab numbers strings from the lowest string upward, opposite the Project contract.
+const ALPHATAB_STRING_NUMBER_SUM = 7
+
+const GRID_UNITS_PER_BEAT = 4
+const GRID_UNITS_PER_QUARTER = 16
+const MIN_NOTE_UNITS = 1
+const DEFAULT_MEASURE_COUNT = 1
+const VOICE_COUNT = 1
+const TRACK_NAME = 'Guitar'
+
+const DURATION_STEPS = [
+  { units: 16, value: 1, dots: 0 },
+  { units: 12, value: 2, dots: 1 },
+  { units: 8, value: 2, dots: 0 },
+  { units: 6, value: 4, dots: 1 },
+  { units: 4, value: 4, dots: 0 },
+  { units: 3, value: 8, dots: 1 },
+  { units: 2, value: 8, dots: 0 },
+  { units: 1, value: 16, dots: 0 },
+] as const
+
+type DurationStep = (typeof DURATION_STEPS)[number]
+type NoteSpan = {
+  note: Note
+  startUnits: number
+  endUnits: number
+  string: number
+  fret: number
+}
+
+function beatsToUnits(beats: number): number {
+  return Math.round(beats * GRID_UNITS_PER_BEAT)
+}
+
+function measureUnits(project: Project): number {
+  return (
+    (project.timeSignature.numerator * GRID_UNITS_PER_QUARTER) /
+    project.timeSignature.denominator
+  )
+}
+
+function escapeAlphaTexString(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ')
+}
+
+function compareSpans(a: NoteSpan, b: NoteSpan): number {
+  if (a.string !== b.string) return a.string - b.string
+  if (a.fret !== b.fret) return a.fret - b.fret
+  if (a.note.pitch !== b.note.pitch) return a.note.pitch - b.note.pitch
+  return a.note.id.localeCompare(b.note.id)
+}
+
+function decomposeUnits(units: number): DurationStep[] {
+  const parts: DurationStep[] = []
+  let remaining = units
+  for (const step of DURATION_STEPS) {
+    while (remaining >= step.units) {
+      parts.push(step)
+      remaining -= step.units
+    }
+  }
+  return parts
+}
+
+function durationSuffix(step: DurationStep): string {
+  const dots = step.dots === 0 ? '' : `{${'d'.repeat(step.dots)}}`
+  return `.${step.value}${dots}`
+}
+
+function buildSpans(notes: Note[]): NoteSpan[] {
+  const spans: NoteSpan[] = []
+  for (const note of notes) {
+    if (!note.position) continue
+    const startUnits = Math.max(0, beatsToUnits(note.startBeat))
+    const durationUnits = Math.max(MIN_NOTE_UNITS, beatsToUnits(note.durationBeats))
+    spans.push({
+      note,
+      startUnits,
+      endUnits: startUnits + durationUnits,
+      string: note.position.string,
+      fret: note.position.fret,
+    })
+  }
+  return spans.sort(compareSpans)
+}
+
+function tuningHeader(project: Project): string {
+  const tuning = [...project.tuning.strings]
+    .sort((a, b) => a.string - b.string)
+    .map((entry) => midiToNoteName(entry.openPitch))
+    .join(' ')
+  return `\\tuning (${tuning})`
+}
+
+export function projectToAlphaTex(project: Project): AlphaTexResult {
+  const omittedNotes = project.notes.filter((note) => !note.position)
+  const spans = buildSpans(project.notes)
+  const barUnits = measureUnits(project)
+  const lastEndUnits = spans.reduce((max, span) => Math.max(max, span.endUnits), 0)
+  const derivedMeasures = Math.ceil(lastEndUnits / barUnits)
+  const measureCount = Math.max(
+    DEFAULT_MEASURE_COUNT,
+    project.measures.length,
+    derivedMeasures,
+  )
+  const totalUnits = measureCount * barUnits
+
+  const boundarySet = new Set<number>([0, totalUnits])
+  for (let measureIndex = 0; measureIndex <= measureCount; measureIndex += 1) {
+    boundarySet.add(measureIndex * barUnits)
+  }
+  for (const span of spans) {
+    boundarySet.add(Math.min(span.startUnits, totalUnits))
+    boundarySet.add(Math.min(span.endUnits, totalUnits))
+  }
+  const boundaries = [...boundarySet].sort((a, b) => a - b)
+  const bars: string[][] = Array.from({ length: measureCount }, () => [])
+
+  for (let index = 0; index < boundaries.length - 1; index += 1) {
+    const sliceStart = boundaries[index]!
+    const sliceEnd = boundaries[index + 1]!
+    if (sliceStart >= sliceEnd) continue
+    const barIndex = Math.floor(sliceStart / barUnits)
+    const activeSpans = spans.filter(
+      (span) => span.startUnits < sliceEnd && span.endUnits > sliceStart,
+    )
+    let partStart = sliceStart
+    for (const step of decomposeUnits(sliceEnd - sliceStart)) {
+      const suffix = durationSuffix(step)
+      if (activeSpans.length === 0) {
+        bars[barIndex]!.push(`r${suffix}`)
+      } else {
+        const tokens = activeSpans.map((span) => {
+          const tie = partStart > span.startUnits ? '{t}' : ''
+          return `${span.fret}.${span.string}${tie}`
+        })
+        const body = tokens.length === 1 ? tokens[0]! : `(${tokens.join(' ')})`
+        bars[barIndex]!.push(`${body}${suffix}`)
+      }
+      partStart += step.units
+    }
+  }
+
+  const lines = [
+    `\\title "${escapeAlphaTexString(project.title)}"`,
+    `\\tempo ${project.tempo.bpm}`,
+    `\\ts (${project.timeSignature.numerator} ${project.timeSignature.denominator})`,
+    `\\track "${TRACK_NAME}"`,
+    '\\staff {tabs}',
+    tuningHeader(project),
+    '\\voice',
+    bars.map((beats) => beats.join(' ')).join(' | '),
+  ]
+
+  return {
+    tex: lines.join('\n'),
+    omittedNotes,
+    voiceCount: VOICE_COUNT,
+    measureCount,
+  }
+}
+
+export function findNoteForAlphaTabNote(
+  project: Project,
+  target: AlphaTabNoteTarget,
+): Note | null {
+  const projectString = ALPHATAB_STRING_NUMBER_SUM - target.string
+  const targetUnits = beatsToUnits(target.beat)
+  const candidates = buildSpans(project.notes).filter(
+    (span) =>
+      span.string === projectString &&
+      span.fret === target.fret &&
+      span.startUnits <= targetUnits &&
+      targetUnits < span.endUnits,
+  )
+  if (candidates.length === 0) return null
+
+  const earlierStarts = candidates.filter((span) => span.startUnits < targetUnits)
+  if (target.isTieDestination && earlierStarts.length > 0) {
+    return earlierStarts[0]!.note
+  }
+  const exactStarts = candidates.filter((span) => span.startUnits === targetUnits)
+  return (exactStarts[0] ?? candidates[0])!.note
+}

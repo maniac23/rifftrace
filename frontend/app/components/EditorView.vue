@@ -142,39 +142,51 @@ const metadata = computed(() => {
         </div>
 
         <div class="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-          <section class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4" aria-labelledby="transcription-heading">
-            <div class="mb-3 flex items-center justify-between gap-2">
-              <h2 id="transcription-heading" class="text-sm font-semibold text-text-primary">
-                Transcription
-              </h2>
-              <span class="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
-                Editor
-              </span>
-            </div>
-            <div
-              v-if="project.notes.length > 0"
-              class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-4"
-              data-testid="transcription-summary"
-            >
-              <p class="text-[13px] font-medium text-text-primary">
-                {{ formatNoteCountLabel(project.notes.length) }} analyzed
-              </p>
-              <p class="mt-1 text-xs leading-relaxed text-text-muted">
-                Spans {{ formatMeasureCountLabel(project.measures.length) }}. Review pitch,
-                confidence, origin, review state, and flags in the Inspector Note List.
-              </p>
-            </div>
-            <EmptyState
-              v-else
-              :icon="Flag"
-              compact
-              title="No notes detected"
-              :description="`Analysis found no notes in this audio. The project is saved with ${formatMeasureCountLabel(project.measures.length)} and is ready for editing.`"
+          <div class="flex min-w-0 flex-col gap-4">
+            <TablatureViewport
+              :project="project"
+              :selected-note-id="store.selectedNoteId"
+              @select-note="store.selectNote"
             />
-          </section>
+
+            <section class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4" aria-labelledby="transcription-heading">
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 id="transcription-heading" class="text-sm font-semibold text-text-primary">
+                  Transcription
+                </h2>
+                <span class="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+                  Editor
+                </span>
+              </div>
+              <div
+                v-if="project.notes.length > 0"
+                class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-4"
+                data-testid="transcription-summary"
+              >
+                <p class="text-[13px] font-medium text-text-primary">
+                  {{ formatNoteCountLabel(project.notes.length) }} analyzed
+                </p>
+                <p class="mt-1 text-xs leading-relaxed text-text-muted">
+                  Spans {{ formatMeasureCountLabel(project.measures.length) }}. Review pitch,
+                  confidence, origin, review state, and flags in the Inspector Note List.
+                </p>
+              </div>
+              <EmptyState
+                v-else
+                :icon="Flag"
+                compact
+                title="No notes detected"
+                :description="`Analysis found no notes in this audio. The project is saved with ${formatMeasureCountLabel(project.measures.length)} and is ready for editing.`"
+              />
+            </section>
+          </div>
 
           <div class="flex min-w-0 flex-col gap-4">
-            <InspectorPanel :notes="project.notes" />
+            <InspectorPanel
+              :notes="project.notes"
+              :selected-note-id="store.selectedNoteId"
+              @select-note="store.selectNote"
+            />
 
             <section class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4" aria-labelledby="metadata-heading">
               <h2 id="metadata-heading" class="mb-3 text-sm font-semibold text-text-primary">
