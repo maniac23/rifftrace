@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiRequestError,
+  createNote,
+  deleteNote,
   deleteProject,
   fetchProject,
   fetchProjects,
+  updateNote,
   updateProjectTitle,
 } from '../../app/lib/api'
 import { validateProjectTitle } from '../../app/lib/project'
@@ -184,6 +187,111 @@ describe('typed API client', () => {
       status: 404,
       code: 'PROJECT_NOT_FOUND',
       message: 'Project not found.',
+    })
+  })
+
+  it('creates, updates, and deletes notes with typed project responses', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(project), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      createNote('http://api.test', 'proj_1', {
+        pitch: 64,
+        startBeat: 0,
+        durationBeats: 1,
+        position: { string: 2, fret: 5 },
+      }),
+    ).resolves.toMatchObject({ id: 'proj_1' })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'http://api.test/api/projects/proj_1/notes',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 1,
+          position: { string: 2, fret: 5 },
+        }),
+      }),
+    )
+
+    await expect(
+      updateNote('http://api.test', 'proj_1', 'note/1', {
+        pitch: 62,
+        position: { string: 3, fret: 7, locked: false },
+      }),
+    ).resolves.toMatchObject({ id: 'proj_1' })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'http://api.test/api/projects/proj_1/notes/note%2F1',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          pitch: 62,
+          position: { string: 3, fret: 7, locked: false },
+        }),
+      }),
+    )
+
+    await expect(deleteNote('http://api.test', 'proj_1', 'note/1')).resolves.toMatchObject({
+      id: 'proj_1',
+    })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      'http://api.test/api/projects/proj_1/notes/note%2F1',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('surfaces note validation details and missing-note envelopes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Invalid project settings.',
+              details: ['position.fret: Input should be less than or equal to 24'],
+            },
+          }),
+          { status: 422 },
+        ),
+      ),
+    )
+
+    await expect(
+      updateNote('http://api.test', 'proj_1', 'note_1', {
+        position: { string: 1, fret: 25 },
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      details: ['position.fret: Input should be less than or equal to 24'],
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({ error: { code: 'NOTE_NOT_FOUND', message: 'Note not found.' } }),
+          { status: 404 },
+        ),
+      ),
+    )
+
+    await expect(deleteNote('http://api.test', 'proj_1', 'note_missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOTE_NOT_FOUND',
+      message: 'Note not found.',
     })
   })
 })

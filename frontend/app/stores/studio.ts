@@ -2,11 +2,16 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
   ApiRequestError,
+  createNote,
   createProject,
+  deleteNote as deleteNoteRequest,
   deleteProject as deleteProjectRequest,
   fetchProject,
   fetchProjects,
+  updateNote as updateNoteRequest,
   updateProjectTitle,
+  type NoteCreateInput,
+  type NoteUpdateInput,
 } from '~/lib/api'
 import {
   ERROR_CODES,
@@ -159,19 +164,51 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
-  async function renameProject(projectId: string, title: string): Promise<Project> {
-    const updated = await updateProjectTitle(apiBase, projectId, title)
-    if (projects.value.some((project) => project.id === projectId)) {
+  function applyUpdatedProject(updated: Project): void {
+    if (projects.value.some((project) => project.id === updated.id)) {
       const summary = projectToSummary(updated)
       projects.value = sortByUpdatedAt(
-        projects.value.map((project) => (project.id === projectId ? summary : project)),
+        projects.value.map((project) => (project.id === updated.id ? summary : project)),
       )
     }
-    if (activeProjectId.value === projectId) {
+    if (activeProjectId.value === updated.id) {
       activeProject.value = updated
       syncSelectedNote()
     }
+  }
+
+  async function renameProject(projectId: string, title: string): Promise<Project> {
+    const updated = await updateProjectTitle(apiBase, projectId, title)
+    applyUpdatedProject(updated)
     return updated
+  }
+
+  function requireActiveProjectId(): string {
+    const projectId = activeProject.value?.id ?? activeProjectId.value
+    if (!projectId) throw new Error('Open a project before editing notes.')
+    return projectId
+  }
+
+  async function addNote(input: NoteCreateInput): Promise<void> {
+    const projectId = requireActiveProjectId()
+    const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
+    const updated = await createNote(apiBase, projectId, input)
+    applyUpdatedProject(updated)
+    if (activeProjectId.value !== projectId) return
+    const created = updated.notes.find((note) => !previousIds.has(note.id))
+    if (created) selectedNoteId.value = created.id
+  }
+
+  async function updateNote(noteId: string, input: NoteUpdateInput): Promise<void> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateNoteRequest(apiBase, projectId, noteId, input)
+    applyUpdatedProject(updated)
+  }
+
+  async function deleteNote(noteId: string): Promise<void> {
+    const projectId = requireActiveProjectId()
+    const updated = await deleteNoteRequest(apiBase, projectId, noteId)
+    applyUpdatedProject(updated)
   }
 
   function clearActiveProject(): void {
@@ -266,6 +303,9 @@ export const useStudioStore = defineStore('studio', () => {
     selectNote,
     retryActiveProject,
     renameProject,
+    addNote,
+    updateNote,
+    deleteNote,
     deleteProject,
     goToLibrary,
     uploadFile,

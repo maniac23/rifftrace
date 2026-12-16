@@ -126,6 +126,73 @@ export async function updateProjectTitle(
   return readProjectResponse(response)
 }
 
+export interface NotePositionInput {
+  string: number
+  fret: number
+  locked?: boolean
+}
+
+export interface NoteCreateInput {
+  pitch: number
+  startBeat?: number
+  durationBeats?: number
+  velocity?: number
+  position?: NotePositionInput
+}
+
+export interface NoteUpdateInput {
+  pitch?: number
+  startBeat?: number
+  durationBeats?: number
+  velocity?: number
+  position?: NotePositionInput
+  reviewStatus?: 'confirmed' | 'unreviewed'
+}
+
+function noteUrl(baseUrl: string, projectId: string, noteId?: string): string {
+  const base = `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/notes`
+  return noteId === undefined ? base : `${base}/${encodeURIComponent(noteId)}`
+}
+
+export async function createNote(
+  baseUrl: string,
+  projectId: string,
+  input: NoteCreateInput,
+): Promise<Project> {
+  const response = await request(noteUrl(baseUrl, projectId), {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readProjectResponse(response)
+}
+
+export async function updateNote(
+  baseUrl: string,
+  projectId: string,
+  noteId: string,
+  input: NoteUpdateInput,
+): Promise<Project> {
+  const response = await request(noteUrl(baseUrl, projectId, noteId), {
+    method: 'PATCH',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return readProjectResponse(response)
+}
+
+export async function deleteNote(
+  baseUrl: string,
+  projectId: string,
+  noteId: string,
+): Promise<Project> {
+  const response = await request(noteUrl(baseUrl, projectId, noteId), {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  })
+  return readProjectResponse(response)
+}
+
 export async function deleteProject(baseUrl: string, projectId: string): Promise<void> {
   const response = await request(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}`, {
     method: 'DELETE',

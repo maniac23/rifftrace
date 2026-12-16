@@ -114,7 +114,10 @@ export async function openProjectInEditorWithPatch(
 }
 
 // alphaTab 1.9 renders a `.at-surface` wrapper div with `.at-surface-svg` children; no `.at-viewport`.
-export async function waitForScoreRendered(viewport: Locator): Promise<Locator> {
+export async function waitForScoreRendered(
+  viewport: Locator,
+  minPathCount = MIN_SCORE_PATH_COUNT,
+): Promise<Locator> {
   const scoreSurface = viewport.locator(SCORE_SURFACE_SELECTOR)
   await expect(viewport).toBeVisible()
   await expect(scoreSurface).toBeVisible({ timeout: SCORE_RENDER_TIMEOUT_MS })
@@ -128,6 +131,6 @@ export async function waitForScoreRendered(viewport: Locator): Promise<Locator> 
   })
   await expect
     .poll(async () => viewport.locator('path').count(), { timeout: SCORE_RENDER_TIMEOUT_MS })
-    .toBeGreaterThan(MIN_SCORE_PATH_COUNT)
+    .toBeGreaterThan(minPathCount)
   return scoreSurface
 }

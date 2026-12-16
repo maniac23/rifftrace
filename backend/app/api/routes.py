@@ -19,6 +19,9 @@ from app.models.project import (
     AnalysisSettings,
     AudioMetadata,
     HealthResponse,
+    Note,
+    NoteCreate,
+    NoteUpdate,
     Project,
     ProjectSummary,
     ProjectUpdate,
@@ -38,6 +41,12 @@ from app.services.audio import (
     sanitize_filename,
     validate_audio_filename,
     validate_duration,
+)
+from app.services.notes import (
+    new_note_id,
+    rebuild_project_notes,
+    resolve_requested_position,
+    snap_edit_timing,
 )
 from app.services.tempo import TempoDetector
 from app.services.transcription import Transcriber
@@ -260,6 +269,120 @@ def delete_project(project_id: str, request: Request) -> Response:
     store: ProjectStore = request.app.state.store
     store.delete_project(project_id)
     return Response(status_code=204)
+
+
+@router.post("/projects/{project_id}/notes", response_model=Project)
+def create_note(project_id: str, payload: NoteCreate, request: Request) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    start_beat, duration_beats = snap_edit_timing(
+        payload.startBeat,
+        payload.durationBeats,
+        project.quantization,
+    )
+    note = Note(
+        id=new_note_id(),
+        pitch=payload.pitch,
+        startBeat=start_beat,
+        durationBeats=duration_beats,
+        velocity=payload.velocity,
+        confidence=None,
+        source="user",
+        reviewStatus="unreviewed",
+        editedByUser=True,
+    )
+    if payload.position is not None:
+        sounding_pitch, position = resolve_requested_position(project.tuning, payload.position)
+        note = note.model_copy(update={"pitch": sounding_pitch, "position": position})
+    updated = rebuild_project_notes(
+        project,
+        [*project.notes, note],
+        _next_updated_at(project.updatedAt),
+    )
+    store.save_project(updated)
+    return updated
+
+
+@router.patch("/projects/{project_id}/notes/{note_id}", response_model=Project)
+def update_note(
+    project_id: str,
+    note_id: str,
+    payload: NoteUpdate,
+    request: Request,
+) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    note = next((candidate for candidate in project.notes if candidate.id == note_id), None)
+    if note is None:
+        raise ApiError("NOTE_NOT_FOUND")
+
+    provided = payload.model_fields_set
+    if not provided:
+        raise _validation_error(["body: provide at least one note field."])
+    null_fields = sorted(field for field in provided if getattr(payload, field) is None)
+    if null_fields:
+        raise _validation_error([f"{field}: must not be null." for field in null_fields])
+
+    updates: dict[str, Any] = {}
+    if "reviewStatus" in provided:
+        updates["reviewStatus"] = payload.reviewStatus
+
+    content_fields = {"pitch", "startBeat", "durationBeats", "velocity", "position"}
+    if provided & content_fields:
+        updates["editedByUser"] = True
+        if "velocity" in provided:
+            updates["velocity"] = payload.velocity
+        if "position" in provided:
+            requested_position = payload.position
+            assert requested_position is not None
+            sounding_pitch, position = resolve_requested_position(
+                project.tuning,
+                requested_position,
+            )
+            updates["pitch"] = sounding_pitch
+            updates["position"] = position
+        elif "pitch" in provided:
+            updates["pitch"] = payload.pitch
+            updates["position"] = None
+        if "startBeat" in provided or "durationBeats" in provided:
+            start_beat = payload.startBeat if "startBeat" in provided else note.startBeat
+            duration_beats = (
+                payload.durationBeats if "durationBeats" in provided else note.durationBeats
+            )
+            assert start_beat is not None and duration_beats is not None
+            snapped_start, snapped_duration = snap_edit_timing(
+                start_beat,
+                duration_beats,
+                project.quantization,
+            )
+            updates["startBeat"] = snapped_start
+            updates["durationBeats"] = snapped_duration
+
+    updated_note = note.model_copy(update=updates)
+    notes = [updated_note if candidate.id == note_id else candidate for candidate in project.notes]
+    updated = rebuild_project_notes(
+        project,
+        notes,
+        _next_updated_at(project.updatedAt),
+    )
+    store.save_project(updated)
+    return updated
+
+
+@router.delete("/projects/{project_id}/notes/{note_id}", response_model=Project)
+def delete_note(project_id: str, note_id: str, request: Request) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    if not any(candidate.id == note_id for candidate in project.notes):
+        raise ApiError("NOTE_NOT_FOUND")
+    remaining_notes = [candidate for candidate in project.notes if candidate.id != note_id]
+    updated = rebuild_project_notes(
+        project,
+        remaining_notes,
+        _next_updated_at(project.updatedAt),
+    )
+    store.save_project(updated)
+    return updated
 
 
 @router.post("/projects", response_model=Project, status_code=201)
