@@ -33,6 +33,7 @@ def create_app(
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
     )
     install_exception_handlers(app)
     app.include_router(router)

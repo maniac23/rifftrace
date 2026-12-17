@@ -5,6 +5,7 @@ import {
   createNote,
   deleteNote,
   deleteProject,
+  downloadProjectExport,
   fetchProject,
   fetchProjects,
   restoreProject,
@@ -533,6 +534,70 @@ describe('typed API client', () => {
       code: 'NOTE_NOT_FOUND',
       message: 'Note not found.',
     })
+  })
+})
+
+describe('project exports', () => {
+  it('downloads a MIDI export as a blob using the server attachment filename', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response('MThd', {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/midi',
+          'Content-Disposition': 'attachment; filename="E minor riff.mid"',
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const download = await downloadProjectExport('http://api.test', 'proj_1', 'mid')
+
+    expect(download.filename).toBe('E minor riff.mid')
+    expect(await download.blob.text()).toBe('MThd')
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/projects/proj_1/export?format=mid',
+      expect.objectContaining({
+        headers: { Accept: 'audio/midi' },
+      }),
+    )
+  })
+
+  it('surfaces the canonical error envelope from export endpoints', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Invalid project settings.',
+              details: ['format: must be one of mid, json.'],
+            },
+          }),
+          { status: 422 },
+        ),
+      ),
+    )
+
+    await expect(
+      downloadProjectExport('http://api.test', 'proj_1', 'json'),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid project settings.',
+      details: ['format: must be one of mid, json.'],
+    })
+  })
+
+  it('falls back to a safe filename when the attachment header is missing', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 200 })),
+    )
+
+    const download = await downloadProjectExport('http://api.test', 'proj_1', 'json')
+
+    expect(download.filename).toBe('project.json')
   })
 })
 

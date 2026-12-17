@@ -101,6 +101,7 @@ watch(
         <TimeSignatureControl />
         <QuantizationMenu />
         <TuningPicker />
+        <ExportMenu />
         <PopoverRoot :open="isHelpOpen" @update:open="isHelpOpen = $event">
           <PopoverTrigger as-child>
             <IconButton

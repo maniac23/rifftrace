@@ -1,5 +1,6 @@
 import type { AnalysisThresholds } from '~/lib/analysis'
 import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
+import { fallbackExportFilename, type ProjectExportFormat } from '~/lib/exports'
 import {
   errorEnvelopeSchema,
   projectListSchema,
@@ -329,6 +330,61 @@ export async function deleteProject(baseUrl: string, projectId: string): Promise
   if (!response.ok) {
     throw parseErrorResponse(response.status, await response.text())
   }
+}
+
+export interface ProjectExportDownload {
+  blob: Blob
+  filename: string
+}
+
+function parseAttachmentFilename(header: string | null): string | null {
+  if (!header) return null
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim())
+    } catch {
+      // Fall through to the plain filename parameter when decoding fails.
+    }
+  }
+  const quotedMatch = /filename="((?:\\.|[^"])*)"/i.exec(header)
+  if (quotedMatch?.[1]) {
+    return quotedMatch[1].replace(/\\(.)/g, '$1').trim()
+  }
+  const plainMatch = /filename=([^;]+)/i.exec(header)
+  return plainMatch?.[1]?.trim().replace(/^"|"$/g, '') || null
+}
+
+export async function downloadProjectExport(
+  baseUrl: string,
+  projectId: string,
+  format: ProjectExportFormat,
+): Promise<ProjectExportDownload> {
+  const response = await request(
+    `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/export?format=${format}`,
+    {
+      headers: {
+        Accept: format === 'json' ? 'application/json' : 'audio/midi',
+      },
+    },
+  )
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  let blob: Blob
+  try {
+    blob = await response.blob()
+  } catch {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      'The server returned an invalid export response.',
+    )
+  }
+  const filename =
+    parseAttachmentFilename(response.headers.get('Content-Disposition')) ??
+    fallbackExportFilename(format)
+  return { blob, filename }
 }
 
 export interface CreateProjectCallbacks {

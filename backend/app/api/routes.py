@@ -43,6 +43,7 @@ from app.services.audio import (
     validate_audio_filename,
     validate_duration,
 )
+from app.services.export import export_filename, export_midi, export_project_json
 from app.services.measures import derive_measures
 from app.services.notes import (
     change_project_tuning,
@@ -332,6 +333,37 @@ def list_projects(request: Request) -> list[ProjectSummary]:
 def get_project(project_id: str, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     return store.load_project(project_id)
+
+
+EXPORT_FORMATS = ("mid", "json")
+
+
+@router.get("/projects/{project_id}/export")
+def export_project(
+    project_id: str,
+    request: Request,
+    format: str | None = None,
+) -> Response:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    if format not in EXPORT_FORMATS:
+        raise _validation_error([f"format: must be one of {', '.join(EXPORT_FORMATS)}."])
+
+    if format == "mid":
+        content = export_midi(project)
+        media_type = "audio/midi"
+        extension = "mid"
+    else:
+        content = export_project_json(project)
+        media_type = "application/json"
+        extension = "json"
+
+    filename = export_filename(project.title, extension)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 AUDIO_CHUNK_SIZE = 64 * 1024

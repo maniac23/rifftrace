@@ -7,6 +7,7 @@ import {
   createProject,
   deleteNote as deleteNoteRequest,
   deleteProject as deleteProjectRequest,
+  downloadProjectExport as downloadProjectExportRequest,
   fetchProject,
   fetchProjects,
   quantizeProject as quantizeProjectRequest,
@@ -19,8 +20,10 @@ import {
   type AnalyzeProjectInput,
   type NoteCreateInput,
   type NoteUpdateInput,
+  type ProjectExportDownload,
   type TuningChangeInput,
 } from '~/lib/api'
+import type { ProjectExportFormat } from '~/lib/exports'
 import {
   ERROR_CODES,
   HTTP_STATUS,
@@ -586,6 +589,11 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
+  async function exportProject(format: ProjectExportFormat): Promise<ProjectExportDownload> {
+    const projectId = requireActiveProjectId()
+    return downloadProjectExportRequest(apiBase, projectId, format)
+  }
+
   return {
     view,
     theme,
@@ -632,5 +640,6 @@ export const useStudioStore = defineStore('studio', () => {
     goToLibrary,
     uploadFile,
     retryUpload,
+    exportProject,
   }
 })
