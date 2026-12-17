@@ -8,6 +8,7 @@ import {
   deleteProject as deleteProjectRequest,
   fetchProject,
   fetchProjects,
+  quantizeProject as quantizeProjectRequest,
   updateNote as updateNoteRequest,
   updateProjectSettings,
   updateProjectTitle,
@@ -24,7 +25,12 @@ import {
   type Theme,
 } from '~/lib/constants'
 import { projectToSummary } from '~/lib/project'
-import type { Project, ProjectSummary, TimeSignature } from '~/lib/schemas'
+import type {
+  Project,
+  ProjectSummary,
+  QuantizationSettings,
+  TimeSignature,
+} from '~/lib/schemas'
 import { validateAudioUpload } from '~/lib/upload'
 
 const VIEWS = { LIBRARY: 'library', EDITOR: 'editor' } as const
@@ -215,6 +221,20 @@ export const useStudioStore = defineStore('studio', () => {
     return updated
   }
 
+  async function changeQuantization(quantization: QuantizationSettings): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateProjectSettings(apiBase, projectId, { quantization })
+    applyUpdatedProject(updated)
+    return updated
+  }
+
+  async function quantizeProject(quantization: QuantizationSettings): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await quantizeProjectRequest(apiBase, projectId, quantization)
+    applyUpdatedProject(updated)
+    return updated
+  }
+
   async function addNote(input: NoteCreateInput): Promise<void> {
     const projectId = requireActiveProjectId()
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
@@ -332,6 +352,8 @@ export const useStudioStore = defineStore('studio', () => {
     changeTuning,
     changeTempo,
     changeTimeSignature,
+    changeQuantization,
+    quantizeProject,
     addNote,
     updateNote,
     deleteNote,

@@ -83,7 +83,7 @@ Rules:
 | App shell | `AppShell`, `CommandBar` | |
 | Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `UploadDropzone`, `EmptyState` | |
 | Editor | `TablatureViewport`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer`, `TransportControls` |
-| Musical controls | `TempoControl`, `TimeSignatureControl`, `TuningPicker`, `CustomTuningDialog` | `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` |
+| Musical controls | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `TuningPicker`, `CustomTuningDialog` | `CommandBarMusical`, `AnalysisSettingsPanel` |
 | Export | | `ExportMenu` |
 | Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |

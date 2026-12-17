@@ -73,6 +73,7 @@ const editorNotes = computed(() =>
       <template v-if="store.view === 'editor' && store.activeProject">
         <TempoControl />
         <TimeSignatureControl />
+        <QuantizationMenu />
         <TuningPicker />
       </template>
       <div

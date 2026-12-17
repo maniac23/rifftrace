@@ -86,6 +86,13 @@ class QuantizationSettings(ApiModel):
     enabled: bool = True
     grid: Grid = "1/16"
 
+    @field_validator("enabled", mode="before")
+    @classmethod
+    def require_boolean(cls, value: object) -> object:
+        if not isinstance(value, bool):
+            raise ValueError("enabled must be a boolean")
+        return value
+
 
 DEFAULT_QUANTIZATION = QuantizationSettings()
 
@@ -265,6 +272,7 @@ class ProjectUpdate(ApiModel):
     title: str | None = None
     tempo: JsonValue = None
     timeSignature: JsonValue = None
+    quantization: JsonValue = None
 
 
 class ProjectSummary(ApiModel):

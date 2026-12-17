@@ -7,6 +7,7 @@ import {
   type Position,
   type Project,
   type ProjectSummary,
+  type QuantizationSettings,
   type Tempo,
   type TimeSignature,
   type Tuning,
@@ -123,6 +124,7 @@ export type ProjectSettingsUpdate = {
   title?: string
   tempo?: Pick<Tempo, 'bpm'> & { source: 'manual' }
   timeSignature?: TimeSignature
+  quantization?: QuantizationSettings
 }
 
 export async function updateProjectSettings(
@@ -135,6 +137,22 @@ export async function updateProjectSettings(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
   })
+  return readProjectResponse(response)
+}
+
+export async function quantizeProject(
+  baseUrl: string,
+  projectId: string,
+  quantization: QuantizationSettings,
+): Promise<Project> {
+  const response = await request(
+    `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/quantize`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(quantization),
+    },
+  )
   return readProjectResponse(response)
 }
 

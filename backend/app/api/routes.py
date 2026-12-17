@@ -245,6 +245,17 @@ def _resolve_time_signature(raw: str | None) -> TimeSignature:
     return _validate_time_signature_value(merged)
 
 
+def _validate_quantization_value(parsed: Any) -> QuantizationSettings:
+    if not isinstance(parsed, dict):
+        raise _validation_error(["quantization: must be an object."])
+    if set(parsed) - {"enabled", "grid"}:
+        raise _validation_error(["quantization: contains unknown fields."])
+    missing = [field for field in ("enabled", "grid") if field not in parsed]
+    if missing:
+        raise _validation_error([f"quantization.{field}: Field required" for field in missing])
+    return _validate_model(QuantizationSettings, parsed, "quantization")
+
+
 def _resolve_quantization(raw: str | None) -> QuantizationSettings:
     if raw is None or raw.strip() == "":
         return DEFAULT_QUANTIZATION.model_copy()
@@ -309,6 +320,10 @@ def update_project(project_id: str, payload: ProjectUpdate, request: Request) ->
         resolved_time_signature = _validate_time_signature_value(payload.timeSignature)
         updates["timeSignature"] = resolved_time_signature
         updates["measures"] = derive_measures(project.notes, resolved_time_signature)
+    if "quantization" in provided:
+        if payload.quantization is None:
+            raise _validation_error(["quantization: must not be null."])
+        updates["quantization"] = _validate_quantization_value(payload.quantization)
 
     updates["updatedAt"] = _next_updated_at(project.updatedAt)
     updated = project.model_copy(update=updates)
@@ -330,6 +345,32 @@ def update_project_tuning(
         resolved_tuning,
         _next_updated_at(project.updatedAt),
     )
+    store.save_project(updated)
+    return updated
+
+
+@router.post("/projects/{project_id}/quantize", response_model=Project)
+def quantize_project(
+    project_id: str,
+    request: Request,
+    payload: Annotated[Any, Body()],
+) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    settings = _validate_quantization_value(payload)
+    updated_at = _next_updated_at(project.updatedAt)
+    with_settings = project.model_copy(update={"quantization": settings})
+    if not settings.enabled:
+        updated = with_settings.model_copy(update={"updatedAt": updated_at})
+        store.save_project(updated)
+        return updated
+    snapped_notes = []
+    for note in project.notes:
+        start_beat, duration_beats = snap_edit_timing(note.startBeat, note.durationBeats, settings)
+        snapped_notes.append(
+            note.model_copy(update={"startBeat": start_beat, "durationBeats": duration_beats})
+        )
+    updated = rebuild_project_notes(with_settings, snapped_notes, updated_at)
     store.save_project(updated)
     return updated
 
