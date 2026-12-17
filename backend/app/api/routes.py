@@ -43,7 +43,13 @@ from app.services.audio import (
     validate_audio_filename,
     validate_duration,
 )
-from app.services.export import export_filename, export_midi, export_project_json
+from app.services.export import (
+    export_ascii_tab,
+    export_filename,
+    export_midi,
+    export_musicxml,
+    export_project_json,
+)
 from app.services.measures import derive_measures
 from app.services.notes import (
     change_project_tuning,
@@ -335,7 +341,7 @@ def get_project(project_id: str, request: Request) -> Project:
     return store.load_project(project_id)
 
 
-EXPORT_FORMATS = ("mid", "json")
+EXPORT_FORMATS = ("mid", "musicxml", "ascii", "json")
 
 
 @router.get("/projects/{project_id}/export")
@@ -353,6 +359,14 @@ def export_project(
         content = export_midi(project)
         media_type = "audio/midi"
         extension = "mid"
+    elif format == "musicxml":
+        content = export_musicxml(project)
+        media_type = "application/vnd.recordare.musicxml+xml"
+        extension = "musicxml"
+    elif format == "ascii":
+        content = export_ascii_tab(project)
+        media_type = "text/plain; charset=utf-8"
+        extension = "txt"
     else:
         content = export_project_json(project)
         media_type = "application/json"

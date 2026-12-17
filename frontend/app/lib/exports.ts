@@ -1,4 +1,4 @@
-export const EXPORT_FORMATS = ['mid', 'json'] as const
+export const EXPORT_FORMATS = ['musicxml', 'ascii', 'mid', 'json'] as const
 
 export type ProjectExportFormat = (typeof EXPORT_FORMATS)[number]
 
@@ -10,9 +10,30 @@ export interface ProjectExportOption {
   description: string
 }
 
-export const EXPORT_GROUP_LABEL = 'Data & interchange'
+export type ProjectExportGroupId = 'score' | 'data'
+
+export interface ProjectExportGroup {
+  id: ProjectExportGroupId
+  label: string
+  options: readonly ProjectExportOption[]
+}
 
 export const EXPORT_OPTIONS: readonly ProjectExportOption[] = [
+  {
+    format: 'musicxml',
+    label: 'MusicXML',
+    extension: '.musicxml',
+    mediaType: 'application/vnd.recordare.musicxml+xml',
+    description:
+      'MusicXML 4.0 tablature with tuning, measures, and all notes including unpositioned pitches.',
+  },
+  {
+    format: 'ascii',
+    label: 'ASCII tablature',
+    extension: '.txt',
+    mediaType: 'text/plain',
+    description: 'Deterministic six-line tablature with an unpositioned-notes footer.',
+  },
   {
     format: 'mid',
     label: 'MIDI',
@@ -29,6 +50,23 @@ export const EXPORT_OPTIONS: readonly ProjectExportOption[] = [
   },
 ]
 
+export const EXPORT_GROUPS: readonly ProjectExportGroup[] = [
+  {
+    id: 'score',
+    label: 'Score & tablature',
+    options: EXPORT_OPTIONS.filter((option) =>
+      option.format === 'musicxml' || option.format === 'ascii',
+    ),
+  },
+  {
+    id: 'data',
+    label: 'Data & interchange',
+    options: EXPORT_OPTIONS.filter((option) =>
+      option.format === 'mid' || option.format === 'json',
+    ),
+  },
+]
+
 export function exportOption(format: ProjectExportFormat): ProjectExportOption {
   const option = EXPORT_OPTIONS.find((candidate) => candidate.format === format)
   if (!option) throw new Error(`Unknown export format: ${format}`)
@@ -36,5 +74,5 @@ export function exportOption(format: ProjectExportFormat): ProjectExportOption {
 }
 
 export function fallbackExportFilename(format: ProjectExportFormat): string {
-  return `project.${format}`
+  return `project${exportOption(format).extension}`
 }

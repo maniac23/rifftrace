@@ -1,0 +1,368 @@
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+from fastapi.testclient import TestClient
+
+from app.models.project import (
+    AnalysisSettings,
+    AudioMetadata,
+    Measure,
+    Note,
+    Position,
+    Project,
+    QuantizationSettings,
+    Tempo,
+    TimeSignature,
+    Tuning,
+    TuningString,
+)
+from app.services.export import export_ascii_tab, export_musicxml
+from app.services.projection import (
+    beats_to_units,
+    build_notation_projection,
+    decompose_units,
+    round_beat_to_notation_grid,
+)
+
+STANDARD_TUNING = Tuning(
+    id="standard",
+    name="Standard",
+    strings=[
+        TuningString(string=6, openPitch=40),
+        TuningString(string=5, openPitch=45),
+        TuningString(string=4, openPitch=50),
+        TuningString(string=3, openPitch=55),
+        TuningString(string=2, openPitch=59),
+        TuningString(string=1, openPitch=64),
+    ],
+)
+
+
+def _note(
+    note_id: str,
+    pitch: int,
+    start_beat: float,
+    duration_beats: float,
+    *,
+    string: int | None = None,
+    fret: int | None = None,
+    flags: list[str] | None = None,
+) -> Note:
+    position = (
+        Position(string=string, fret=fret) if string is not None and fret is not None else None
+    )
+    return Note(
+        id=note_id,
+        pitch=pitch,
+        startBeat=start_beat,
+        durationBeats=duration_beats,
+        velocity=100,
+        confidence=0.9,
+        source="detected",
+        reviewStatus="unreviewed",
+        editedByUser=False,
+        position=position,
+        flags=flags or [],
+    )
+
+
+def _project(
+    notes: list[Note],
+    *,
+    measures: list[Measure] | None = None,
+    time_signature: TimeSignature | None = None,
+    bpm: float = 108,
+    tuning: Tuning | None = None,
+    title: str = "Projection matrix",
+) -> Project:
+    return Project(
+        id="proj_fixture",
+        title=title,
+        createdAt="2026-01-01T00:00:00.000Z",
+        updatedAt="2026-01-01T00:00:00.000Z",
+        audio=AudioMetadata(
+            originalFilename="riff.wav",
+            mimeType="audio/wav",
+            durationSec=4.0,
+        ),
+        tempo=Tempo(bpm=bpm, source="manual", confidence=None),
+        timeSignature=time_signature or TimeSignature(numerator=4, denominator=4),
+        tuning=tuning or STANDARD_TUNING,
+        quantization=QuantizationSettings(),
+        analysis=AnalysisSettings(),
+        measures=measures or [],
+        notes=notes,
+    )
+
+
+def _matrix_project() -> Project:
+    notes = [
+        _note("tiny", 65, 0.0, 0.01, string=5, fret=0),
+        _note("fractional", 62, 1 / 3, 1 / 6, string=3, fret=2),
+        _note("chord_low", 64, 1.0, 1.0, string=2, fret=3),
+        _note("chord_high", 67, 1.0, 1.0, string=1, fret=0),
+        _note(
+            "unpositioned",
+            35,
+            2.0,
+            0.5,
+            flags=["out-of-range"],
+        ),
+        _note("tie_across_bar", 60, 3.5, 1.5, string=4, fret=5),
+    ]
+    return _project(notes)
+
+
+def _note_children(measure: ET.Element) -> list[ET.Element]:
+    return measure.findall("note")
+
+
+def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> None:
+    assert beats_to_units(1 / 3) == 1
+    assert beats_to_units(0.51) == 2
+    assert round_beat_to_notation_grid(1 / 3) == 0.25
+    assert decompose_units(7) == (6, 1)
+    assert decompose_units(17) == (16, 1)
+
+    projection = build_notation_projection(_matrix_project())
+
+    assert projection.bar_units == 16
+    assert projection.total_units == 32
+    assert projection.measure_count == 2
+    assert [note.id for note in projection.omitted_notes] == ["unpositioned"]
+
+    first_measure, second_measure = projection.measures
+    assert [
+        (
+            slice_.start_units,
+            slice_.end_units,
+            [span.note.id for span in slice_.active_notes],
+        )
+        for slice_ in first_measure.slices
+    ] == [
+        (0, 1, ["tiny"]),
+        (1, 2, ["fractional"]),
+        (2, 4, []),
+        (4, 8, ["chord_high", "chord_low"]),
+        (8, 10, ["unpositioned"]),
+        (10, 14, []),
+        (14, 16, ["tie_across_bar"]),
+    ]
+    assert [
+        (
+            slice_.start_units,
+            slice_.end_units,
+            [span.note.id for span in slice_.active_notes],
+        )
+        for slice_ in second_measure.slices
+    ] == [
+        (16, 20, ["tie_across_bar"]),
+        (20, 32, []),
+    ]
+
+
+def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unpositioned_notes() -> (
+    None
+):
+    xml_bytes = export_musicxml(_matrix_project())
+    root = ET.fromstring(xml_bytes)  # noqa: S314 - parsing our own deterministic export
+
+    assert root.tag == "score-partwise"
+    assert root.attrib["version"] == "4.0"
+    assert root.findtext("work/work-title") == "Projection matrix"
+    assert root.find("part-list/score-part").attrib["id"] == "P1"
+    part = root.find("part")
+    assert part is not None
+    assert part.attrib["id"] == "P1"
+    measures = part.findall("measure")
+    assert [measure.attrib["number"] for measure in measures] == ["1", "2"]
+
+    attributes = measures[0].find("attributes")
+    assert attributes is not None
+    assert attributes.findtext("divisions") == "4"
+    assert attributes.findtext("time/beats") == "4"
+    assert attributes.findtext("time/beat-type") == "4"
+    assert attributes.findtext("clef/sign") == "TAB"
+    assert attributes.findtext("clef/line") == "5"
+    assert attributes.findtext("staff-details/staff-lines") == "6"
+    tuning_lines = attributes.findall("staff-details/staff-tuning")
+    assert [line.attrib["line"] for line in tuning_lines] == ["1", "2", "3", "4", "5", "6"]
+    assert [
+        (line.findtext("tuning-step"), line.findtext("tuning-octave")) for line in tuning_lines
+    ] == [
+        ("E", "2"),
+        ("A", "2"),
+        ("D", "3"),
+        ("G", "3"),
+        ("B", "3"),
+        ("E", "4"),
+    ]
+    assert measures[0].findtext("direction/direction-type/metronome/per-minute") == "108"
+    assert measures[0].find("direction/sound").attrib["tempo"] == "108"
+
+    first_notes = _note_children(measures[0])
+    # tiny, fractional, rest, chord high, chord low, unpositioned, rest, tie start
+    assert len(first_notes) == 8
+    assert first_notes[0].findtext("pitch/step") == "F"
+    assert first_notes[0].findtext("pitch/octave") == "4"
+    assert first_notes[0].findtext("duration") == "1"
+    assert first_notes[0].findtext("type") == "16th"
+    assert first_notes[0].findtext("notations/technical/string") == "5"
+    assert first_notes[0].findtext("notations/technical/fret") == "0"
+
+    assert first_notes[1].findtext("pitch/step") == "D"
+    assert first_notes[1].findtext("notations/technical/string") == "3"
+    assert first_notes[1].findtext("notations/technical/fret") == "2"
+
+    assert first_notes[2].find("rest") is not None
+    assert first_notes[2].findtext("duration") == "2"
+    assert first_notes[2].findtext("type") == "eighth"
+    assert first_notes[2].find("notations") is None
+
+    chord_high, chord_low = first_notes[3], first_notes[4]
+    assert chord_high.find("chord") is None
+    assert chord_low.find("chord") is not None
+    assert chord_high.findtext("pitch/step") == "G"
+    assert chord_low.findtext("pitch/step") == "E"
+    assert chord_high.findtext("notations/technical/string") == "1"
+    assert chord_high.findtext("notations/technical/fret") == "0"
+    assert chord_low.findtext("notations/technical/string") == "2"
+    assert chord_low.findtext("notations/technical/fret") == "3"
+
+    unpositioned = first_notes[5]
+    assert unpositioned.findtext("pitch/step") == "B"
+    assert unpositioned.findtext("pitch/octave") == "1"
+    assert unpositioned.find("notations/technical") is None
+    assert unpositioned.find("technical") is None
+    assert unpositioned.find("tie") is None
+
+    assert first_notes[6].find("rest") is not None
+    tie_start = first_notes[7]
+    assert tie_start.findtext("pitch/step") == "C"
+    assert tie_start.findtext("duration") == "2"
+    assert tie_start.find("tie").attrib["type"] == "start"
+    assert tie_start.find("notations/tied").attrib["type"] == "start"
+    assert tie_start.findtext("notations/technical/string") == "4"
+    assert tie_start.findtext("notations/technical/fret") == "5"
+
+    second_notes = _note_children(measures[1])
+    assert len(second_notes) == 2
+    tie_stop = second_notes[0]
+    assert tie_stop.findtext("pitch/step") == "C"
+    assert tie_stop.findtext("duration") == "4"
+    assert tie_stop.findtext("type") == "quarter"
+    assert tie_stop.find("tie").attrib["type"] == "stop"
+    assert tie_stop.find("notations/tied").attrib["type"] == "stop"
+    assert tie_stop.findtext("notations/technical/string") == "4"
+    rest = second_notes[1]
+    assert rest.find("rest") is not None
+    assert rest.findtext("duration") == "12"
+    assert rest.findtext("type") == "half"
+    assert rest.find("dot") is not None
+
+    # MusicXML keeps the unpositioned pitch present rather than dropping the note.
+    serialized_notes = [note for measure in measures for note in _note_children(measure)]
+    unpositioned_notes = [
+        note
+        for note in serialized_notes
+        if note.findtext("pitch/step") == "B" and note.findtext("pitch/octave") == "1"
+    ]
+    assert len(unpositioned_notes) == 1
+
+
+def test_musicxml_decomposes_non_standard_duration_into_tied_notes() -> None:
+    project = _project([_note("dotted", 64, 0.0, 1.75, string=1, fret=0)])
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    notes = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+
+    assert [note.findtext("duration") for note in notes] == ["6", "1", "8", "1"]
+    assert [note.findtext("type") for note in notes] == ["quarter", "16th", "half", "16th"]
+    assert notes[0].find("dot") is not None
+    assert notes[1].find("dot") is None
+    assert [tie.attrib["type"] for tie in notes[0].findall("tie")] == ["start"]
+    assert [tie.attrib["type"] for tie in notes[1].findall("tie")] == ["stop"]
+    assert [tied.attrib["type"] for tied in notes[0].findall("notations/tied")] == ["start"]
+    assert [tied.attrib["type"] for tied in notes[1].findall("notations/tied")] == ["stop"]
+
+
+def test_ascii_tab_is_deterministic_six_line_tab_with_unpositioned_footer() -> None:
+    project = _matrix_project()
+    first_export = export_ascii_tab(project)
+    second_export = export_ascii_tab(project)
+    assert first_export == second_export
+
+    lines = first_export.decode("utf-8").splitlines()
+    assert lines[:5] == [
+        "Title: Projection matrix",
+        "Tempo: 108 BPM",
+        "Meter: 4/4",
+        "Tuning: Standard (E2 A2 D3 G3 B3 E4)",
+        "",
+    ]
+    measure_one_start = lines.index("Measure 1")
+    measure_one_lines = lines[measure_one_start + 1 : measure_one_start + 7]
+    assert [line[0] for line in measure_one_lines] == ["1", "2", "3", "4", "5", "6"]
+    assert [line[1] for line in measure_one_lines] == ["|"] * 6
+    assert [line[-1] for line in measure_one_lines] == ["|"] * 6
+    assert [len(line) for line in measure_one_lines] == [51] * 6
+    # Each positional unit is a 3-character lane; string 1 is top, string 6 bottom.
+    assert measure_one_lines[0][2 + 4 * 3 : 2 + 5 * 3] == "  0"
+    assert measure_one_lines[1][2 + 4 * 3 : 2 + 5 * 3] == "  3"
+    assert measure_one_lines[2][2 + 1 * 3 : 2 + 2 * 3] == "  2"
+    assert measure_one_lines[3][2 + 14 * 3 : 2 + 15 * 3] == "  5"
+    assert measure_one_lines[4][2 + 0 * 3 : 2 + 1 * 3] == "  0"
+    assert measure_one_lines[5][2:-1].strip() == ""
+    assert "35" not in "".join(measure_one_lines)
+
+    measure_two_start = lines.index("Measure 2")
+    measure_two_lines = lines[measure_two_start + 1 : measure_two_start + 7]
+    assert [line[0] for line in measure_two_lines] == ["1", "2", "3", "4", "5", "6"]
+    assert all(line[2:-1].strip() == "" for line in measure_two_lines)
+
+    assert lines[-2:] == [
+        "Unpositioned / out of range notes",
+        "Beat: 2 | Pitch: 35 (B1) | Flag: out-of-range",
+    ]
+    assert first_export.endswith(b"\n")
+
+
+def test_notation_export_endpoints_return_formats_and_safe_filenames(
+    client: TestClient,
+    upload_wav,
+    transcriber,
+) -> None:
+    from tests.test_exports import _customize_project
+
+    project = _customize_project(client, upload_wav, transcriber)
+
+    xml_response = client.get(
+        f"/api/projects/{project['id']}/export",
+        params={"format": "musicxml"},
+    )
+    assert xml_response.status_code == 200
+    assert xml_response.headers["content-type"].startswith("application/vnd.recordare.musicxml+xml")
+    assert xml_response.headers["content-disposition"] == (
+        'attachment; filename="E minor riff.musicxml"'
+    )
+    root = ET.fromstring(xml_response.content)  # noqa: S314
+    assert root.tag == "score-partwise"
+    assert root.attrib["version"] == "4.0"
+    assert root.findtext("part/measure/attributes/time/beats") == "3"
+    assert root.findtext("part/measure/direction/direction-type/metronome/per-minute") == "108"
+
+    ascii_response = client.get(
+        f"/api/projects/{project['id']}/export",
+        params={"format": "ascii"},
+    )
+    assert ascii_response.status_code == 200
+    assert ascii_response.headers["content-type"] == "text/plain; charset=utf-8"
+    assert ascii_response.headers["content-disposition"] == (
+        'attachment; filename="E minor riff.txt"'
+    )
+    ascii_text = ascii_response.content.decode("utf-8")
+    assert "Title: E minor riff" in ascii_text
+    assert "Meter: 3/4" in ascii_text
+    assert "6|" in ascii_text
+    assert "Unpositioned / out of range notes" in ascii_text
+    assert "Beat: 1 | Pitch: 0 (C-1)" in ascii_text

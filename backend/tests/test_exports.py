@@ -256,7 +256,7 @@ def test_export_rejects_unsupported_formats_and_missing_projects(
         {"format": ""},
         {"format": "pdf"},
         {"format": "MIDI"},
-        {"format": "musicxml"},
+        {"format": "XML"},
     ):
         response = client.get(f"/api/projects/{project['id']}/export", params=params)
         assert response.status_code == 422, (params, response.text)
@@ -264,7 +264,7 @@ def test_export_rejects_unsupported_formats_and_missing_projects(
             "error": {
                 "code": "VALIDATION_ERROR",
                 "message": "Invalid project settings.",
-                "details": ["format: must be one of mid, json."],
+                "details": ["format: must be one of mid, musicxml, ascii, json."],
             }
         }
 

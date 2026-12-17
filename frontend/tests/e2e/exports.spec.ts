@@ -36,7 +36,7 @@ async function startExportFixture(page: Page, dataDirPrefix: string, fixtureName
   }
 }
 
-test('downloads MIDI and canonical Project JSON from the Command Bar export menu', async ({
+test('downloads score, tablature, MIDI, and canonical Project JSON from the Command Bar export menu', async ({
   page,
 }) => {
   const { backend, projectId } = await startExportFixture(
@@ -79,9 +79,13 @@ test('downloads MIDI and canonical Project JSON from the Command Bar export menu
     await trigger.click()
     const menu = page.getByTestId('export-menu')
     await expect(menu).toBeVisible()
+    await expect(menu.getByRole('heading', { name: 'Score & tablature' })).toBeVisible()
     await expect(menu.getByRole('heading', { name: 'Data & interchange' })).toBeVisible()
+    await expect(menu.getByTestId('export-musicxml')).toContainText('MusicXML (.musicxml)')
+    await expect(menu.getByTestId('export-ascii')).toContainText('ASCII tablature (.txt)')
     await expect(menu.getByTestId('export-mid')).toContainText('MIDI (.mid)')
     await expect(menu.getByTestId('export-json')).toContainText('Project JSON (.json)')
+    await expect(menu.getByTestId('export-omitted-warning')).toHaveCount(0)
 
     const exportPattern = `**/api/projects/${projectId}/export*`
     let markExportRequested: () => void = () => undefined
@@ -146,6 +150,88 @@ test('downloads MIDI and canonical Project JSON from the Command Bar export menu
     expect(downloadedProject.notes.every((note) => note.position !== null)).toBe(true)
     expect(downloadedProject.flags).toEqual(storedProject.flags)
     expect(downloadedProject.measures).toEqual(storedProject.measures)
+
+    const musicxmlDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-musicxml').click()
+    const musicxmlDownload = await musicxmlDownloadPromise
+    expect(musicxmlDownload.suggestedFilename()).toBe('Cafe Riff.musicxml')
+    const musicxmlPath = await musicxmlDownload.path()
+    expect(musicxmlPath).toBeTruthy()
+    const musicxmlText = readFileSync(musicxmlPath!, 'utf8')
+    expect(musicxmlText).toContain('<score-partwise version="4.0">')
+    expect(musicxmlText).toContain('<work-title>Café Riff</work-title>')
+    expect(musicxmlText).toContain('<technical>')
+    await expect(status).toContainText('Downloaded Cafe Riff.musicxml.')
+
+    const asciiDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-ascii').click()
+    const asciiDownload = await asciiDownloadPromise
+    expect(asciiDownload.suggestedFilename()).toBe('Cafe Riff.txt')
+    const asciiPath = await asciiDownload.path()
+    expect(asciiPath).toBeTruthy()
+    const asciiText = readFileSync(asciiPath!, 'utf8')
+    expect(asciiText).toContain('Title: Café Riff')
+    expect(asciiText).toContain('Measure 1')
+    expect(asciiText).toContain('1|')
+    expect(asciiText).toContain('6|')
+    await expect(status).toContainText('Downloaded Cafe Riff.txt.')
+  } finally {
+    await stopBackend(backend)
+  }
+})
+
+test('warns about out-of-range notes in the export menu and keeps them in exports', async ({
+  page,
+}) => {
+  const { backend, projectId } = await startExportFixture(
+    page,
+    'rifftrace-e2e-export-warning-',
+    'export-warning-fixture.wav',
+  )
+
+  try {
+    const renameResponse = await page.request.patch(`${BACKEND_URL}/api/projects/${projectId}`, {
+      data: { title: PROJECT_TITLE },
+    })
+    expect(renameResponse.ok()).toBe(true)
+    await replaceProjectNotes(page, projectId, [
+      { pitch: 64, startBeat: 0.0, durationBeats: 0.5 },
+      { pitch: 0, startBeat: 1.0, durationBeats: 0.25 },
+    ])
+
+    await page.reload()
+    await openProjectFromLibrary(page, projectId)
+    const viewport = page.getByTestId('tablature-viewport')
+    await waitForScoreRendered(viewport, 1)
+
+    await page.getByTestId('export-menu-trigger').click()
+    const menu = page.getByTestId('export-menu')
+    await expect(menu).toBeVisible()
+    const warning = menu.getByTestId('export-omitted-warning')
+    await expect(warning).toBeVisible()
+    await expect(warning).toContainText('1 out-of-range note omitted from positioned tablature')
+    await expect(warning).toContainText('unpositioned-notes footer')
+
+    const musicxmlDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-musicxml').click()
+    const musicxmlDownload = await musicxmlDownloadPromise
+    expect(musicxmlDownload.suggestedFilename()).toBe('Cafe Riff.musicxml')
+    const musicxmlPath = await musicxmlDownload.path()
+    expect(musicxmlPath).toBeTruthy()
+    const musicxmlText = readFileSync(musicxmlPath!, 'utf8')
+    expect(musicxmlText).toContain('<score-partwise version="4.0">')
+    expect(musicxmlText).toContain('<step>C</step>')
+    expect(musicxmlText).toContain('<octave>-1</octave>')
+
+    const asciiDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-ascii').click()
+    const asciiDownload = await asciiDownloadPromise
+    expect(asciiDownload.suggestedFilename()).toBe('Cafe Riff.txt')
+    const asciiPath = await asciiDownload.path()
+    expect(asciiPath).toBeTruthy()
+    const asciiText = readFileSync(asciiPath!, 'utf8')
+    expect(asciiText).toContain('Unpositioned / out of range notes')
+    expect(asciiText).toContain('Beat: 1 | Pitch: 0 (C-1) | Flag: out-of-range')
   } finally {
     await stopBackend(backend)
   }
@@ -190,6 +276,8 @@ test('shows export errors in the menu when the server rejects a download', async
     await expect(errorBanner).toContainText('format: rejected by test.')
     await expect(errorBanner).toContainText('VALIDATION_ERROR')
     await expect(menu.getByTestId('export-status')).toHaveCount(0)
+    await expect(menu.getByTestId('export-musicxml')).toBeEnabled()
+    await expect(menu.getByTestId('export-ascii')).toBeEnabled()
     await expect(menu.getByTestId('export-json')).toBeEnabled()
     await expect(menu.getByTestId('export-mid')).toBeEnabled()
   } finally {

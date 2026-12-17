@@ -562,6 +562,49 @@ describe('project exports', () => {
     )
   })
 
+  it('downloads MusicXML and ASCII tablature with their media types', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('format=musicxml')) {
+        return new Response('<score-partwise version="4.0" />', {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/vnd.recordare.musicxml+xml',
+            'Content-Disposition': 'attachment; filename="E minor riff.musicxml"',
+          },
+        })
+      }
+      return new Response('Title: E minor riff\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="E minor riff.txt"',
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const musicxml = await downloadProjectExport('http://api.test', 'proj_1', 'musicxml')
+    expect(musicxml.filename).toBe('E minor riff.musicxml')
+    expect(await musicxml.blob.text()).toContain('score-partwise')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://api.test/api/projects/proj_1/export?format=musicxml',
+      expect.objectContaining({
+        headers: { Accept: 'application/vnd.recordare.musicxml+xml' },
+      }),
+    )
+
+    const ascii = await downloadProjectExport('http://api.test', 'proj_1', 'ascii')
+    expect(ascii.filename).toBe('E minor riff.txt')
+    expect(await ascii.blob.text()).toContain('Title: E minor riff')
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'http://api.test/api/projects/proj_1/export?format=ascii',
+      expect.objectContaining({
+        headers: { Accept: 'text/plain' },
+      }),
+    )
+  })
+
   it('surfaces the canonical error envelope from export endpoints', async () => {
     vi.stubGlobal(
       'fetch',
@@ -571,7 +614,7 @@ describe('project exports', () => {
             error: {
               code: 'VALIDATION_ERROR',
               message: 'Invalid project settings.',
-              details: ['format: must be one of mid, json.'],
+              details: ['format: must be one of mid, musicxml, ascii, json.'],
             },
           }),
           { status: 422 },
@@ -585,7 +628,7 @@ describe('project exports', () => {
       status: 422,
       code: 'VALIDATION_ERROR',
       message: 'Invalid project settings.',
-      details: ['format: must be one of mid, json.'],
+      details: ['format: must be one of mid, musicxml, ascii, json.'],
     })
   })
 
@@ -595,9 +638,15 @@ describe('project exports', () => {
       vi.fn(async () => new Response('{}', { status: 200 })),
     )
 
-    const download = await downloadProjectExport('http://api.test', 'proj_1', 'json')
+    const json = await downloadProjectExport('http://api.test', 'proj_1', 'json')
+    expect(json.filename).toBe('project.json')
 
-    expect(download.filename).toBe('project.json')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Title: tab\n', { status: 200 })),
+    )
+    const ascii = await downloadProjectExport('http://api.test', 'proj_1', 'ascii')
+    expect(ascii.filename).toBe('project.txt')
   })
 })
 

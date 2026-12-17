@@ -4,8 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
 import {
-  EXPORT_GROUP_LABEL,
-  EXPORT_OPTIONS,
+  EXPORT_GROUPS,
   exportOption,
   type ProjectExportFormat,
 } from '~/lib/exports'
@@ -30,6 +29,24 @@ const busyMessage = computed(() => {
   return `Preparing ${option.label} (${option.extension}) download…`
 })
 const statusText = computed(() => busyMessage.value ?? statusMessage.value)
+const omittedCount = computed(
+  () => project.value?.notes.filter((note) => note.position === null).length ?? 0,
+)
+const omittedNotice = computed(() => {
+  const count = omittedCount.value
+  if (count === 1) {
+    return {
+      title: '1 out-of-range note omitted from positioned tablature',
+      message:
+        'It has no playable string and fret in the current tuning. MusicXML keeps its pitch without string/fret, and ASCII lists it in the unpositioned-notes footer.',
+    }
+  }
+  return {
+    title: `${count} out-of-range notes omitted from positioned tablature`,
+    message:
+      'They have no playable string and fret in the current tuning. MusicXML keeps their pitch without string/fret, and ASCII lists them in the unpositioned-notes footer.',
+  }
+})
 
 watch(
   () => project.value?.id,
@@ -106,41 +123,53 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
         @keydown.stop
         @keyup.stop
       >
-        <section aria-labelledby="export-data-heading">
-          <h2 class="text-sm font-semibold text-text-primary">Export</h2>
-          <h3
-            id="export-data-heading"
-            class="mt-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary"
-          >
-            {{ EXPORT_GROUP_LABEL }}
-          </h3>
-          <ul class="mt-1.5 flex flex-col gap-1">
-            <li v-for="option in EXPORT_OPTIONS" :key="option.format">
-              <Button
-                variant="menu-item"
-                size="auto"
-                :disabled="isExporting"
-                :loading="exportingFormat === option.format"
-                :data-testid="`export-${option.format}`"
-                @click="exportProject(option.format)"
-              >
-                <span class="min-w-0">
-                  <span class="block text-xs font-medium text-text-primary">
-                    {{ option.label }} ({{ option.extension }})
-                  </span>
-                  <span class="mt-0.5 block text-helper font-normal leading-relaxed text-text-muted">
-                    {{ option.description }}
-                  </span>
-                </span>
-                <span
-                  v-if="exportingFormat === option.format"
-                  class="shrink-0 pt-0.5 text-helper font-normal text-text-secondary"
+        <section aria-labelledby="export-heading">
+          <h2 id="export-heading" class="text-sm font-semibold text-text-primary">Export</h2>
+          <div v-for="group in EXPORT_GROUPS" :key="group.id" class="mt-3">
+            <h3
+              :id="`export-${group.id}-heading`"
+              class="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-secondary"
+            >
+              {{ group.label }}
+            </h3>
+            <div v-if="group.id === 'score' && omittedCount > 0" class="mt-1.5">
+              <ErrorBanner
+                tone="warning"
+                :title="omittedNotice.title"
+                :message="omittedNotice.message"
+                data-testid="export-omitted-warning"
+              />
+            </div>
+            <ul class="mt-1.5 flex flex-col gap-1">
+              <li v-for="option in group.options" :key="option.format">
+                <Button
+                  variant="menu-item"
+                  size="auto"
+                  :disabled="isExporting"
+                  :loading="exportingFormat === option.format"
+                  :data-testid="`export-${option.format}`"
+                  @click="exportProject(option.format)"
                 >
-                  Preparing…
-                </span>
-              </Button>
-            </li>
-          </ul>
+                  <span class="min-w-0">
+                    <span class="block text-xs font-medium text-text-primary">
+                      {{ option.label }} ({{ option.extension }})
+                    </span>
+                    <span
+                      class="mt-0.5 block text-helper font-normal leading-relaxed text-text-muted"
+                    >
+                      {{ option.description }}
+                    </span>
+                  </span>
+                  <span
+                    v-if="exportingFormat === option.format"
+                    class="shrink-0 pt-0.5 text-helper font-normal text-text-secondary"
+                  >
+                    Preparing…
+                  </span>
+                </Button>
+              </li>
+            </ul>
+          </div>
         </section>
         <p
           v-if="statusText"
