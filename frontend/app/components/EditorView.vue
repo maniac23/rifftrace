@@ -185,6 +185,7 @@ const metadata = computed(() => {
             <InspectorPanel
               :notes="project.notes"
               :selected-note-id="store.selectedNoteId"
+              :low-confidence-threshold="project.analysis.lowConfidenceThreshold"
               @select-note="store.selectNote"
             />
 

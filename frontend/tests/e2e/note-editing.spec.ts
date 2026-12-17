@@ -85,7 +85,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
     await expect(row).toContainText('MIDI 64')
     await expect(row.getByTestId('note-position')).toHaveText('String 1 · Fret 0')
     await expect(row.getByTestId('note-timing')).toHaveText('0 beat start · 1 beats')
-    await expect(row.getByTestId('note-origin')).toHaveText('Edited by you')
+    await expect(row.getByTestId('note-origin')).toHaveText('Added by you')
     await expect(row.getByTestId('note-review')).toHaveText('Unreviewed')
     await expect(row.getByTestId('note-confidence')).toHaveText('—')
 
@@ -195,7 +195,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
 
     await expect(row.getByTestId('note-review')).toHaveText('Unreviewed')
     await expect(page.getByTestId('note-editor-review-status')).toHaveText('Unreviewed')
-    await expect(row.getByTestId('note-origin')).toHaveText('Edited by you')
+    await expect(row.getByTestId('note-origin')).toHaveText('Added by you')
 
     await page.setViewportSize({ width: 390, height: 844 })
     await waitForScoreRendered(viewport, 1)

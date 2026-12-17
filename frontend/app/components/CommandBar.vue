@@ -26,7 +26,9 @@ const themeLabel = computed(() =>
         >
           <Icon :icon="AudioWaveform" :size="16" />
         </span>
-        <span class="hidden text-[13px] font-semibold tracking-[-0.01em] text-text-primary sm:inline">
+        <span
+          class="brand-wordmark hidden text-[13px] font-semibold tracking-[-0.01em] text-text-primary sm:inline"
+        >
           RiffTrace
         </span>
       </button>
@@ -63,6 +65,17 @@ const themeLabel = computed(() =>
     </div>
 
     <div class="flex shrink-0 items-center gap-1">
+      <div
+        v-if="
+          store.view === 'editor' &&
+          store.activeProject &&
+          store.activeProject.notes.length > 0
+        "
+        class="hidden max-w-[440px] min-w-0 items-center 2xl:flex"
+        data-testid="command-bar-flag-summary"
+      >
+        <FlagSummary :notes="store.activeProject.notes" />
+      </div>
       <Tooltip :content="themeLabel" side="bottom">
         <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">
           <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
@@ -71,3 +84,11 @@ const themeLabel = computed(() =>
     </div>
   </header>
 </template>
+
+<style scoped>
+@media (min-width: 1280px) and (max-width: 1359px) {
+  .brand-wordmark {
+    display: none;
+  }
+}
+</style>

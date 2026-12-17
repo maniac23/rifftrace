@@ -11,6 +11,7 @@ const props = withDefaults(
   defineProps<{
     notes: Note[]
     selectedNoteId?: string | null
+    lowConfidenceThreshold: number
   }>(),
   { selectedNoteId: null },
 )
@@ -25,6 +26,14 @@ const errorTitle = ref("Couldn't update the note")
 
 const hasNotes = computed(() => props.notes.length > 0)
 const outOfRangeCount = computed(() => countOutOfRangeNotes(props.notes))
+const flaggedNoteCount = computed(
+  () => props.notes.filter((note) => note.flags.length > 0).length,
+)
+const flaggedSummaryLabel = computed(() =>
+  flaggedNoteCount.value > 0
+    ? `${formatNoteCountLabel(flaggedNoteCount.value)} flagged`
+    : 'No active flags',
+)
 const noteCountLabel = computed(() => formatNoteCountLabel(props.notes.length))
 const collapseLabel = computed(() => (isCollapsed.value ? 'Expand Inspector' : 'Collapse Inspector'))
 const selectedNote = computed(
@@ -66,6 +75,14 @@ function updatePosition(position: NotePositionInput): void {
   const note = selectedNote.value
   if (!note) return
   void runMutation("Couldn't update the note", () => store.updateNote(note.id, { position }))
+}
+
+function updateReview(reviewStatus: Note['reviewStatus']): void {
+  const note = selectedNote.value
+  if (!note) return
+  const title =
+    reviewStatus === 'confirmed' ? "Couldn't confirm the note" : "Couldn't reopen the note"
+  void runMutation(title, () => store.updateNote(note.id, { reviewStatus }))
 }
 
 function deleteNote(): void {
@@ -129,6 +146,19 @@ const outOfRangeMessage = computed(() => {
       />
 
       <template v-else>
+        <div
+          class="mb-3 min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-3"
+          data-testid="inspector-flag-summary"
+        >
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold text-text-primary">Review summary</h3>
+            <span class="text-[11px] text-text-muted" data-testid="inspector-flag-count">
+              {{ flaggedSummaryLabel }}
+            </span>
+          </div>
+          <FlagSummary :notes="props.notes" />
+        </div>
+
         <ErrorBanner
           v-if="outOfRangeCount > 0"
           class="mb-3"
@@ -158,10 +188,14 @@ const outOfRangeMessage = computed(() => {
       <template v-if="selectedNote">
         <NoteEditor
           :note="selectedNote"
+          :notes="props.notes"
+          :low-confidence-threshold="props.lowConfidenceThreshold"
           :is-busy="isMutating"
           :has-mutation-error="Boolean(errorMessage)"
           @save="saveNote"
           @delete="deleteNote"
+          @review="updateReview"
+          @select-note="emit('select-note', $event)"
         />
         <PositionControl
           :note="selectedNote"

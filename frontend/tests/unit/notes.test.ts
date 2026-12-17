@@ -3,13 +3,18 @@ import {
   FLAG_CLASSES,
   FLAG_ICONS,
   FLAG_LABELS,
+  FLAG_ORDER,
   countOutOfRangeNotes,
+  findOverlapPartners,
+  flagRationale,
   formatBeat,
   formatConfidence,
   formatCountLabel,
   formatMeasureCountLabel,
   formatNoteCountLabel,
+  formatOverlapPartnerLabel,
   formatPosition,
+  getFlagCounts,
   noteOriginLabel,
   noteReviewLabel,
 } from '../../app/lib/notes'
@@ -42,9 +47,13 @@ describe('note presentation helpers', () => {
     expect(new Set(labels).size).toBe(3)
     expect(new Set(classes).size).toBe(3)
     expect(new Set(icons).size).toBe(3)
+    expect(FLAG_ORDER).toEqual(['low-confidence', 'out-of-range', 'string-overlap'])
     expect(FLAG_CLASSES['low-confidence']).toContain('flag-low')
+    expect(FLAG_CLASSES['low-confidence']).toContain('border-dashed')
     expect(FLAG_CLASSES['out-of-range']).toContain('flag-out')
+    expect(FLAG_CLASSES['out-of-range']).toContain('border-solid')
     expect(FLAG_CLASSES['string-overlap']).toContain('flag-overlap')
+    expect(FLAG_CLASSES['string-overlap']).toContain('border-dotted')
     for (const value of classes) {
       expect(value).toContain('border-flag-')
       expect(value).toContain('bg-flag-')
@@ -71,6 +80,11 @@ describe('note presentation helpers', () => {
 
     expect(noteOriginLabel(makeNote())).toBe('Detected')
     expect(noteOriginLabel(makeNote({ source: 'user', confidence: null }))).toBe('Added by you')
+    expect(
+      noteOriginLabel(
+        makeNote({ source: 'user', confidence: null, editedByUser: true }),
+      ),
+    ).toBe('Added by you')
     expect(noteOriginLabel(makeNote({ editedByUser: true }))).toBe('Edited by you')
     expect(noteReviewLabel(makeNote())).toBe('Unreviewed')
     expect(noteReviewLabel(makeNote({ reviewStatus: 'confirmed' }))).toBe('Confirmed')
@@ -102,5 +116,90 @@ describe('note presentation helpers', () => {
 
     expect(countOutOfRangeNotes(notes)).toBe(1)
     expect(notes).toHaveLength(3)
+  })
+
+  it('summarizes each flag type with its own count', () => {
+    const notes = [
+      makeNote({
+        id: 'low',
+        confidence: 0.2,
+        flags: ['low-confidence', 'out-of-range'],
+      }),
+      makeNote({ id: 'overlap', flags: ['string-overlap'] }),
+      makeNote({ id: 'clean' }),
+    ]
+
+    expect(getFlagCounts(notes)).toEqual({
+      'low-confidence': 1,
+      'out-of-range': 1,
+      'string-overlap': 1,
+    })
+    expect(getFlagCounts([makeNote()])).toEqual({
+      'low-confidence': 0,
+      'out-of-range': 0,
+      'string-overlap': 0,
+    })
+  })
+
+  it('finds time-overlapping partners on the same string for string-overlap', () => {
+    const target = makeNote({
+      id: 'target',
+      pitch: 40,
+      startBeat: 2,
+      durationBeats: 1,
+      position: { string: 6, fret: 0, locked: true },
+      flags: ['string-overlap'],
+    })
+    const partner = makeNote({
+      id: 'partner',
+      pitch: 41,
+      startBeat: 2,
+      durationBeats: 1,
+      position: { string: 6, fret: 1, locked: true },
+    })
+    const otherString = makeNote({
+      id: 'other-string',
+      startBeat: 2,
+      position: { string: 1, fret: 0, locked: false },
+    })
+    const touching = makeNote({
+      id: 'touching',
+      startBeat: 3,
+      position: { string: 6, fret: 0, locked: false },
+    })
+    const unpositioned = makeNote({ id: 'unpositioned', startBeat: 2, position: null })
+
+    const partners = findOverlapPartners(target, [
+      target,
+      partner,
+      otherString,
+      touching,
+      unpositioned,
+    ])
+
+    expect(partners.map((note) => note.id)).toEqual(['partner'])
+    expect(formatOverlapPartnerLabel(partner)).toBe('F2 · beat 2')
+  })
+
+  it('explains each flag rationale with the note values and threshold', () => {
+    const low = makeNote({
+      confidence: 0.2,
+      flags: ['low-confidence'],
+    })
+    const out = makeNote({ position: null, flags: ['out-of-range'] })
+    const overlap = makeNote({
+      position: { string: 2, fret: 5, locked: true },
+      flags: ['string-overlap'],
+    })
+
+    expect(flagRationale('low-confidence', low, 0.5)).toBe(
+      'Detected with 20% confidence, below the 50% review threshold.',
+    )
+    expect(flagRationale('out-of-range', out, 0.5)).toBe(
+      'No string and fret in the current tuning can play this pitch, so it has no position.',
+    )
+    expect(flagRationale('string-overlap', overlap, 0.5)).toBe(
+      'Overlaps another note on String 2 at the same time.',
+    )
   })
 })

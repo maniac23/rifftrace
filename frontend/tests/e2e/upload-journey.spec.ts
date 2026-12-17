@@ -173,9 +173,15 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
     await expect(page.getByTestId('inspector-out-of-range-warning')).toContainText(
       'Some notes are outside the current tuning',
     )
-    await expect(inspector.locator('[data-flag="low-confidence"]')).toContainText('Low confidence')
-    await expect(inspector.locator('[data-flag="out-of-range"]')).toContainText('Out of range')
-    await expect(inspector.locator('[data-flag="string-overlap"]')).toContainText('String overlap')
+    await expect(
+      inspector.locator('[data-testid="flag-badge"][data-flag="low-confidence"]'),
+    ).toContainText('Low confidence')
+    await expect(
+      inspector.locator('[data-testid="flag-badge"][data-flag="out-of-range"]'),
+    ).toContainText('Out of range')
+    await expect(
+      inspector.locator('[data-testid="flag-badge"][data-flag="string-overlap"]'),
+    ).toContainText('String overlap')
 
     const lowRow = inspector.locator('[data-note-id="note_low"]')
     await expect(lowRow).toContainText('C4')
@@ -189,7 +195,7 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
 
     const overlapRow = inspector.locator('[data-note-id="note_overlap"]')
     await expect(overlapRow).toContainText('E4')
-    await expect(overlapRow).toContainText('Edited by you')
+    await expect(overlapRow).toContainText('Added by you')
     await expect(overlapRow).toContainText('Confirmed')
   } finally {
     await stopBackend(backend)

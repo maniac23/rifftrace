@@ -1,14 +1,23 @@
 <script setup lang="ts">
-import { Save, Trash2 } from 'lucide-vue-next'
+import { Check, CornerDownRight, RotateCcw, Save, Trash2 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import type { NoteUpdateInput } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
-import { noteOriginLabel, noteReviewLabel } from '~/lib/notes'
-import type { Note } from '~/lib/schemas'
+import {
+  findOverlapPartners,
+  flagRationale,
+  formatConfidence,
+  formatOverlapPartnerLabel,
+  noteOriginLabel,
+  noteReviewLabel,
+} from '~/lib/notes'
+import type { Flag, Note } from '~/lib/schemas'
 
 const props = withDefaults(
   defineProps<{
     note: Note
+    notes: Note[]
+    lowConfidenceThreshold: number
     isBusy?: boolean
     hasMutationError?: boolean
   }>(),
@@ -18,6 +27,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   save: [patch: NoteUpdateInput]
   delete: []
+  review: [reviewStatus: Note['reviewStatus']]
+  'select-note': [noteId: string]
 }>()
 
 interface ParsedDraft {
@@ -68,6 +79,57 @@ watch(
 const pitchName = computed(() => midiToNoteName(props.note.pitch))
 const reviewLabel = computed(() => noteReviewLabel(props.note))
 const originLabel = computed(() => noteOriginLabel(props.note))
+const confidenceLabel = computed(() => formatConfidence(props.note.confidence))
+const isBelowThreshold = computed(
+  () =>
+    props.note.source === 'detected' &&
+    props.note.confidence !== null &&
+    props.note.confidence < props.lowConfidenceThreshold,
+)
+const confidencePercent = computed(() => {
+  if (props.note.confidence === null) return 0
+  const clamped = Math.max(0, Math.min(1, props.note.confidence))
+  return Math.round(clamped * 100)
+})
+const confidenceBarClass = computed(() =>
+  isBelowThreshold.value ? 'bg-flag-low-base' : 'bg-accent',
+)
+const thresholdLabel = computed(() => formatConfidence(props.lowConfidenceThreshold))
+const confidenceDetail = computed(() => {
+  if (props.note.source === 'user') {
+    return 'Added by you, so there is no detector confidence and no confidence threshold flag.'
+  }
+  if (props.note.confidence === null) return 'No confidence score is stored for this note.'
+  if (!isBelowThreshold.value) {
+    return `Detected confidence meets the ${thresholdLabel.value} low-confidence threshold.`
+  }
+  if (props.note.reviewStatus === 'confirmed') {
+    return `Detected confidence is below the ${thresholdLabel.value} threshold; confirming this note suppresses the Low confidence flag.`
+  }
+  return `Detected confidence is below the ${thresholdLabel.value} low-confidence threshold.`
+})
+const overlapPartners = computed(() =>
+  props.note.flags.includes('string-overlap')
+    ? findOverlapPartners(props.note, props.notes)
+    : [],
+)
+const canConfirm = computed(
+  () => props.note.source === 'detected' && props.note.reviewStatus === 'unreviewed',
+)
+const canReopen = computed(() => props.note.reviewStatus === 'confirmed')
+const reviewActionHint = computed(() => {
+  if (canConfirm.value) {
+    return 'Confirming clears only Low confidence; pitch, timing, position, and playability flags stay unchanged.'
+  }
+  if (canReopen.value) {
+    return 'Reopening restores Low confidence when detected confidence is below threshold.'
+  }
+  return ''
+})
+
+function rationaleFor(flag: Flag): string {
+  return flagRationale(flag, props.note, props.lowConfidenceThreshold)
+}
 
 const validation = computed(() => {
   const errors: Partial<Record<keyof ParsedDraft, string>> = {}
@@ -162,6 +224,93 @@ function submit(): void {
       </p>
     </div>
 
+    <div
+      class="mt-3 min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-3"
+      data-testid="note-confidence-panel"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-medium uppercase tracking-[0.08em] text-text-muted">
+          Confidence
+        </span>
+        <span
+          class="rt-numeric text-xs font-semibold text-text-primary"
+          data-testid="note-editor-confidence"
+        >
+          {{ confidenceLabel }}
+        </span>
+      </div>
+      <div
+        v-if="props.note.confidence !== null"
+        class="mt-2 h-1.5 w-full overflow-hidden rounded-[var(--rt-radius-pill)] bg-surface-raised"
+        aria-hidden="true"
+      >
+        <div
+          class="h-full rounded-[var(--rt-radius-pill)]"
+          :class="confidenceBarClass"
+          :style="{ width: `${confidencePercent}%` }"
+        />
+      </div>
+      <p
+        class="mt-1.5 text-[11px] leading-relaxed text-text-muted"
+        data-testid="note-editor-confidence-detail"
+      >
+        {{ confidenceDetail }}
+      </p>
+    </div>
+
+    <section
+      v-if="props.note.flags.length > 0"
+      class="mt-3 min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-3"
+      aria-labelledby="note-review-reasons-heading"
+      data-testid="note-review-reasons"
+    >
+      <h4 id="note-review-reasons-heading" class="text-xs font-semibold text-text-primary">
+        Why this note needs review
+      </h4>
+      <ul class="mt-2 flex min-w-0 flex-col gap-2.5">
+        <li
+          v-for="flag in props.note.flags"
+          :key="flag"
+          class="min-w-0"
+          :data-flag="flag"
+          data-testid="note-review-reason"
+        >
+          <FlagBadge :flag="flag" />
+          <p class="mt-1 text-[11px] leading-relaxed text-text-secondary">
+            {{ rationaleFor(flag) }}
+          </p>
+          <template v-if="flag === 'string-overlap'">
+            <div
+              v-if="overlapPartners.length > 0"
+              class="mt-1.5 flex flex-wrap items-center gap-1.5"
+              data-testid="overlap-partners"
+            >
+              <span class="text-[11px] text-text-muted">Overlapping partner:</span>
+              <button
+                v-for="partner in overlapPartners"
+                :key="partner.id"
+                type="button"
+                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-text-primary transition-colors duration-[var(--rt-motion-fast)] hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45"
+                :disabled="props.isBusy"
+                :data-testid="`overlap-partner-${partner.id}`"
+                @click="emit('select-note', partner.id)"
+              >
+                <Icon :icon="CornerDownRight" :size="16" />
+                {{ formatOverlapPartnerLabel(partner) }}
+              </button>
+            </div>
+            <p
+              v-else
+              class="mt-1 text-[11px] leading-relaxed text-text-muted"
+              data-testid="overlap-partner-missing"
+            >
+              No overlapping partner could be found in the current notes.
+            </p>
+          </template>
+        </li>
+      </ul>
+    </section>
+
     <form class="mt-3 flex min-w-0 flex-col gap-2.5" novalidate @submit.prevent="submit">
       <div class="grid min-w-0 grid-cols-2 gap-2.5">
         <NumberField
@@ -224,6 +373,40 @@ function submit(): void {
         locked position and derive a new one.
       </p>
 
+      <div
+        v-if="canConfirm || canReopen"
+        class="flex flex-wrap items-center gap-2 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-2.5"
+        data-testid="note-review-actions"
+      >
+        <Button
+          v-if="canConfirm"
+          variant="accent-outline"
+          size="sm"
+          type="button"
+          :disabled="props.isBusy"
+          data-testid="confirm-note-button"
+          @click="emit('review', 'confirmed')"
+        >
+          <Icon :icon="Check" :size="16" />
+          Confirm note
+        </Button>
+        <Button
+          v-else
+          variant="secondary"
+          size="sm"
+          type="button"
+          :disabled="props.isBusy"
+          data-testid="reopen-note-button"
+          @click="emit('review', 'unreviewed')"
+        >
+          <Icon :icon="RotateCcw" :size="16" />
+          Reopen note
+        </Button>
+        <p class="min-w-0 flex-1 text-[11px] leading-relaxed text-text-muted">
+          {{ reviewActionHint }}
+        </p>
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="primary"
@@ -238,6 +421,7 @@ function submit(): void {
         <Button
           variant="danger"
           size="sm"
+          type="button"
           :disabled="props.isBusy"
           data-testid="delete-note-button"
           @click="emit('delete')"

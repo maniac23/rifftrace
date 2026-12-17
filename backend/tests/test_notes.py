@@ -381,6 +381,106 @@ def test_review_flow_on_detected_low_confidence_out_of_range_note(client, upload
     assert note["flags"] == ["low-confidence", "out-of-range"]
 
 
+def test_review_status_preserves_string_overlap_and_reopen_restores_low_confidence(
+    client, upload_wav, transcriber
+):
+    transcriber.events.extend(
+        [
+            transcribed_note(pitch=40, start_seconds=0.0, end_seconds=0.5, confidence=0.2),
+            transcribed_note(pitch=64, start_seconds=2.0, end_seconds=2.5, confidence=0.9),
+        ]
+    )
+    project = _project(upload_wav)
+    detected = next(note for note in project["notes"] if note["pitch"] == 40)
+    assert detected["position"] == {"string": 6, "fret": 0, "locked": False}
+    assert detected["flags"] == ["low-confidence"]
+
+    status, with_conflict = _post_note(
+        client,
+        project["id"],
+        {
+            "pitch": 64,
+            "startBeat": 0,
+            "durationBeats": 1,
+            "position": {"string": 6, "fret": 0},
+        },
+    )
+    assert status == 200, with_conflict
+    detected = _note_by_id(with_conflict, detected["id"])
+    assert detected["flags"] == ["low-confidence", "string-overlap"]
+
+    status, confirmed = _patch_note(
+        client,
+        project["id"],
+        detected["id"],
+        {"reviewStatus": "confirmed"},
+    )
+    assert status == 200, confirmed
+    note = _note_by_id(confirmed, detected["id"])
+    assert note["reviewStatus"] == "confirmed"
+    assert note["editedByUser"] is False
+    assert note["flags"] == ["string-overlap"]
+
+    status, reopened = _patch_note(
+        client,
+        project["id"],
+        detected["id"],
+        {"reviewStatus": "unreviewed"},
+    )
+    assert status == 200, reopened
+    note = _note_by_id(reopened, detected["id"])
+    assert note["reviewStatus"] == "unreviewed"
+    assert note["editedByUser"] is False
+    assert note["flags"] == ["low-confidence", "string-overlap"]
+
+
+def test_confirmed_status_survives_content_edits_and_reopen_above_threshold_has_no_flag(
+    client, upload_wav, transcriber
+):
+    transcriber.events.append(
+        transcribed_note(pitch=64, start_seconds=0.0, end_seconds=0.5, confidence=0.8)
+    )
+    project = _project(upload_wav)
+    note = project["notes"][0]
+    assert note["flags"] == []
+
+    status, confirmed = _patch_note(
+        client,
+        project["id"],
+        note["id"],
+        {"reviewStatus": "confirmed"},
+    )
+    assert status == 200, confirmed
+    assert _note_by_id(confirmed, note["id"])["editedByUser"] is False
+
+    status, edited = _patch_note(
+        client,
+        project["id"],
+        note["id"],
+        {"pitch": 67, "startBeat": 1, "durationBeats": 2},
+    )
+    assert status == 200, edited
+    edited_note = _note_by_id(edited, note["id"])
+    assert edited_note["reviewStatus"] == "confirmed"
+    assert edited_note["editedByUser"] is True
+    assert edited_note["pitch"] == 67
+    assert edited_note["startBeat"] == 1
+    assert edited_note["durationBeats"] == 2
+    assert edited_note["flags"] == []
+
+    status, reopened = _patch_note(
+        client,
+        project["id"],
+        note["id"],
+        {"reviewStatus": "unreviewed"},
+    )
+    assert status == 200, reopened
+    reopened_note = _note_by_id(reopened, note["id"])
+    assert reopened_note["reviewStatus"] == "unreviewed"
+    assert reopened_note["editedByUser"] is True
+    assert reopened_note["flags"] == []
+
+
 def test_delete_note_recomputes_positions_flags_and_measures_without_dropping_others(
     client, upload_wav
 ):
