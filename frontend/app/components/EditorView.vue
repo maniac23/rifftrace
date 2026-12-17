@@ -143,6 +143,8 @@ const metadata = computed(() => {
 
         <div class="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
           <div class="flex min-w-0 flex-col gap-4">
+            <WaveformPlayer :project="project" @select-note="store.selectNote" />
+
             <TablatureViewport
               :project="project"
               :selected-note-id="store.selectedNoteId"

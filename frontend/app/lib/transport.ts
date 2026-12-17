@@ -1,0 +1,73 @@
+export const DRIFT_CORRECTION_MS = 80
+export const TICKS_PER_QUARTER = 960
+
+export interface BarBeatPosition {
+  bar: number
+  beat: number
+  label: string
+}
+
+export interface TimeSignatureLike {
+  numerator: number
+  denominator: number
+}
+
+export function clampTimeMs(timeMs: number, durationMs: number): number {
+  const safeTime = Number.isFinite(timeMs) ? timeMs : 0
+  const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0
+  return Math.max(0, Math.min(safeTime, safeDuration))
+}
+
+export function shouldCorrectDrift(
+  masterMs: number,
+  mirrorMs: number,
+  thresholdMs: number = DRIFT_CORRECTION_MS,
+): boolean {
+  if (!Number.isFinite(masterMs) || !Number.isFinite(mirrorMs)) return false
+  return Math.abs(masterMs - mirrorMs) > thresholdMs
+}
+
+export function beatsToSeconds(beat: number, bpm: number): number {
+  if (!Number.isFinite(beat) || !Number.isFinite(bpm) || bpm <= 0) return 0
+  return (Math.max(0, beat) * 60) / bpm
+}
+
+export function flagMarkerPercent(
+  startBeat: number,
+  bpm: number,
+  durationSeconds: number,
+): number {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return 0
+  const seconds = beatsToSeconds(startBeat, bpm)
+  return Math.max(0, Math.min(100, (seconds / durationSeconds) * 100))
+}
+
+export function formatTransportClock(timeMs: number): string {
+  const safeMs = Number.isFinite(timeMs) ? Math.max(0, timeMs) : 0
+  const totalTenths = Math.floor(safeMs / 100)
+  const minutes = Math.floor(totalTenths / 600)
+  const seconds = Math.floor((totalTenths % 600) / 10)
+  const tenths = totalTenths % 10
+  return `${minutes}:${String(seconds).padStart(2, '0')}.${tenths}`
+}
+
+export function computeBarBeat(
+  beatPosition: number,
+  timeSignature: TimeSignatureLike,
+): BarBeatPosition {
+  const safeBeat = Number.isFinite(beatPosition) ? Math.max(0, beatPosition) : 0
+  const numerator =
+    Number.isFinite(timeSignature.numerator) && timeSignature.numerator > 0
+      ? timeSignature.numerator
+      : 4
+  const denominator =
+    Number.isFinite(timeSignature.denominator) && timeSignature.denominator > 0
+      ? timeSignature.denominator
+      : 4
+  const beatUnitQuarters = 4 / denominator
+  const measureQuarters = numerator * beatUnitQuarters
+  const bar = Math.floor(safeBeat / measureQuarters) + 1
+  const positionInBar = safeBeat - (bar - 1) * measureQuarters
+  const beat = Math.min(numerator, Math.floor(positionInBar / beatUnitQuarters) + 1)
+  return { bar, beat, label: `${bar}.${beat}` }
+}

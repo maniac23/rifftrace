@@ -121,6 +121,10 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
   return readProjectResponse(response)
 }
 
+export function projectAudioUrl(baseUrl: string, projectId: string): string {
+  return `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/audio`
+}
+
 export type AnalysisSettingsUpdate = AnalysisThresholds
 
 export type AnalyzeProjectInput = {

@@ -222,11 +222,25 @@ export async function expectScoreRefreshed(
   previous: string,
   minPathCount = 1,
 ): Promise<string> {
+  let stableMarkup = ''
   await expect
-    .poll(async () => scoreMarkup(viewport), { timeout: SCORE_RENDER_TIMEOUT_MS })
-    .not.toBe(previous)
+    .poll(
+      async () => {
+        const first = await scoreMarkup(viewport)
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 100))
+        const second = await scoreMarkup(viewport)
+        if (!first || first !== second || first === previous || first.length < 200) {
+          return false
+        }
+        stableMarkup = second
+        return true
+      },
+      { timeout: SCORE_RENDER_TIMEOUT_MS, intervals: [100] },
+    )
+    .toBe(true)
   await waitForScoreRendered(viewport, minPathCount)
   const next = await scoreMarkup(viewport)
+  expect(next).toBe(stableMarkup)
   expect(next).not.toBe(previous)
   return next
 }

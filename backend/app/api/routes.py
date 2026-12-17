@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, File, Form, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from app import __version__
@@ -330,6 +331,92 @@ def list_projects(request: Request) -> list[ProjectSummary]:
 def get_project(project_id: str, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     return store.load_project(project_id)
+
+
+AUDIO_CHUNK_SIZE = 64 * 1024
+
+
+def _parse_byte_range(range_header: str, file_size: int) -> tuple[int, int] | None:
+    """Parse a single HTTP byte range. Returns inclusive (start, end), or None if invalid."""
+    if not range_header.startswith("bytes="):
+        return None
+    spec = range_header[len("bytes=") :].strip()
+    if "," in spec or "-" not in spec:
+        return None
+    start_text, end_text = spec.split("-", 1)
+    start_text = start_text.strip()
+    end_text = end_text.strip()
+    if file_size <= 0:
+        return None
+    try:
+        if start_text == "":
+            suffix_length = int(end_text)
+            if suffix_length <= 0:
+                return None
+            start = max(file_size - suffix_length, 0)
+            end = file_size - 1
+        else:
+            start = int(start_text)
+            end = file_size - 1 if end_text == "" else int(end_text)
+    except ValueError:
+        return None
+    if start < 0 or start >= file_size or end < start:
+        return None
+    return start, min(end, file_size - 1)
+
+
+def _stream_audio_range(path: Path, start: int, end: int):
+    remaining = end - start + 1
+    with path.open("rb") as audio_file:
+        audio_file.seek(start)
+        while remaining > 0:
+            chunk = audio_file.read(min(AUDIO_CHUNK_SIZE, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+@router.get("/projects/{project_id}/audio")
+def get_project_audio(project_id: str, request: Request) -> Response:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    audio_path = store.audio_path(project_id, project.audio.storedFile)
+    if not audio_path.is_file():
+        raise ApiError("PROJECT_NOT_FOUND", "Project audio file is missing.")
+    file_size = audio_path.stat().st_size
+    range_header = request.headers.get("range")
+    if range_header is None:
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(file_size),
+            "Content-Disposition": f'inline; filename="{project.audio.storedFile}"',
+        }
+        return StreamingResponse(
+            _stream_audio_range(audio_path, 0, file_size - 1) if file_size > 0 else iter(()),
+            status_code=200,
+            media_type="audio/wav",
+            headers=headers,
+        )
+    byte_range = _parse_byte_range(range_header, file_size)
+    if byte_range is None:
+        return Response(
+            status_code=416,
+            headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"},
+        )
+    start, end = byte_range
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(end - start + 1),
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Content-Disposition": f'inline; filename="{project.audio.storedFile}"',
+    }
+    return StreamingResponse(
+        _stream_audio_range(audio_path, start, end),
+        status_code=206,
+        media_type="audio/wav",
+        headers=headers,
+    )
 
 
 @router.patch("/projects/{project_id}", response_model=Project)

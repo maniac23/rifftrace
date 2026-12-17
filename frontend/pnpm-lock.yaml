@@ -212,6 +212,9 @@ importers:
       vue:
         specifier: ^3.5.0
         version: 3.5.47(typescript@5.9.3)
+      wavesurfer.js:
+        specifier: 8.1.2
+        version: 8.1.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -4262,6 +4265,9 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  wavesurfer.js@8.1.2:
+    resolution: {integrity: sha512-c/hjdqWqoWTleFKJCnS4Ip0k0mvEDnT+mLpn3SGAcMUEn29rWCdYeFiZ5y4w4WCzImPjnU5xiQzKJMKkOBXFgg==}
 
   web-worker@1.5.0:
     resolution: {integrity: sha512-RiMReJrTAiA+mBjGONMnjVDP2u3p9R1vkcGz6gDIrOMT3oGuYwX2WRMYI9ipkphSuE5XKEhydbhNEJh4NY9mlw==}
@@ -8789,6 +8795,8 @@ snapshots:
       '@vue/shared': 3.5.47
     optionalDependencies:
       typescript: 5.9.3
+
+  wavesurfer.js@8.1.2: {}
 
   web-worker@1.5.0: {}
 

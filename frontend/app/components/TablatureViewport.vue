@@ -15,6 +15,8 @@ import {
 } from '~/lib/alphatex'
 import { formatMeasureCountLabel } from '~/lib/notes'
 import type { Project } from '~/lib/schemas'
+import { useTransportStore } from '~/stores/transport'
+import type { SynthTransportEngine } from '~/stores/transport'
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +27,8 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{ 'select-note': [noteId: string] }>()
+
+const transport = useTransportStore()
 
 interface AlphaTabRect {
   x: number
@@ -141,6 +145,7 @@ let api: AlphaTabApiInstance | null = null
 let isDisposed = false
 let initSequence = 0
 let pendingPlaybackTime: number | null = null
+let synthAdapter: SynthTransportEngine | null = null
 let applyTimer: ReturnType<typeof setTimeout> | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -183,7 +188,8 @@ function buildSettings(alphaTab: AlphaTabModule): AlphaTabSettings {
       resources: scoreResources(),
     },
     player: {
-      playerMode: alphaTab.PlayerMode.Disabled,
+      playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
+      soundFont: '/soundfont/sonivox.sf2',
       enableCursor: true,
       enableUserInteraction: false,
       scrollMode: alphaTab.ScrollMode.Off,
@@ -210,14 +216,27 @@ function capturePlaybackTime(): number | null {
 function restorePlaybackTime(): void {
   if (!api || pendingPlaybackTime === null) return
   const savedTime = pendingPlaybackTime
-  pendingPlaybackTime = null
   try {
     const endTime = api.endTime
-    if (Number.isFinite(endTime) && savedTime < endTime) {
-      api.timePosition = savedTime
+    if (Number.isFinite(endTime) && endTime > 0) {
+      const target = Math.min(savedTime, Math.max(0, endTime - 1))
+      if (target > 0) api.timePosition = target
     }
   } catch {
     // Restoring a position racing with a fresh render is non-fatal.
+  }
+}
+
+function publishSynthPosition(instance: AlphaTabApiInstance, isSeek = false): void {
+  try {
+    transport.handleSynthPosition({
+      currentTimeMs: instance.timePosition,
+      durationMs: instance.endTime,
+      currentTick: instance.tickPosition,
+      isSeek,
+    })
+  } catch {
+    // Position reads racing with a render/teardown are non-fatal.
   }
 }
 
@@ -339,6 +358,10 @@ function scheduleTex(): void {
 function teardownApi(): void {
   clearApplyTimer()
   annotations.value = EMPTY_ANNOTATIONS
+  if (synthAdapter) {
+    transport.unregisterSynth(synthAdapter)
+    synthAdapter = null
+  }
   if (!api) return
   try {
     api.destroy()
@@ -377,17 +400,70 @@ async function initApi(): Promise<void> {
     if (isDisposed || sequence !== initSequence || !host.value) return
     const instance = new alphaTab.AlphaTabApi(host.value, buildSettings(alphaTab))
     api = instance
+    const adapter: SynthTransportEngine = {
+      play: () => instance.play(),
+      pause: () => instance.pause(),
+      stop: () => instance.stop(),
+      getTimeMs: () => instance.timePosition,
+      setTimeMs: (timeMs) => {
+        instance.timePosition = timeMs
+      },
+      getDurationMs: () => instance.endTime,
+      getTick: () => instance.tickPosition,
+      setTickPosition: (tick) => {
+        instance.tickPosition = tick
+      },
+      setLooping: (looping) => {
+        instance.isLooping = looping
+      },
+      setMuted: (muted) => {
+        instance.masterVolume = muted ? 0 : 1
+      },
+    }
+    synthAdapter = adapter
+    transport.registerSynth(adapter)
+    instance.playerReady.on(() => {
+      if (api !== instance) return
+      transport.markSynthReady()
+      publishSynthPosition(instance, true)
+    })
+    instance.playerStateChanged.on((args) => {
+      if (api !== instance) return
+      transport.handleSynthStateChanged(
+        args.state === alphaTab.synth.PlayerState.Playing,
+        args.stopped,
+      )
+    })
+    instance.playerPositionChanged.on((args) => {
+      if (api !== instance) return
+      transport.handleSynthPosition({
+        currentTimeMs: args.currentTime,
+        durationMs: args.endTime,
+        currentTick: args.currentTick,
+        isSeek: args.isSeek,
+      })
+    })
+    instance.beatMouseDown.on((beat) => {
+      if (api !== instance || !isShowingAnnotations.value) return
+      const ticks = beat.absolutePlaybackStart
+      if (typeof ticks === 'number') transport.seekToTick(ticks)
+    })
     instance.renderStarted.on(() => {
       isRendering.value = true
     })
     instance.renderFinished.on(() => {
+      if (api !== instance) return
+      restorePlaybackTime()
+      pendingPlaybackTime = null
       isRendering.value = false
       isLoading.value = false
       renderError.value = null
       updateAnnotations()
     })
     instance.scoreLoaded.on(() => {
+      if (api !== instance) return
       restorePlaybackTime()
+      publishSynthPosition(instance, true)
     })
     instance.error.on((error) => {
       setRenderError(error)

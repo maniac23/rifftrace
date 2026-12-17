@@ -61,7 +61,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 - `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
 - `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Analysis settings panel. There is no blocking desktop-viewport gate.
 
-**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TempoControl`, `TimeSignatureControl`, `QuantizationMenu`, `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The collapsible `AnalysisSettingsPanel` below the score is implemented. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the responsive Inspector drawer remain planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19, the quantization menu in #20, and the analysis settings panel in #21 defer the responsive shell behavior.
+**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, `TransportControls` (play/pause, skip to start, stop, loop state, current time, bar/beat, and synthesized tab mute), the compact `TempoControl`, `TimeSignatureControl`, `QuantizationMenu`, `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The editor renders the real wavesurfer.js `WaveformPlayer` above the score with click/drag seeking, Flag markers aligned to Notes/Beats, and an independent Source Audio mute control; both Source Audio and synthesized tab default to unmuted. The collapsible `AnalysisSettingsPanel` below the score is implemented. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the transport strip's compact mobile placement, and the responsive Inspector drawer remain planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19, the quantization menu in #20, the analysis settings panel in #21, and synchronized playback in #22 defer the responsive shell behavior.
 
 ## 6. Token architecture
 
@@ -82,13 +82,13 @@ Rules:
 |---|---|---|
 | App shell | `AppShell`, `CommandBar` | |
 | Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `UploadDropzone`, `EmptyState` | |
-| Editor | `TablatureViewport`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer`, `TransportControls` |
+| Editor | `TablatureViewport`, `WaveformPlayer`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | |
 | Musical controls | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel` | `CommandBarMusical` |
 | Export | | `ExportMenu` |
 | Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |
 
-`TablatureViewport` renders alphaTab; `WaveformPlayer` (planned) wraps wavesurfer.js. `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar; origin copy follows `docs/data-model.md` §4.7. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns.
+`TablatureViewport` renders alphaTab and owns the synthesized playback clock; `WaveformPlayer` wraps wavesurfer.js at 1× as a muted-corrected mirror with independent Source Audio mute. `TransportControls` drives the shared transport from the Command Bar and mirrors loop state, current time, and bar/beat. `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar; origin copy follows `docs/data-model.md` §4.7. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns.
 
 ## 8. Accessibility baseline
 

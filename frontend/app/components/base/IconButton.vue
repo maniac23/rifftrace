@@ -7,6 +7,7 @@ const props = withDefaults(
     variant?: Variant
     size?: 'sm' | 'md'
     active?: boolean
+    pressed?: boolean
     disabled?: boolean
     type?: 'button' | 'submit'
   }>(),
@@ -14,6 +15,7 @@ const props = withDefaults(
     variant: 'ghost',
     size: 'md',
     active: false,
+    pressed: undefined,
     disabled: false,
     type: 'button',
   },
@@ -32,7 +34,7 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   <button
     :type="props.type"
     :aria-label="props.label"
-    :aria-pressed="props.active || undefined"
+    :aria-pressed="props.pressed === undefined ? (props.active || undefined) : props.pressed ? 'true' : 'false'"
     :disabled="props.disabled"
     :title="props.label"
     class="inline-flex shrink-0 select-none items-center justify-center rounded-[var(--rt-radius-sm)] transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-40"

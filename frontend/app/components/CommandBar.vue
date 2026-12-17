@@ -71,6 +71,7 @@ const editorNotes = computed(() =>
 
     <div class="flex shrink-0 items-center gap-1">
       <template v-if="store.view === 'editor' && store.activeProject">
+        <TransportControls />
         <TempoControl />
         <TimeSignatureControl />
         <QuantizationMenu />
