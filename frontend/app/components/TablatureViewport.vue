@@ -9,6 +9,7 @@ import {
 } from 'lucide-vue-next'
 import {
   alphaTabModelStringForProjectString,
+  alphaTabPlaybackRangeForLoop,
   findNoteForAlphaTabNote,
   projectToAlphaTex,
   roundBeatToAlphaTexGrid,
@@ -16,10 +17,7 @@ import {
 import { formatMeasureCountLabel } from '~/lib/notes'
 import type { Project } from '~/lib/schemas'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
-import {
-  TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER,
-  type LoopRegion,
-} from '~/lib/transport'
+import { TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER } from '~/lib/transport'
 import { useTransportStore } from '~/stores/transport'
 import type { SynthTransportEngine } from '~/stores/transport'
 
@@ -104,6 +102,8 @@ const TEX_DEBOUNCE_MS = 70
 const NOTE_SELECTION_PADDING = 4
 const NOTE_SELECTION_MIN_WIDTH = 14
 const NOTE_SELECTION_MIN_HEIGHT = 18
+const SCROLL_REVEAL_MARGIN_PX = 24
+const SCROLL_REVEAL_VERTICAL_MARGIN_PX = 16
 // Tick/second conversions can introduce tiny float noise in rendered beat positions.
 const BEAT_MATCH_EPSILON = 0.01
 
@@ -501,34 +501,10 @@ async function initApi(): Promise<void> {
       setLooping: (looping) => {
         instance.isLooping = looping
       },
-      setPlaybackRange: (range: LoopRegion | null) => {
-        if (!range) {
-          instance.playbackRange = null
-          return
-        }
-        const endTime = instance.endTime
-        const endTick = instance.endTick
-        if (
-          !Number.isFinite(endTime) ||
-          endTime <= 0 ||
-          !Number.isFinite(endTick) ||
-          endTick <= 0
-        ) {
-          instance.playbackRange = null
-          return
-        }
-        const startTick = Math.max(
-          0,
-          Math.min(endTick, Math.round((range.startMs / endTime) * endTick)),
-        )
-        const endRangeTick = Math.max(
-          startTick + 1,
-          Math.min(endTick, Math.round((range.endMs / endTime) * endTick)),
-        )
-        instance.playbackRange =
-          startTick < endRangeTick
-            ? { startTick, endTick: endRangeTick }
-            : null
+      setPlaybackRange: (range) => {
+        instance.playbackRange = range
+          ? alphaTabPlaybackRangeForLoop(range, props.project.tempo.bpm, instance.endTick)
+          : null
       },
       setMuted: (muted) => {
         instance.masterVolume = muted ? 0 : 1
@@ -540,6 +516,7 @@ async function initApi(): Promise<void> {
     instance.playerReady.on(() => {
       if (api !== instance) return
       transport.markSynthReady()
+      transport.applyLoopState()
       publishSynthPosition(instance, true)
     })
     instance.playerStateChanged.on((args) => {
@@ -580,6 +557,7 @@ async function initApi(): Promise<void> {
     instance.scoreLoaded.on(() => {
       if (api !== instance) return
       restorePlaybackTime()
+      transport.applyLoopState()
       publishSynthPosition(instance, true)
       scheduleRevealCursor(instance)
     })
@@ -622,7 +600,7 @@ function revealSelectedNote(): void {
   const behavior: ScrollBehavior = shouldReduceMotion ? 'auto' : 'smooth'
   const horizontalScroller = scrollContainer.value
   if (horizontalScroller) {
-    const margin = 24
+    const margin = SCROLL_REVEAL_MARGIN_PX
     const viewportLeft = horizontalScroller.scrollLeft
     const viewportRight = viewportLeft + horizontalScroller.clientWidth
     if (
@@ -650,7 +628,7 @@ function revealSelectedNote(): void {
   const selectionBottom = selectionTop + rect.height
   const viewportTop = verticalScroller.scrollTop
   const viewportBottom = viewportTop + verticalScroller.clientHeight
-  const margin = 16
+  const margin = SCROLL_REVEAL_VERTICAL_MARGIN_PX
   if (
     selectionTop >= viewportTop + margin &&
     selectionBottom <= viewportBottom - margin

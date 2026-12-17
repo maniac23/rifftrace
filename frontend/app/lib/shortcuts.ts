@@ -14,7 +14,7 @@ export interface ShortcutDefinition {
   action: ShortcutAction
   keys: readonly string[]
   label: string
-  requiresFlaggedNotes?: boolean
+  hasFlaggedNotesRequirement?: boolean
 }
 
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
@@ -27,13 +27,13 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     action: SHORTCUT_ACTIONS.NEXT_FLAGGED_NOTE,
     keys: ['J'],
     label: 'Next flagged note',
-    requiresFlaggedNotes: true,
+    hasFlaggedNotesRequirement: true,
   },
   {
     action: SHORTCUT_ACTIONS.PREVIOUS_FLAGGED_NOTE,
     keys: ['K'],
     label: 'Previous flagged note',
-    requiresFlaggedNotes: true,
+    hasFlaggedNotesRequirement: true,
   },
 ] as const
 

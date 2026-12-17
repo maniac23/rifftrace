@@ -154,6 +154,33 @@ test('creates, adjusts, loops, clears, and resets the session-only Loop Region',
     await expect(page.getByTestId('loop-region-summary')).toHaveText('No loop region')
     await expect(transportLoop).toHaveAttribute('aria-pressed', 'false')
 
+    // Keyboard users can seed a region at the playhead, then adjust its handles.
+    const createLoopButton = page.getByTestId('loop-region-create')
+    await createLoopButton.focus()
+    await page.keyboard.press('Space')
+    await expect(page.getByTestId('loop-region')).toBeVisible()
+    await expect(waveformPlayer).toHaveAttribute('data-loop-start-ms', '0')
+    await expect(waveformPlayer).toHaveAttribute('data-loop-end-ms', '2000')
+    await expect(transportLoop).toHaveAttribute('aria-pressed', 'false')
+    await page.getByTestId('loop-region-clear').click()
+    await expect(page.getByTestId('loop-region')).toHaveCount(0)
+
+    // A short click in draw mode does not silently create a minimum-size region.
+    await page.getByTestId('loop-region-draw-toggle').click()
+    const drawOverlay = page.getByTestId('loop-region-draw-overlay')
+    const drawBox = await drawOverlay.boundingBox()
+    if (!drawBox) throw new Error('Waveform draw overlay is not measurable')
+    await page.mouse.click(
+      drawBox.x + drawBox.width * 0.5,
+      drawBox.y + drawBox.height / 2,
+    )
+    await expect(page.getByTestId('loop-region')).toHaveCount(0)
+    await expect(page.getByTestId('loop-region-draw-toggle')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await page.getByTestId('loop-region-draw-toggle').click()
+
     // Draw a region, then adjust both handles with keyboard-operable sliders.
     await drawLoopRegion(page, 0.25, 0.6)
     await expect(page.getByTestId('loop-region-summary')).toContainText('Loop 0:01.0–0:02.4')
@@ -467,6 +494,16 @@ test('supports transport shortcuts, flagged-note J/K navigation, and suppression
     await page.keyboard.press('l')
     await page.keyboard.press('j')
     await page.keyboard.press('ArrowRight')
+    await expect(transportLoop).toHaveAttribute('aria-pressed', 'false')
+    await expect(selection).toHaveAttribute('data-note-id', 'flag_first')
+    await expect.poll(readTimeMs).toBeLessThan(150)
+
+    // Native selects also suppress shortcuts.
+    const tuningSelect = page.getByTestId('tuning-picker')
+    await tuningSelect.focus()
+    await expect(tuningSelect).toBeFocused()
+    await page.keyboard.press('l')
+    await page.keyboard.press('j')
     await expect(transportLoop).toHaveAttribute('aria-pressed', 'false')
     await expect(selection).toHaveAttribute('data-note-id', 'flag_first')
     await expect.poll(readTimeMs).toBeLessThan(150)

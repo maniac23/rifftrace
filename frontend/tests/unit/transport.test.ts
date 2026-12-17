@@ -4,6 +4,7 @@ import {
   clampTimeMs,
   clampTimeToLoopRegion,
   computeBarBeat,
+  createDefaultLoopRegion,
   DRIFT_CORRECTION_MS,
   flagMarkerPercent,
   formatTransportClock,
@@ -61,6 +62,26 @@ describe('transport helpers', () => {
       endMs: 500 + MIN_LOOP_REGION_MS,
     })
     expect(normalizeLoopRegion(Number.NaN, 1000, 4000)).toBeNull()
+  })
+
+  it('creates a default loop region around the playhead without exceeding the track', () => {
+    expect(createDefaultLoopRegion(1000, 4000)).toEqual({
+      startMs: 1000,
+      endMs: 3000,
+    })
+    expect(createDefaultLoopRegion(0, 4000)).toEqual({
+      startMs: 0,
+      endMs: 2000,
+    })
+    expect(createDefaultLoopRegion(3900, 4000)).toEqual({
+      startMs: 2000,
+      endMs: 4000,
+    })
+    expect(createDefaultLoopRegion(500, 800)).toEqual({
+      startMs: 0,
+      endMs: 800,
+    })
+    expect(createDefaultLoopRegion(0, MIN_LOOP_REGION_MS - 1)).toBeNull()
   })
 
   it('clamps outside times to the loop region start while keeping inside times', () => {

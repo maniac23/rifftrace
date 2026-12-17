@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as alphaTab from '@coderline/alphatab'
 import {
+  alphaTabPlaybackRangeForLoop,
   findNoteForAlphaTabNote,
   projectToAlphaTex,
 } from '../../app/lib/alphatex'
@@ -35,6 +36,26 @@ function beatsByBar(score: alphaTab.model.Score) {
     })),
   )
 }
+
+describe('alphaTab playback range projection', () => {
+  it('maps loop milliseconds to ticks using the project tempo and clamps to the score', () => {
+    expect(
+      alphaTabPlaybackRangeForLoop({ startMs: 1000, endMs: 2000 }, 120, 7680),
+    ).toEqual({ startTick: 1920, endTick: 3840 })
+    expect(
+      alphaTabPlaybackRangeForLoop({ startMs: 1000, endMs: 2000 }, 60, 3840),
+    ).toEqual({ startTick: 960, endTick: 1920 })
+    expect(
+      alphaTabPlaybackRangeForLoop({ startMs: 1500, endMs: 4000 }, 120, 3840),
+    ).toEqual({ startTick: 2880, endTick: 3840 })
+    expect(
+      alphaTabPlaybackRangeForLoop({ startMs: 3000, endMs: 4000 }, 120, 3840),
+    ).toBeNull()
+    expect(
+      alphaTabPlaybackRangeForLoop({ startMs: 1000, endMs: 2000 }, 0, 3840),
+    ).toBeNull()
+  })
+})
 
 describe('projectToAlphaTex projection', () => {
   it('renders canonical metadata, high-to-low tuning, and correct string mapping', () => {

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WaveSurfer from 'wavesurfer.js'
-import { Pencil, Repeat, Volume2, VolumeX, X } from 'lucide-vue-next'
+import { Pencil, Plus, Repeat, Volume2, VolumeX, X } from 'lucide-vue-next'
 import type { Project } from '~/lib/schemas'
 import { projectAudioUrl } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
 import { FLAG_LABELS, formatBeat, hasActiveFlags } from '~/lib/notes'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
 import {
+  createDefaultLoopRegion,
   flagMarkerPercent,
   formatTransportClock,
   MIN_LOOP_REGION_MS,
@@ -42,6 +43,9 @@ interface LoopDragState {
   region: LoopRegion | null
 }
 
+const LOOP_KEY_STEP_MS = 100
+const LOOP_KEY_STEP_LARGE_MS = 1000
+
 let wavesurfer: WaveSurfer | null = null
 let mirror: WaveformMirror | null = null
 let isMounted = false
@@ -63,40 +67,42 @@ const muteLabel = computed(() =>
   transport.isSourceMuted ? 'Unmute Source Audio' : 'Mute Source Audio',
 )
 
+function msToPercent(timeMs: number): number {
+  const totalMs = durationSeconds.value * 1000
+  if (totalMs <= 0) return 0
+  return Math.max(0, Math.min(100, (timeMs / totalMs) * 100))
+}
+
 const loopRegionStyle = computed(() => {
   const region = transport.loopRegion
-  const totalMs = durationSeconds.value * 1000
-  if (!region || totalMs <= 0) return null
+  if (!region || durationSeconds.value <= 0) return null
+  const left = msToPercent(region.startMs)
+  const right = msToPercent(region.endMs)
   return {
-    left: `${(region.startMs / totalMs) * 100}%`,
-    width: `${((region.endMs - region.startMs) / totalMs) * 100}%`,
+    left: `${left}%`,
+    width: `${right - left}%`,
   }
 })
-const loopStartPercent = computed(() => {
-  const region = transport.loopRegion
-  const totalMs = durationSeconds.value * 1000
-  if (!region || totalMs <= 0) return 0
-  return (region.startMs / totalMs) * 100
-})
-const loopEndPercent = computed(() => {
-  const region = transport.loopRegion
-  const totalMs = durationSeconds.value * 1000
-  if (!region || totalMs <= 0) return 100
-  return (region.endMs / totalMs) * 100
-})
+const loopStartPercent = computed(() =>
+  msToPercent(transport.loopRegion?.startMs ?? 0),
+)
+const loopEndPercent = computed(() =>
+  transport.loopRegion ? msToPercent(transport.loopRegion.endMs) : 100,
+)
 const draftRegionStyle = computed(() => {
-  const totalMs = durationSeconds.value * 1000
   if (
     !isDrawingLoop.value ||
     draftStartMs.value === null ||
     draftEndMs.value === null ||
-    totalMs <= 0
+    durationSeconds.value <= 0
   ) {
     return null
   }
+  const left = msToPercent(draftStartMs.value)
+  const right = msToPercent(draftEndMs.value)
   return {
-    left: `${(draftStartMs.value / totalMs) * 100}%`,
-    width: `${((draftEndMs.value - draftStartMs.value) / totalMs) * 100}%`,
+    left: `${left}%`,
+    width: `${right - left}%`,
   }
 })
 const loopRegionSummary = computed(() => {
@@ -155,6 +161,20 @@ function toggleDrawLoop(): void {
   activeDrag = null
 }
 
+function createLoopAtPlayhead(): void {
+  if (!isReady.value || durationSeconds.value <= 0) return
+  const region = createDefaultLoopRegion(
+    transport.currentTimeMs,
+    durationSeconds.value * 1000,
+  )
+  if (!region) return
+  transport.setLoopRegion(region.startMs, region.endMs)
+  isDrawingLoop.value = false
+  draftStartMs.value = null
+  draftEndMs.value = null
+  activeDrag = null
+}
+
 function positionToMs(clientX: number): number {
   const rect = waveformArea.value?.getBoundingClientRect()
   if (!rect || rect.width <= 0) return 0
@@ -202,21 +222,14 @@ function handleDrawPointerUp(event: PointerEvent): void {
     return
   }
   updateDrawDraft(event.clientX)
-  const totalMs = durationSeconds.value * 1000
-  let startMs = draftStartMs.value ?? activeDrag.anchorMs
-  let endMs = draftEndMs.value ?? activeDrag.anchorMs
-  if (endMs - startMs < MIN_LOOP_REGION_MS) {
-    const centerMs = activeDrag.anchorMs
-    startMs = Math.max(0, Math.min(centerMs - MIN_LOOP_REGION_MS / 2, totalMs - MIN_LOOP_REGION_MS))
-    endMs = Math.min(totalMs, startMs + MIN_LOOP_REGION_MS)
-  }
+  const startMs = draftStartMs.value ?? activeDrag.anchorMs
+  const endMs = draftEndMs.value ?? activeDrag.anchorMs
   activeDrag = null
   draftStartMs.value = null
   draftEndMs.value = null
+  if (endMs - startMs < MIN_LOOP_REGION_MS) return
   isDrawingLoop.value = false
-  if (endMs - startMs >= MIN_LOOP_REGION_MS) {
-    transport.setLoopRegion(startMs, endMs)
-  }
+  transport.setLoopRegion(startMs, endMs)
 }
 
 function handleDrawPointerCancel(event: PointerEvent): void {
@@ -277,7 +290,7 @@ function handleRegionKeydown(side: 'start' | 'end', event: KeyboardEvent): void 
   const region = transport.loopRegion
   if (!region) return
   const totalMs = durationSeconds.value * 1000
-  const stepMs = event.shiftKey ? 1000 : 100
+  const stepMs = event.shiftKey ? LOOP_KEY_STEP_LARGE_MS : LOOP_KEY_STEP_MS
   let nextStart = region.startMs
   let nextEnd = region.endMs
   switch (event.key) {
@@ -688,6 +701,16 @@ onBeforeUnmount(() => {
       <Button
         variant="secondary"
         size="sm"
+        :disabled="!isReady || durationSeconds * 1000 < MIN_LOOP_REGION_MS"
+        data-testid="loop-region-create"
+        @click="createLoopAtPlayhead"
+      >
+        <Icon :icon="Plus" :size="16" />
+        Loop at playhead
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
         :pressed="isDrawingLoop"
         :disabled="!isReady || durationSeconds <= 0"
         data-testid="loop-region-draw-toggle"
@@ -726,8 +749,9 @@ onBeforeUnmount(() => {
       >{{ loopRegionSummary }}</span>
     </div>
     <p v-if="!audioError" class="mt-2 text-xs text-[var(--rt-text-muted)]">
-      Click or drag the waveform to seek. Flag markers follow the project Tempo. Use Draw loop
-      region, then drag across the waveform to set a session-only range.
+      Click or drag the waveform to seek. Flag markers follow the project Tempo. Drag with Draw
+      loop region to set a session-only range, or use Loop at playhead and adjust the handles with
+      the arrow keys.
     </p>
   </section>
 </template>

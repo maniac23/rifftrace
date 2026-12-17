@@ -7,6 +7,7 @@ import {
   computeBarBeat,
   DRIFT_CORRECTION_MS,
   normalizeLoopRegion,
+  SEEK_CONSTRAINT_EPSILON_MS,
   SEEK_ECHO_TOLERANCE_MS,
   SEEK_ECHO_TOLERANCE_TICKS,
   shouldCorrectDrift,
@@ -342,13 +343,18 @@ export const useTransportStore = defineStore('transport', () => {
     synth?.setLooping(isLooping.value)
   }
 
+  function constrainPlaybackToLoop(): void {
+    if (!isLooping.value || !loopRegion.value) return
+    const target = loopConstrainedTime(currentTimeMs.value)
+    if (Math.abs(target - currentTimeMs.value) > SEEK_CONSTRAINT_EPSILON_MS) {
+      seekToMs(target)
+    }
+  }
+
   function setLooping(nextLooping: boolean): void {
     isLooping.value = nextLooping
     applyLoopState()
-    if (nextLooping && loopRegion.value) {
-      const target = loopConstrainedTime(currentTimeMs.value)
-      if (Math.abs(target - currentTimeMs.value) > 1) seekToMs(target)
-    }
+    constrainPlaybackToLoop()
   }
 
   function toggleLooping(): void {
@@ -360,18 +366,12 @@ export const useTransportStore = defineStore('transport', () => {
     if (!normalized) return
     loopRegion.value = normalized
     applyLoopState()
-    if (isLooping.value) {
-      const target = loopConstrainedTime(currentTimeMs.value)
-      if (Math.abs(target - currentTimeMs.value) > 1) seekToMs(target)
-    }
+    constrainPlaybackToLoop()
   }
 
   function clearLoopRegion(): void {
     loopRegion.value = null
-    if (isLooping.value) {
-      isLooping.value = false
-    }
-    applyLoopState()
+    setLooping(false)
   }
 
   function setSynthMuted(muted: boolean): void {
@@ -425,6 +425,7 @@ export const useTransportStore = defineStore('transport', () => {
     seekToTick,
     seekFromWaveform,
     stepBeat,
+    applyLoopState,
     setLooping,
     toggleLooping,
     setLoopRegion,

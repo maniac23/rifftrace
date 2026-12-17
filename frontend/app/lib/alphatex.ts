@@ -1,5 +1,6 @@
 import type { Note, Project } from './schemas'
 import { midiToNoteName } from './format'
+import { TICKS_PER_QUARTER, type LoopRegion } from './transport'
 
 export interface AlphaTexResult {
   tex: string
@@ -53,6 +54,38 @@ function beatsToUnits(beats: number): number {
 
 export function roundBeatToAlphaTexGrid(beat: number): number {
   return beatsToUnits(beat) / GRID_UNITS_PER_BEAT
+}
+
+export interface AlphaTabPlaybackRange {
+  startTick: number
+  endTick: number
+}
+
+export function alphaTabPlaybackRangeForLoop(
+  region: LoopRegion,
+  bpm: number,
+  scoreEndTick: number,
+): AlphaTabPlaybackRange | null {
+  if (
+    !Number.isFinite(region.startMs) ||
+    !Number.isFinite(region.endMs) ||
+    !Number.isFinite(bpm) ||
+    bpm <= 0 ||
+    !Number.isFinite(scoreEndTick) ||
+    scoreEndTick < 2
+  ) {
+    return null
+  }
+  const ticksPerMs = (bpm * TICKS_PER_QUARTER) / 60_000
+  const rawStartTick = Math.round(Math.max(0, region.startMs) * ticksPerMs)
+  const rawEndTick = Math.round(Math.max(0, region.endMs) * ticksPerMs)
+  if (rawEndTick <= 0 || rawStartTick >= scoreEndTick) return null
+  const startTick = Math.max(0, Math.min(scoreEndTick - 1, rawStartTick))
+  const endTick = Math.max(
+    startTick + 1,
+    Math.min(scoreEndTick, rawEndTick),
+  )
+  return { startTick, endTick }
 }
 
 export function alphaTabModelStringForProjectString(projectString: number): number {

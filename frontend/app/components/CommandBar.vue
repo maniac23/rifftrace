@@ -27,7 +27,7 @@ const hasFlaggedNotes = computed(
 )
 const visibleShortcuts = computed(() =>
   SHORTCUT_DEFINITIONS.filter(
-    (definition) => !definition.requiresFlaggedNotes || hasFlaggedNotes.value,
+    (definition) => !definition.hasFlaggedNotesRequirement || hasFlaggedNotes.value,
   ),
 )
 

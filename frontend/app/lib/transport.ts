@@ -1,8 +1,10 @@
 export const DRIFT_CORRECTION_MS = 80
 export const TICKS_PER_QUARTER = 960
 export const MIN_LOOP_REGION_MS = 100
+export const DEFAULT_LOOP_REGION_MS = 2000
 export const SEEK_ECHO_TOLERANCE_MS = 25
 export const SEEK_ECHO_TOLERANCE_TICKS = 2
+export const SEEK_CONSTRAINT_EPSILON_MS = 1
 
 export interface LoopRegion {
   startMs: number
@@ -40,6 +42,17 @@ export function normalizeLoopRegion(
   const end = Math.max(0, Math.min(Math.max(startMs, endMs), safeDuration))
   if (end - start < MIN_LOOP_REGION_MS) return null
   return { startMs: start, endMs: end }
+}
+
+export function createDefaultLoopRegion(
+  timeMs: number,
+  durationMs: number,
+): LoopRegion | null {
+  if (!Number.isFinite(durationMs) || durationMs < MIN_LOOP_REGION_MS) return null
+  const lengthMs = Math.min(DEFAULT_LOOP_REGION_MS, durationMs)
+  const playheadMs = clampTimeMs(timeMs, durationMs)
+  const startMs = Math.max(0, Math.min(playheadMs, durationMs - lengthMs))
+  return normalizeLoopRegion(startMs, startMs + lengthMs, durationMs)
 }
 
 export function clampTimeToLoopRegion(timeMs: number, region: LoopRegion | null): number {
