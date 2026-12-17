@@ -61,6 +61,8 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 - `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
 - `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Transcription settings panel. There is no blocking desktop-viewport gate.
 
+**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the collapsible Analysis/Transcription settings panel are planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior.
+
 ## 6. Token architecture
 
 Two-layer Tailwind v4 `@theme` contract:
@@ -76,15 +78,17 @@ Rules:
 
 ## 7. Component inventory
 
-| Group | Components | Notes |
+| Group | Implemented | Planned |
 |---|---|---|
-| App shell | `AppShell`, `CommandBar` | Persistent chrome and top actions |
-| Project landing | `ProjectList`, `ProjectCard`, `UploadDropzone` | Separate landing view |
-| Editor | `WaveformPlayer`, `TablatureViewport`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer` wraps wavesurfer.js; `TablatureViewport` renders alphaTab; `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar; origin copy follows `docs/data-model.md` §4.7 |
-| Musical controls | `TuningPicker`, `CustomTuningDialog`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` | Reka UI primitives where one fits |
-| Export | `ExportMenu` | Six export formats |
-| Feedback | `ConfirmDialog`, `Toast` / `ErrorBanner`, `Tooltip`, `Popover` | |
-| Base controls | `Button`, `IconButton`, `Select`, `NumberInput`, `Switch`, `Slider` | Reka UI primitives where one fits |
+| App shell | `AppShell`, `CommandBar` | |
+| Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `UploadDropzone`, `EmptyState` | |
+| Editor | `TablatureViewport`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer`, `TransportControls` |
+| Musical controls | `TuningPicker`, `CustomTuningDialog` | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` |
+| Export | | `ExportMenu` |
+| Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
+| Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |
+
+`TablatureViewport` renders alphaTab; `WaveformPlayer` (planned) wraps wavesurfer.js. `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar; origin copy follows `docs/data-model.md` §4.7. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns.
 
 ## 8. Accessibility baseline
 

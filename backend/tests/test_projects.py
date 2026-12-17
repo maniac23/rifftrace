@@ -5,10 +5,12 @@ import json
 import wave
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import create_app
-from app.models.project import Tempo
+from app.models.project import Project, Tempo
 from tests.conftest import fake_tempo_detector, make_wav_bytes
 
 
@@ -362,6 +364,15 @@ def test_patch_project_validates_title_and_missing_project(client, upload_wav):
     boundary = client.patch(f"/api/projects/{project['id']}", json={"title": "y" * 80})
     assert boundary.status_code == 200
     assert boundary.json()["title"] == "y" * 80
+
+
+def test_project_model_validates_title_length_after_trimming(upload_wav):
+    project = upload_wav().json()
+
+    boundary = Project.model_validate({**project, "title": f"  {'y' * 80}  "})
+    assert boundary.title == "y" * 80
+    with pytest.raises(ValidationError):
+        Project.model_validate({**project, "title": f"  {'y' * 81}  "})
 
 
 def test_delete_project_removes_directory_and_audio_assets(client, data_dir, upload_wav):

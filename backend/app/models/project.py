@@ -233,7 +233,7 @@ class Tempo(ApiModel):
 
 class Project(ApiModel):
     id: str = Field(min_length=1)
-    title: str = Field(min_length=1, max_length=80)
+    title: str
     createdAt: str = Field(min_length=1)
     updatedAt: str = Field(min_length=1)
     audio: AudioMetadata

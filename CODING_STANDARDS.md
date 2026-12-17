@@ -21,3 +21,7 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 - Note helpers in `frontend/app/lib/notes.ts` are the single source for Flag predicates/counts and confidence formatting (`hasActiveFlags`, `countFlaggedNotes`, `confidencePercent`).
 - Pitch names come from `midiToNoteName` in `frontend/app/lib/format.ts`.
 - Flags remain server-derived. The client-side threshold check exists only to explain suppressed confirmed state and lives in `isDetectedBelowThreshold`.
+
+## E2E score refresh helpers
+
+- Shared e2e score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying markup polling or hard-coding `.at-surface`.

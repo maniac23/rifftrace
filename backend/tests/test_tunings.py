@@ -250,12 +250,8 @@ def test_custom_tuning_switch_trims_name_and_orders_strings_six_to_one(
     assert updated["updatedAt"] > project["updatedAt"]
 
 
-def test_custom_tuning_name_length_is_validated_after_trimming(
-    upload_wav: Any,
-    client: TestClient,
-) -> None:
-    project = upload_wav().json()
-    valid_strings = [
+def _standard_tuning_strings() -> list[dict[str, Any]]:
+    return [
         {"string": 6, "openPitch": 40},
         {"string": 5, "openPitch": 45},
         {"string": 4, "openPitch": 50},
@@ -263,39 +259,108 @@ def test_custom_tuning_name_length_is_validated_after_trimming(
         {"string": 2, "openPitch": 59},
         {"string": 1, "openPitch": 64},
     ]
-    boundary_name = "a" * 80
 
-    accepted = _switch(
+
+@pytest.mark.parametrize(
+    ("raw_name", "expected_name"),
+    [
+        ("  a  ", "a"),
+        (f"  {'a' * 80}  ", "a" * 80),
+    ],
+)
+def test_trimmed_custom_tuning_name_accepts_length_boundaries(
+    upload_wav: Any,
+    client: TestClient,
+    raw_name: str,
+    expected_name: str,
+) -> None:
+    project = upload_wav().json()
+
+    response = _switch(
         client,
         project["id"],
         {
             "tuning": {
                 "id": "custom",
-                "name": f"  {boundary_name}  ",
-                "strings": valid_strings,
+                "name": raw_name,
+                "strings": _standard_tuning_strings(),
             }
         },
     )
-    assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["tuning"]["name"] == boundary_name
 
-    rejected = _switch(
+    assert response.status_code == 200, response.text
+    assert response.json()["tuning"]["name"] == expected_name
+
+
+@pytest.mark.parametrize("raw_name", ["", "   ", f"  {'b' * 81}  "])
+def test_trimmed_custom_tuning_name_rejects_empty_and_overlong_values(
+    upload_wav: Any,
+    client: TestClient,
+    raw_name: str,
+) -> None:
+    project = upload_wav().json()
+    before = client.get(f"/api/projects/{project['id']}").json()
+
+    response = _switch(
         client,
         project["id"],
         {
             "tuning": {
                 "id": "custom",
-                "name": f"  {'b' * 81}  ",
-                "strings": valid_strings,
+                "name": raw_name,
+                "strings": _standard_tuning_strings(),
             }
         },
     )
-    assert rejected.status_code == 422, rejected.text
-    body = rejected.json()
+
+    assert response.status_code == 422, response.text
+    body = response.json()
     assert body["error"]["code"] == "VALIDATION_ERROR"
     assert body["error"]["message"] == "Invalid project settings."
     assert body["error"]["details"]
-    assert client.get(f"/api/projects/{project['id']}").json()["tuning"]["name"] == boundary_name
+    assert client.get(f"/api/projects/{project['id']}").json() == before
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("string", True),
+        ("string", 6.0),
+        ("string", "6"),
+        ("openPitch", True),
+        ("openPitch", 40.0),
+        ("openPitch", "40"),
+    ],
+)
+def test_tuning_string_fields_reject_non_integer_values(
+    upload_wav: Any,
+    client: TestClient,
+    field: str,
+    value: object,
+) -> None:
+    project = upload_wav().json()
+    before = client.get(f"/api/projects/{project['id']}").json()
+    strings = _standard_tuning_strings()
+    strings[0][field] = value
+
+    response = _switch(
+        client,
+        project["id"],
+        {
+            "tuning": {
+                "id": "custom",
+                "name": "Strict integers",
+                "strings": strings,
+            }
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["error"]["message"] == "Invalid project settings."
+    assert body["error"]["details"]
+    assert client.get(f"/api/projects/{project['id']}").json() == before
 
 
 def test_tuning_switch_with_unplayable_notes_keeps_them_with_out_of_range_flag(
