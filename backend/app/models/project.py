@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -256,6 +256,8 @@ class Project(ApiModel):
 
 class ProjectUpdate(ApiModel):
     title: str | None = None
+    tempo: Any = None
+    timeSignature: Any = None
 
 
 class ProjectSummary(ApiModel):

@@ -9,6 +9,7 @@ import {
   fetchProject,
   fetchProjects,
   updateNote as updateNoteRequest,
+  updateProjectSettings,
   updateProjectTitle,
   updateProjectTuning,
   type NoteCreateInput,
@@ -23,7 +24,7 @@ import {
   type Theme,
 } from '~/lib/constants'
 import { projectToSummary } from '~/lib/project'
-import type { Project, ProjectSummary } from '~/lib/schemas'
+import type { Project, ProjectSummary, TimeSignature } from '~/lib/schemas'
 import { validateAudioUpload } from '~/lib/upload'
 
 const VIEWS = { LIBRARY: 'library', EDITOR: 'editor' } as const
@@ -198,6 +199,22 @@ export const useStudioStore = defineStore('studio', () => {
     return updated
   }
 
+  async function changeTempo(bpm: number): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateProjectSettings(apiBase, projectId, {
+      tempo: { bpm, source: 'manual' },
+    })
+    applyUpdatedProject(updated)
+    return updated
+  }
+
+  async function changeTimeSignature(timeSignature: TimeSignature): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateProjectSettings(apiBase, projectId, { timeSignature })
+    applyUpdatedProject(updated)
+    return updated
+  }
+
   async function addNote(input: NoteCreateInput): Promise<void> {
     const projectId = requireActiveProjectId()
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
@@ -313,6 +330,8 @@ export const useStudioStore = defineStore('studio', () => {
     retryActiveProject,
     renameProject,
     changeTuning,
+    changeTempo,
+    changeTimeSignature,
     addNote,
     updateNote,
     deleteNote,

@@ -42,6 +42,7 @@ from app.services.audio import (
     validate_audio_filename,
     validate_duration,
 )
+from app.services.measures import derive_measures
 from app.services.notes import (
     change_project_tuning,
     new_note_id,
@@ -202,10 +203,7 @@ def _resolve_tuning_switch(payload: Any) -> Tuning:
     raise _validation_error(["body: provide either tuningId or tuning."])
 
 
-def _resolve_tempo(raw: str | None) -> Tempo | None:
-    if raw is None or raw.strip() == "":
-        return None
-    parsed = _parse_json(raw, "tempo")
+def _validate_tempo_value(parsed: Any) -> Tempo:
     if isinstance(parsed, dict):
         if set(parsed) - {"bpm", "source"}:
             raise _validation_error(["tempo: contains unknown fields."])
@@ -223,6 +221,20 @@ def _resolve_tempo(raw: str | None) -> Tempo | None:
     if not math.isfinite(bpm) or bpm <= 0:
         raise _validation_error(["tempo.bpm: must be a number greater than 0."])
     return Tempo(bpm=bpm, source="manual", confidence=None)
+
+
+def _resolve_tempo(raw: str | None) -> Tempo | None:
+    if raw is None or raw.strip() == "":
+        return None
+    return _validate_tempo_value(_parse_json(raw, "tempo"))
+
+
+def _validate_time_signature_value(parsed: Any) -> TimeSignature:
+    if not isinstance(parsed, dict):
+        raise _validation_error(["timeSignature: must be an object."])
+    if set(parsed) - {"numerator", "denominator"}:
+        raise _validation_error(["timeSignature: contains unknown fields."])
+    return _validate_model(TimeSignature, parsed, "timeSignature")
 
 
 def _resolve_time_signature(raw: str | None) -> TimeSignature:
@@ -280,14 +292,28 @@ def get_project(project_id: str, request: Request) -> Project:
 def update_project(project_id: str, payload: ProjectUpdate, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
-    if payload.title is None:
-        raise _validation_error(["title: is required."])
-    updated = project.model_copy(
-        update={
-            "title": _clean_title(payload.title),
-            "updatedAt": _next_updated_at(project.updatedAt),
-        }
-    )
+    provided = payload.model_fields_set
+    if not provided:
+        raise _validation_error(["body: provide at least one project field."])
+
+    updates: dict[str, Any] = {}
+    if "title" in provided:
+        if payload.title is None:
+            raise _validation_error(["title: is required."])
+        updates["title"] = _clean_title(payload.title)
+    if "tempo" in provided:
+        if payload.tempo is None:
+            raise _validation_error(["tempo: must not be null."])
+        updates["tempo"] = _validate_tempo_value(payload.tempo)
+    if "timeSignature" in provided:
+        if payload.timeSignature is None:
+            raise _validation_error(["timeSignature: must not be null."])
+        resolved_time_signature = _validate_time_signature_value(payload.timeSignature)
+        updates["timeSignature"] = resolved_time_signature
+        updates["measures"] = derive_measures(project.notes, resolved_time_signature)
+
+    updates["updatedAt"] = _next_updated_at(project.updatedAt)
+    updated = project.model_copy(update=updates)
     store.save_project(updated)
     return updated
 

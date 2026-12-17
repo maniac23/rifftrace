@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app.main import create_app
 from app.models.project import Project, Tempo
-from tests.conftest import fake_tempo_detector, make_wav_bytes
+from tests.conftest import fake_tempo_detector, make_wav_bytes, transcribed_note
 
 
 def test_create_project_persists_metadata_and_normalized_audio(client, data_dir, upload_wav):
@@ -332,6 +332,186 @@ def test_patch_project_updates_title_persists_and_reorders(client, data_dir, upl
     restarted_app = create_app(data_dir=data_dir, tempo_detector=fake_tempo_detector)
     with TestClient(restarted_app) as restarted_client:
         assert restarted_client.get(f"/api/projects/{first['id']}").json() == updated
+
+
+def test_patch_project_tempo_override_sets_manual_preserves_note_beats(
+    client, data_dir, transcriber, upload_wav
+):
+    transcriber.events = [
+        transcribed_note(64, 0.0, 0.5),
+        transcribed_note(60, 1.0, 1.5),
+    ]
+    project = upload_wav().json()
+    assert project["tempo"] == {"bpm": 120.0, "source": "detected", "confidence": 0.9}
+    assert [note["startBeat"] for note in project["notes"]] == [0.0, 2.0]
+    assert [note["durationBeats"] for note in project["notes"]] == [1.0, 1.0]
+
+    response = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"tempo": {"bpm": 96, "source": "manual"}},
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["tempo"] == {"bpm": 96.0, "source": "manual", "confidence": None}
+    assert updated["updatedAt"] > project["updatedAt"]
+    assert updated["notes"] == project["notes"]
+    assert [note["startBeat"] for note in updated["notes"]] == [0.0, 2.0]
+    assert [note["durationBeats"] for note in updated["notes"]] == [1.0, 1.0]
+    assert updated["measures"] == project["measures"]
+
+    stored = json.loads(
+        (data_dir / "projects" / project["id"] / "project.json").read_text(encoding="utf-8")
+    )
+    assert stored == updated
+    summary = next(
+        item for item in client.get("/api/projects").json() if item["id"] == project["id"]
+    )
+    assert summary["tempoBpm"] == 96.0
+    assert summary["updatedAt"] == updated["updatedAt"]
+
+    second = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"tempo": {"bpm": 110}},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["tempo"] == {"bpm": 110.0, "source": "manual", "confidence": None}
+    assert second.json()["updatedAt"] > updated["updatedAt"]
+    assert second.json()["notes"] == project["notes"]
+
+
+def test_patch_project_time_signature_rebuilds_measures_and_preserves_note_beats(
+    client, transcriber, upload_wav
+):
+    transcriber.events = [
+        transcribed_note(64, 0.0, 0.5),
+        transcribed_note(60, 2.5, 3.5),
+    ]
+    project = upload_wav().json()
+    assert project["timeSignature"] == {"numerator": 4, "denominator": 4}
+    assert project["notes"][1]["startBeat"] == 5.0
+    assert project["notes"][1]["durationBeats"] == 2.0
+
+    response = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"timeSignature": {"numerator": 3, "denominator": 4}},
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    assert updated["timeSignature"] == {"numerator": 3, "denominator": 4}
+    assert updated["measures"] == [
+        {"index": 0, "startBeat": 0.0, "durationBeats": 3.0},
+        {"index": 1, "startBeat": 3.0, "durationBeats": 3.0},
+        {"index": 2, "startBeat": 6.0, "durationBeats": 3.0},
+    ]
+    assert updated["notes"] == project["notes"]
+    assert updated["updatedAt"] > project["updatedAt"]
+
+    for numerator, denominator, expected_measures in (
+        (
+            1,
+            2,
+            [
+                {"index": 0, "startBeat": 0.0, "durationBeats": 2.0},
+                {"index": 1, "startBeat": 2.0, "durationBeats": 2.0},
+                {"index": 2, "startBeat": 4.0, "durationBeats": 2.0},
+                {"index": 3, "startBeat": 6.0, "durationBeats": 2.0},
+            ],
+        ),
+        (
+            16,
+            16,
+            [
+                {"index": 0, "startBeat": 0.0, "durationBeats": 4.0},
+                {"index": 1, "startBeat": 4.0, "durationBeats": 4.0},
+            ],
+        ),
+    ):
+        boundary = client.patch(
+            f"/api/projects/{project['id']}",
+            json={"timeSignature": {"numerator": numerator, "denominator": denominator}},
+        )
+        assert boundary.status_code == 200, boundary.text
+        assert boundary.json()["timeSignature"] == {
+            "numerator": numerator,
+            "denominator": denominator,
+        }
+        assert boundary.json()["measures"] == expected_measures
+        assert boundary.json()["notes"] == project["notes"]
+
+
+def test_patch_project_rejects_invalid_tempo_and_meter_without_modifying_project(
+    client, upload_wav
+):
+    project = upload_wav().json()
+    original = client.get(f"/api/projects/{project['id']}").json()
+    cases = [
+        (
+            {"tempo": {"bpm": 0, "source": "manual"}},
+            ["tempo.bpm: must be a number greater than 0."],
+        ),
+        ({"tempo": -10}, ["tempo.bpm: must be a number greater than 0."]),
+        ({"tempo": True}, ["tempo.bpm: must be a number greater than 0."]),
+        ({"tempo": "fast"}, ["tempo.bpm: must be a number greater than 0."]),
+        (
+            {"tempo": {"bpm": 120, "source": "detected"}},
+            ["tempo.source: manual override must use source 'manual'."],
+        ),
+        ({"tempo": {"source": "manual"}}, ["tempo.bpm: is required."]),
+        ({"tempo": {"bpm": 120, "extra": 1}}, ["tempo: contains unknown fields."]),
+        ({"tempo": None}, ["tempo: must not be null."]),
+        (
+            {"timeSignature": {"numerator": 0, "denominator": 4}},
+            ["timeSignature.numerator: Input should be greater than or equal to 1"],
+        ),
+        (
+            {"timeSignature": {"numerator": 17, "denominator": 4}},
+            ["timeSignature.numerator: Input should be less than or equal to 16"],
+        ),
+        (
+            {"timeSignature": {"numerator": 4, "denominator": 3}},
+            ["timeSignature.denominator: Input should be 2, 4, 8 or 16"],
+        ),
+        (
+            {"timeSignature": {"numerator": 4}},
+            ["timeSignature.denominator: Field required"],
+        ),
+        (
+            {"timeSignature": {"numerator": True, "denominator": 4}},
+            ["timeSignature.numerator: Value error, numerator must be a number, not a boolean"],
+        ),
+        (
+            {"timeSignature": {"numerator": 4, "denominator": 4, "extra": 1}},
+            ["timeSignature: contains unknown fields."],
+        ),
+        ({"timeSignature": None}, ["timeSignature: must not be null."]),
+        ({"timeSignature": []}, ["timeSignature: must be an object."]),
+    ]
+    for body, details in cases:
+        response = client.patch(f"/api/projects/{project['id']}", json=body)
+        assert response.status_code == 422, (body, response.text)
+        assert response.json() == {
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Invalid project settings.",
+                "details": details,
+            }
+        }
+        assert client.get(f"/api/projects/{project['id']}").json() == original
+
+    combined = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"tempo": {"bpm": 96}, "timeSignature": {"numerator": 0, "denominator": 4}},
+    )
+    assert combined.status_code == 422
+    assert client.get(f"/api/projects/{project['id']}").json() == original
+
+    missing = client.patch("/api/projects/proj_missing", json={"tempo": {"bpm": 0}})
+    assert missing.status_code == 404
+    assert missing.json() == {
+        "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
+    }
 
 
 def test_patch_project_validates_title_and_missing_project(client, upload_wav):

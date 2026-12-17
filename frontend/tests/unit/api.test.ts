@@ -7,6 +7,7 @@ import {
   fetchProject,
   fetchProjects,
   updateNote,
+  updateProjectSettings,
   updateProjectTitle,
   updateProjectTuning,
 } from '../../app/lib/api'
@@ -115,6 +116,48 @@ describe('typed API client', () => {
         method: 'PATCH',
         headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ title: 'Renamed riff' }),
+      }),
+    )
+  })
+
+  it('PATCHes manual tempo and time signature settings and returns the updated project', async () => {
+    const manualTempo = { bpm: 96, source: 'manual', confidence: null }
+    const timeSignature = { numerator: 3, denominator: 4 }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...project, tempo: manualTempo }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...project, timeSignature }), { status: 200 }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const tempoUpdated = await updateProjectSettings('http://api.test', 'proj_1', {
+      tempo: { bpm: 96, source: 'manual' },
+    })
+    expect(tempoUpdated.tempo).toEqual(manualTempo)
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'http://api.test/api/projects/proj_1',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ tempo: { bpm: 96, source: 'manual' } }),
+      }),
+    )
+
+    const meterUpdated = await updateProjectSettings('http://api.test', 'proj_1', {
+      timeSignature,
+    })
+    expect(meterUpdated.timeSignature).toEqual(timeSignature)
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'http://api.test/api/projects/proj_1',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ timeSignature }),
       }),
     )
   })

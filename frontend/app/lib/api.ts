@@ -7,6 +7,7 @@ import {
   type Position,
   type Project,
   type ProjectSummary,
+  type TimeSignature,
   type Tuning,
 } from '~/lib/schemas'
 import type { BuiltinTuningId } from '~/lib/tunings'
@@ -117,17 +118,31 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
   return readProjectResponse(response)
 }
 
+export type ProjectSettingsUpdate = {
+  title?: string
+  tempo?: { bpm: number; source: 'manual' }
+  timeSignature?: TimeSignature
+}
+
+export async function updateProjectSettings(
+  baseUrl: string,
+  projectId: string,
+  updates: ProjectSettingsUpdate,
+): Promise<Project> {
+  const response = await request(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  })
+  return readProjectResponse(response)
+}
+
 export async function updateProjectTitle(
   baseUrl: string,
   projectId: string,
   title: string,
 ): Promise<Project> {
-  const response = await request(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}`, {
-    method: 'PATCH',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: title.trim() }),
-  })
-  return readProjectResponse(response)
+  return updateProjectSettings(baseUrl, projectId, { title: title.trim() })
 }
 
 export type TuningChangeInput =
