@@ -14,6 +14,7 @@ import {
   stopBackend,
   uploadFixture,
   waitForHealth,
+  waitForPrintPreviewRendered,
   waitForScoreRendered,
 } from './support'
 
@@ -59,6 +60,9 @@ interface ImportedGp7Score {
 interface PrintTestWindow extends Window {
   __rifftraceNativeOpen?: typeof window.open
   __rifftracePrintCalls?: number
+  __rifftracePrintBusyStatus?: string | null
+  __rifftracePrintBusyDisabled?: boolean
+  __rifftraceCreateObjectURL?: typeof URL.createObjectURL
 }
 
 async function startExportFixture(page: Page, dataDirPrefix: string, fixtureName: string) {
@@ -527,6 +531,28 @@ test('downloads a Guitar Pro 7 file that re-imports with tuning, timing, ties, a
     expect(
       imported.bars.flatMap((bar) => bar.beats).flatMap((beat) => beat.notes),
     ).not.toContainEqual(expect.objectContaining({ realValue: 0 }))
+
+    await page.evaluate(() => {
+      const testWindow = window as unknown as PrintTestWindow
+      testWindow.__rifftraceCreateObjectURL = URL.createObjectURL
+      URL.createObjectURL = () => {
+        throw new Error('Simulated download failure')
+      }
+    })
+    await menu.getByTestId('export-gp7').click()
+    const errorBanner = menu.getByTestId('export-error')
+    await expect(errorBanner).toBeVisible()
+    await expect(errorBanner).toContainText('Could not create the Guitar Pro 7 file. Try again.')
+    await expect(errorBanner).not.toContainText('Simulated download failure')
+    await expect(menu.getByTestId('export-status')).toHaveCount(0)
+    await expect(menu.getByTestId('export-gp7')).toBeEnabled()
+    await expect(menu.getByTestId('export-pdf')).toBeEnabled()
+    await page.evaluate(() => {
+      const testWindow = window as unknown as PrintTestWindow
+      if (testWindow.__rifftraceCreateObjectURL) {
+        URL.createObjectURL = testWindow.__rifftraceCreateObjectURL
+      }
+    })
   } finally {
     await stopBackend(backend)
   }
@@ -558,6 +584,11 @@ test('hands Print / Save as PDF to a print-optimized popup and reports blocked o
         const preview = nativeOpen(...args)
         if (preview) {
           preview.print = () => {
+            const statusElement = document.querySelector('[data-testid="export-status"]')
+            testWindow.__rifftracePrintBusyStatus = statusElement?.textContent ?? null
+            const pdfButton = document.querySelector('[data-testid="export-pdf"]')
+            testWindow.__rifftracePrintBusyDisabled =
+              pdfButton instanceof HTMLButtonElement && pdfButton.disabled
             testWindow.__rifftracePrintCalls = (testWindow.__rifftracePrintCalls ?? 0) + 1
           }
         }
@@ -568,7 +599,7 @@ test('hands Print / Save as PDF to a print-optimized popup and reports blocked o
     const popupPromise = page.waitForEvent('popup')
     await menu.getByTestId('export-pdf').click()
     const popup = await popupPromise
-    await popup.waitForSelector('.at-surface path', { timeout: 30000 })
+    await waitForPrintPreviewRendered(popup)
     await expect(popup).toHaveTitle(PROJECT_TITLE)
     await expect(popup.locator('div[style*="210mm"]')).toHaveCount(1)
     await expect
@@ -580,6 +611,18 @@ test('hands Print / Save as PDF to a print-optimized popup and reports blocked o
         { timeout: 30000 },
       )
       .toBe(1)
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as PrintTestWindow).__rifftracePrintBusyStatus ?? '',
+        ),
+      )
+      .toContain('Preparing Print / Save as PDF print preview…')
+    expect(
+      await page.evaluate(
+        () => (window as unknown as PrintTestWindow).__rifftracePrintBusyDisabled,
+      ),
+    ).toBe(true)
     const status = menu.getByRole('status')
     await expect(status).toContainText('Print preview opened for Café Riff.')
     await expect(status).toContainText('Use the browser print dialog to print or save as PDF.')
@@ -623,6 +666,35 @@ test('hands Print / Save as PDF to a print-optimized popup and reports blocked o
     await expect(menu.getByTestId('export-pdf')).toBeEnabled()
     await expect(menu.getByTestId('export-gp7')).toBeEnabled()
     await failurePopup.close()
+
+    await page.evaluate(() => {
+      const testWindow = window as unknown as PrintTestWindow
+      const nativeOpen = testWindow.__rifftraceNativeOpen
+      if (!nativeOpen) throw new Error('Native window.open was not saved')
+      window.open = function (...args: Parameters<Window['open']>) {
+        const preview = nativeOpen.apply(window, args)
+        if (preview) preview.print = () => undefined
+        return preview
+      } as typeof window.open
+    })
+    const errorPopupPromise = page.waitForEvent('popup')
+    await menu.getByTestId('export-pdf').click()
+    const errorPopup = await errorPopupPromise
+    await waitForPrintPreviewRendered(errorPopup)
+    await errorPopup.evaluate(() => {
+      const container = document.querySelector('div[style*="210mm"]')
+      container?.dispatchEvent(
+        new CustomEvent('alphaTab.error', {
+          detail: new Error('Simulated preview render failure'),
+        }),
+      )
+    })
+    await expect(errorBanner).toContainText('The print dialog could not be opened.')
+    await expect(errorBanner).toContainText('Check your browser pop-up and print settings')
+    await expect(menu.getByTestId('export-status')).toHaveCount(0)
+    await expect(menu.getByTestId('export-pdf')).toBeEnabled()
+    await expect(menu.getByTestId('export-gp7')).toBeEnabled()
+    await errorPopup.close()
   } finally {
     await stopBackend(backend)
   }

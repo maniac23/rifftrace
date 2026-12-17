@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import * as alphaTab from '@coderline/alphatab'
 import { exportGuitarPro7 } from '../../app/lib/client-exports'
 import { EXPORT_GROUPS, exportFilename } from '../../app/lib/exports'
-import { PRINT_SCORE_RESOURCES } from '../../app/lib/score-print'
+import {
+  printScoreResources,
+  registerScorePrinter,
+  requestScorePrint,
+  SCORE_PRINT_NOT_READY_MESSAGE,
+  type ScorePrintCallbacks,
+} from '../../app/lib/score-print'
 import {
   DADGAD_TUNING,
   makeNote,
@@ -48,10 +54,61 @@ describe('client export options', () => {
 })
 
 describe('print score resources', () => {
-  it('uses dark ink colors for white print pages', () => {
-    expect(PRINT_SCORE_RESOURCES.mainGlyphColor).toBe('#1b1916')
-    expect(PRINT_SCORE_RESOURCES.scoreInfoColor).toBe('#1b1916')
-    expect(PRINT_SCORE_RESOURCES.staffLineColor).toBe('#6f675b')
+  it('reads dark print ink from semantic print score tokens', () => {
+    const tokenValues: Record<string, string> = {
+      '--rt-score-print-line': '#6f675b',
+      '--rt-score-print-ink-muted': '#4a453c',
+      '--rt-score-print-ink': '#1b1916',
+    }
+    expect(printScoreResources((token) => tokenValues[token] ?? '')).toEqual({
+      staffLineColor: '#6f675b',
+      barSeparatorColor: '#6f675b',
+      barNumberColor: '#4a453c',
+      mainGlyphColor: '#1b1916',
+      secondaryGlyphColor: '#4a453c',
+      scoreInfoColor: '#1b1916',
+    })
+    expect(printScoreResources(() => '')).toEqual({})
+  })
+})
+
+describe('score print handoff', () => {
+  it('reports not-ready and wrong-project print requests without calling a stale printer', () => {
+    expect(() => requestScorePrint('missing-project')).toThrowError(
+      SCORE_PRINT_NOT_READY_MESSAGE,
+    )
+    let calls = 0
+    const unregister = registerScorePrinter('project-a', () => {
+      calls += 1
+    })
+    try {
+      expect(() => requestScorePrint('project-b')).toThrowError(
+        SCORE_PRINT_NOT_READY_MESSAGE,
+      )
+      expect(calls).toBe(0)
+    } finally {
+      unregister()
+    }
+    expect(() => requestScorePrint('project-a')).toThrowError(
+      SCORE_PRINT_NOT_READY_MESSAGE,
+    )
+  })
+
+  it('routes a print request to the active project printer with callbacks', () => {
+    let receivedCallbacks: ScorePrintCallbacks | undefined
+    const unregister = registerScorePrinter('project-a', (callbacks) => {
+      receivedCallbacks = callbacks
+    })
+    try {
+      const callbacks: ScorePrintCallbacks = {
+        onPreviewReady: () => undefined,
+        onPrintFailed: () => undefined,
+      }
+      requestScorePrint('project-a', callbacks)
+      expect(receivedCallbacks).toBe(callbacks)
+    } finally {
+      unregister()
+    }
   })
 })
 
@@ -97,7 +154,6 @@ describe('Guitar Pro 7 export', () => {
     const result = await exportGuitarPro7(project)
 
     expect(result.filename).toBe('Cafe Riff.gp')
-    expect(result.omittedNotes.map((note) => note.id)).toEqual(['out-of-range'])
     expect(Array.from(result.bytes.subarray(0, 2))).toEqual([0x50, 0x4b])
 
     const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(result.bytes)

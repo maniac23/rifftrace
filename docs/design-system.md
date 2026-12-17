@@ -162,6 +162,9 @@ Dedicated tokens for the theme-bound Score Surface (alphaTab notation); semantic
 | `score.line` | `#6F675B` | `#8D8578` | Staff lines, stems, barlines (`≥3:1` on `score.surface`) |
 | `score.cursor` | `#2FA39A` | `#1B6E68` | Playback cursor and beat highlight |
 | `score.selection-bg` | `rgba(47, 163, 154, 0.22)` | `rgba(27, 110, 104, 0.16)` | Selected note/measure background |
+| `score.print-ink` | `#1B1916` | `#1B1916` | Print/Save as PDF glyphs and score info on white paper |
+| `score.print-ink-muted` | `#4A453C` | `#4A453C` | Print/Save as PDF measure numbers and secondary notation |
+| `score.print-line` | `#6F675B` | `#6F675B` | Print/Save as PDF staff lines, stems, and barlines |
 
 ## 11. Icons
 

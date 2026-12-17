@@ -18,7 +18,7 @@ import { formatMeasureCountLabel } from '~/lib/notes'
 import {
   PRINT_DIALOG_FAILED_MESSAGE,
   PRINT_POPUP_BLOCKED_MESSAGE,
-  PRINT_SCORE_RESOURCES,
+  printScoreResources,
   registerScorePrinter,
   SCORE_PRINT_NOT_READY_MESSAGE,
   ScorePrintError,
@@ -472,22 +472,62 @@ function teardownApi(): void {
 function watchPrintPreview(
   previewWindow: Window,
   callbacks: ScorePrintCallbacks,
-): void {
+): () => void {
+  let hasFailed = false
+  let hasOpenedPrint = false
+  const fail = (): void => {
+    if (hasFailed) return
+    hasFailed = true
+    callbacks.onPrintFailed?.()
+  }
+  const ready = (): void => {
+    if (hasFailed || hasOpenedPrint) return
+    hasOpenedPrint = true
+    callbacks.onPreviewReady?.()
+  }
+  const handleWindowError = (event: ErrorEvent): void => {
+    if (event.error || event.message) fail()
+  }
+  const handleUnload = (): void => {
+    if (!hasOpenedPrint) fail()
+  }
+  const attachListeners = (): void => {
+    try {
+      previewWindow.addEventListener('alphaTab.error', fail, true)
+      previewWindow.addEventListener('error', handleWindowError)
+      previewWindow.addEventListener('unhandledrejection', fail)
+      previewWindow.addEventListener('unload', handleUnload)
+      previewWindow.document.addEventListener('alphaTab.error', fail, true)
+    } catch {
+      // If the preview document is unavailable, the print wrapper still reports dialog failures.
+    }
+  }
   try {
     const originalPrint = previewWindow.print
     previewWindow.print = () => {
+      if (hasFailed) return
+      ready()
       try {
         originalPrint.call(previewWindow)
       } catch {
-        callbacks.onPrintFailed?.()
+        fail()
       }
     }
   } catch {
     // If the preview print method cannot be wrapped, the native print call remains available.
   }
-  previewWindow.addEventListener('error', (event) => {
-    if (event.error || event.message) callbacks.onPrintFailed?.()
-  })
+  try {
+    const previewDocument = previewWindow.document
+    const originalWrite = previewDocument.write.bind(previewDocument)
+    previewDocument.write = ((...args: Parameters<Document['write']>) => {
+      originalWrite(...args)
+      attachListeners()
+    }) as typeof previewDocument.write
+  } catch {
+    // The listener attachment below still covers popups whose document cannot be wrapped.
+  }
+  attachListeners()
+  return attachListeners
 }
 
 function printCurrentScore(callbacks?: ScorePrintCallbacks): void {
@@ -496,29 +536,47 @@ function printCurrentScore(callbacks?: ScorePrintCallbacks): void {
     throw new ScorePrintError(SCORE_PRINT_NOT_READY_MESSAGE)
   }
 
+  const printCallbacks = callbacks ?? {}
   const originalWindowOpen = window.open
-  let previewWindow: Window | null = null
+  const previewState: {
+    window: Window | null
+    refreshListeners: (() => void) | null
+  } = { window: null, refreshListeners: null }
+  const getPreviewWindow = (): Window | null => previewState.window
+  const getRefreshListeners = (): (() => void) | null => previewState.refreshListeners
   window.open = function (
     ...args: Parameters<Window['open']>
   ): Window | null {
-    previewWindow = originalWindowOpen.apply(window, args)
-    return previewWindow
+    const openedWindow = originalWindowOpen.apply(window, args)
+    previewState.window = openedWindow
+    if (openedWindow) {
+      previewState.refreshListeners = watchPrintPreview(openedWindow, printCallbacks)
+    }
+    return openedWindow
   } as typeof window.open
 
   try {
     instance.print(undefined, {
       core: { useWorkers: false },
-      display: { resources: PRINT_SCORE_RESOURCES },
+      display: { resources: printScoreResources() },
     })
   } catch {
-    if (!previewWindow) throw new ScorePrintError(PRINT_POPUP_BLOCKED_MESSAGE)
+    const failedPreview = getPreviewWindow()
+    if (failedPreview) {
+      try {
+        failedPreview.close()
+      } catch {
+        // Closing a failed preview window is best-effort.
+      }
+    }
+    if (!failedPreview) throw new ScorePrintError(PRINT_POPUP_BLOCKED_MESSAGE)
     throw new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE)
   } finally {
     window.open = originalWindowOpen
   }
 
-  if (!previewWindow) throw new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE)
-  watchPrintPreview(previewWindow, callbacks ?? {})
+  if (!getPreviewWindow()) throw new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE)
+  getRefreshListeners()?.()
 }
 
 function syncScorePrinterRegistration(): void {

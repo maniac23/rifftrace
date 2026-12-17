@@ -275,6 +275,25 @@ export async function waitForScoreRendered(
   return scoreSurface
 }
 
+export async function waitForPrintPreviewRendered(
+  page: Page,
+  minPathCount = 1,
+): Promise<Locator> {
+  const scoreSurface = page.locator(SCORE_SURFACE_SELECTOR)
+  await expect(scoreSurface).toBeVisible({ timeout: SCORE_RENDER_TIMEOUT_MS })
+  await expect
+    .poll(async () => (await scoreSurface.boundingBox())?.width ?? 0, {
+      timeout: SCORE_RENDER_TIMEOUT_MS,
+    })
+    .toBeGreaterThan(MIN_SCORE_SURFACE_WIDTH_PX)
+  await expect
+    .poll(async () => scoreSurface.locator('path').count(), {
+      timeout: SCORE_RENDER_TIMEOUT_MS,
+    })
+    .toBeGreaterThan(minPathCount)
+  return scoreSurface
+}
+
 export async function scoreMarkup(viewport: Locator): Promise<string> {
   const surface = viewport.locator(SCORE_SURFACE_SELECTOR)
   if ((await surface.count()) === 0) return ''

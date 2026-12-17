@@ -69,6 +69,10 @@
   --rt-score-line: #6f675b;
   --rt-score-cursor: var(--rt-p-verdigris-500);
   --rt-score-selection-bg: rgba(47, 163, 154, 0.22);
+  /* Print score surface intentionally stays dark ink on white paper in both themes. */
+  --rt-score-print-ink: #1b1916;
+  --rt-score-print-ink-muted: #4a453c;
+  --rt-score-print-line: #6f675b;
 
   /* Elevation and shape */
   --rt-shadow-panel: 0 12px 32px rgba(0, 0, 0, 0.34);

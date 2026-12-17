@@ -2,10 +2,6 @@ export const SERVER_EXPORT_FORMATS = ['musicxml', 'ascii', 'mid', 'json'] as con
 
 export type ServerExportFormat = (typeof SERVER_EXPORT_FORMATS)[number]
 
-export const CLIENT_EXPORT_FORMATS = ['pdf', 'gp7'] as const
-
-export type ClientExportFormat = (typeof CLIENT_EXPORT_FORMATS)[number]
-
 export const EXPORT_FORMATS = [
   'musicxml',
   'ascii',

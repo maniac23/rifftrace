@@ -41,7 +41,9 @@ const displayErrorMessage = computed(
 const busyMessage = computed(() => {
   if (!exportingFormat.value) return null
   const option = exportOption(exportingFormat.value)
-  return `Preparing ${option.label} (${option.extension}) download…`
+  return exportingFormat.value === 'pdf'
+    ? `Preparing ${option.label} print preview…`
+    : `Preparing ${option.label} (${option.extension}) download…`
 })
 const statusText = computed(() => busyMessage.value ?? statusMessage.value)
 const omittedCount = computed(() => countUnpositionedNotes(project.value?.notes ?? []))
@@ -77,14 +79,15 @@ function clearExportError(): void {
   clientErrorMessage.value = null
 }
 
+function setClientErrorMessage(message: string): void {
+  clearError()
+  clientErrorMessage.value = message
+}
+
 function setClientError(caught: unknown, fallback: string): void {
   clearError()
   clientErrorMessage.value =
-    caught instanceof ScorePrintError
-      ? caught.message
-      : caught instanceof Error && caught.message
-        ? caught.message
-        : fallback
+    caught instanceof ScorePrintError && caught.message ? caught.message : fallback
 }
 
 function handleMenuOpenChange(isNextOpen: boolean): void {
@@ -112,23 +115,26 @@ function printProject(): void {
   const activeProject = project.value
   if (!activeProject) {
     statusMessage.value = null
-    setClientError(new ScorePrintError(NO_PROJECT_MESSAGE), NO_PROJECT_MESSAGE)
+    setClientErrorMessage(NO_PROJECT_MESSAGE)
     return
   }
   clearExportError()
   statusMessage.value = null
+  exportingFormat.value = 'pdf'
   try {
     requestScorePrint(activeProject.id, {
+      onPreviewReady: () => {
+        exportingFormat.value = null
+        statusMessage.value = `Print preview opened for ${activeProject.title}. Use the browser print dialog to print or save as PDF.`
+      },
       onPrintFailed: () => {
+        exportingFormat.value = null
         statusMessage.value = null
-        setClientError(
-          new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE),
-          PRINT_DIALOG_FAILED_MESSAGE,
-        )
+        setClientErrorMessage(PRINT_DIALOG_FAILED_MESSAGE)
       },
     })
-    statusMessage.value = `Print preview opened for ${activeProject.title}. Use the browser print dialog to print or save as PDF.`
   } catch (caught) {
+    exportingFormat.value = null
     setClientError(caught, PRINT_DIALOG_FAILED_MESSAGE)
   }
 }
@@ -137,7 +143,7 @@ async function exportGuitarPro7Project(): Promise<void> {
   const activeProject = project.value
   if (!activeProject) {
     statusMessage.value = null
-    setClientError(new Error(NO_PROJECT_MESSAGE), NO_PROJECT_MESSAGE)
+    setClientErrorMessage(NO_PROJECT_MESSAGE)
     return
   }
   clearExportError()
@@ -145,6 +151,7 @@ async function exportGuitarPro7Project(): Promise<void> {
   exportingFormat.value = 'gp7'
   try {
     const result = await exportGuitarPro7(activeProject)
+    // Copy into an ArrayBuffer-backed view so Blob accepts the bytes under strict DOM types.
     const bytes = new Uint8Array(result.bytes.byteLength)
     bytes.set(result.bytes)
     const blob = new Blob([bytes], { type: exportOption('gp7').mediaType })

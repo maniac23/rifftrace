@@ -1,11 +1,10 @@
 import { projectToAlphaTex } from './alphatex'
 import { exportFilename } from './exports'
-import type { Note, Project } from './schemas'
+import type { Project } from './schemas'
 
 export interface GuitarPro7ExportResult {
   bytes: Uint8Array
   filename: string
-  omittedNotes: Note[]
 }
 
 export async function exportGuitarPro7(
@@ -19,6 +18,5 @@ export async function exportGuitarPro7(
   return {
     bytes,
     filename: exportFilename(project.title, 'gp7'),
-    omittedNotes: projection.omittedNotes,
   }
 }

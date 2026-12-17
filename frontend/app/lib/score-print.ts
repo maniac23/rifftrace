@@ -1,11 +1,29 @@
-export const PRINT_SCORE_RESOURCES = {
-  staffLineColor: '#6f675b',
-  barSeparatorColor: '#6f675b',
-  barNumberColor: '#4a453c',
-  mainGlyphColor: '#1b1916',
-  secondaryGlyphColor: '#4a453c',
-  scoreInfoColor: '#1b1916',
-} as const
+import type { json } from '@coderline/alphatab'
+import { readCssToken } from './theme'
+
+type AlphaTabScoreResources = NonNullable<
+  NonNullable<json.SettingsJson['display']>['resources']
+>
+
+const PRINT_SCORE_RESOURCE_TOKENS = [
+  ['staffLineColor', '--rt-score-print-line'],
+  ['barSeparatorColor', '--rt-score-print-line'],
+  ['barNumberColor', '--rt-score-print-ink-muted'],
+  ['mainGlyphColor', '--rt-score-print-ink'],
+  ['secondaryGlyphColor', '--rt-score-print-ink-muted'],
+  ['scoreInfoColor', '--rt-score-print-ink'],
+] as const
+
+export function printScoreResources(
+  resolveToken: (name: string) => string = readCssToken,
+): AlphaTabScoreResources {
+  const resources: AlphaTabScoreResources = {}
+  for (const [resource, token] of PRINT_SCORE_RESOURCE_TOKENS) {
+    const value = resolveToken(token)
+    if (value.length > 0) resources[resource] = value
+  }
+  return resources
+}
 
 export const PRINT_POPUP_BLOCKED_MESSAGE =
   'The print window was blocked. Allow pop-ups for RiffTrace in your browser, then choose Print / Save as PDF again.'
@@ -22,6 +40,7 @@ export class ScorePrintError extends Error {
 }
 
 export interface ScorePrintCallbacks {
+  onPreviewReady?: () => void
   onPrintFailed?: () => void
 }
 
