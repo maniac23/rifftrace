@@ -241,10 +241,8 @@ def _resolve_time_signature(raw: str | None) -> TimeSignature:
     if raw is None or raw.strip() == "":
         return DEFAULT_TIME_SIGNATURE.model_copy()
     parsed = _parse_json_object(raw, "timeSignature")
-    if set(parsed) - {"numerator", "denominator"}:
-        raise _validation_error(["timeSignature: contains unknown fields."])
     merged = {**DEFAULT_TIME_SIGNATURE.model_dump(), **parsed}
-    return _validate_model(TimeSignature, merged, "timeSignature")
+    return _validate_time_signature_value(merged)
 
 
 def _resolve_quantization(raw: str | None) -> QuantizationSettings:

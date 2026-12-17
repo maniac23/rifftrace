@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_validator,
+    model_validator,
+)
 
 MODEL_VERSION = "basic-pitch-0.4.0"
 MODEL_VERSION_LITERAL = Literal["basic-pitch-0.4.0"]
@@ -256,8 +263,8 @@ class Project(ApiModel):
 
 class ProjectUpdate(ApiModel):
     title: str | None = None
-    tempo: Any = None
-    timeSignature: Any = None
+    tempo: JsonValue = None
+    timeSignature: JsonValue = None
 
 
 class ProjectSummary(ApiModel):

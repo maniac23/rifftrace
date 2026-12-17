@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useActionError } from '~/composables/useActionError'
+import { computed, ref } from 'vue'
+import { useSettingControl } from '~/composables/useSettingControl'
 import { useStudioStore } from '~/stores/studio'
 
 const INVALID_TEMPO_MESSAGE = 'Enter a tempo greater than 0 BPM.'
@@ -8,33 +8,37 @@ const REQUEST_ERROR_TITLE = "Couldn't change the tempo"
 const REQUEST_FALLBACK = 'Could not change the tempo.'
 
 const store = useStudioStore()
-const { error, errorMessage, clearError, setError } = useActionError(REQUEST_FALLBACK)
-
 const tempoInput = ref('')
-const validationError = ref<string | null>(null)
-const isSaving = ref(false)
-
+const hasEditedTempo = ref(false)
 const project = computed(() => store.activeProject)
-const hasError = computed(() => Boolean(validationError.value || error.value))
-const errorTitle = computed(() =>
-  validationError.value ? 'Invalid tempo' : REQUEST_ERROR_TITLE,
-)
-const errorText = computed(() => validationError.value ?? errorMessage.value)
-
-watch(
-  () => [project.value?.id, project.value?.tempo.bpm, project.value?.tempo.source] as const,
-  () => {
-    resetDraft()
-    clearError()
-  },
-  { immediate: true },
-)
 
 function resetDraft(): void {
   const tempo = project.value?.tempo
   tempoInput.value = tempo ? String(tempo.bpm) : ''
-  validationError.value = null
+  hasEditedTempo.value = false
 }
+
+const {
+  validationError,
+  isSaving,
+  hasError,
+  errorTitle,
+  errorText,
+  clearValidationError,
+  resetControl,
+  dismiss,
+  save,
+} = useSettingControl({
+  watchSource: () => [
+    project.value?.id,
+    project.value?.tempo.bpm,
+    project.value?.tempo.source,
+  ] as const,
+  requestErrorTitle: REQUEST_ERROR_TITLE,
+  requestFallback: REQUEST_FALLBACK,
+  invalidErrorTitle: 'Invalid tempo',
+  resetDraft,
+})
 
 function parseTempo(raw: string): number | null {
   const trimmed = raw.trim()
@@ -46,7 +50,8 @@ function parseTempo(raw: string): number | null {
 
 function handleInput(value: string): void {
   tempoInput.value = value
-  if (validationError.value) validationError.value = null
+  hasEditedTempo.value = true
+  clearValidationError()
 }
 
 async function commitTempo(): Promise<void> {
@@ -57,33 +62,18 @@ async function commitTempo(): Promise<void> {
     return
   }
   validationError.value = null
+
   const current = project.value?.tempo
-  if (current && current.bpm === bpm) {
+  if (
+    current &&
+    current.bpm === bpm &&
+    (current.source === 'manual' || !hasEditedTempo.value)
+  ) {
     tempoInput.value = String(current.bpm)
     return
   }
 
-  isSaving.value = true
-  clearError()
-  try {
-    await store.changeTempo(bpm)
-  } catch (caught) {
-    setError(caught)
-    resetDraft()
-  } finally {
-    isSaving.value = false
-  }
-}
-
-function handleEscape(): void {
-  resetDraft()
-  clearError()
-}
-
-function handleDismiss(): void {
-  if (validationError.value) resetDraft()
-  validationError.value = null
-  clearError()
+  await save(() => store.changeTempo(bpm))
 }
 </script>
 
@@ -109,7 +99,7 @@ function handleDismiss(): void {
         @update:model-value="handleInput"
         @blur="commitTempo"
         @keydown.enter.prevent="commitTempo"
-        @keydown.esc.prevent="handleEscape"
+        @keydown.esc.prevent="resetControl"
       />
     </div>
     <span class="text-[11px] font-medium text-text-muted" aria-hidden="true">BPM</span>
@@ -124,7 +114,7 @@ function handleDismiss(): void {
         :message="errorText"
         dismissible
         data-testid="tempo-error"
-        @dismiss="handleDismiss"
+        @dismiss="dismiss"
       />
     </div>
   </div>

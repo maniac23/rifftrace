@@ -100,7 +100,27 @@ test('overrides tempo and time signature with validation, note preservation, and
       })
     })
 
-    const targetBpm = baselineProject.tempo.bpm === 96 ? 97 : 96
+    const detectedBpm = baselineProject.tempo.bpm
+    await tempoInput.fill(String(detectedBpm))
+    await tempoInput.press('Enter')
+    await expect(page.getByTestId('editor-tempo')).toContainText(
+      `${detectedBpm} BPM · Manual`,
+    )
+    const sameTempoProject = (await (
+      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+    ).json()) as Project
+    expect(sameTempoProject.tempo).toEqual({
+      bpm: detectedBpm,
+      source: 'manual',
+      confidence: null,
+    })
+    expect(Date.parse(sameTempoProject.updatedAt)).toBeGreaterThan(
+      Date.parse(baselineProject.updatedAt),
+    )
+    expect(sameTempoProject.notes).toEqual(notesBefore)
+    expect(sameTempoProject.measures).toEqual(baselineProject.measures)
+
+    const targetBpm = detectedBpm === 96 ? 97 : 96
     await tempoInput.click()
     await tempoInput.press('ControlOrMeta+a')
     await tempoInput.pressSequentially(String(targetBpm))
@@ -121,7 +141,7 @@ test('overrides tempo and time signature with validation, note preservation, and
       confidence: null,
     })
     expect(Date.parse(tempoUpdated.updatedAt)).toBeGreaterThan(
-      Date.parse(baselineProject.updatedAt),
+      Date.parse(sameTempoProject.updatedAt),
     )
     expect(tempoUpdated.notes).toEqual(notesBefore)
     expect(tempoUpdated.measures).toEqual(baselineProject.measures)

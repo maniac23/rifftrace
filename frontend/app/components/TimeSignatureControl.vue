@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useActionError } from '~/composables/useActionError'
+import { computed, ref } from 'vue'
+import { useSettingControl } from '~/composables/useSettingControl'
+import {
+  TIME_SIGNATURE_DENOMINATORS,
+  type TimeSignature,
+} from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
-const ALLOWED_DENOMINATORS = [2, 4, 8, 16] as const
-type AllowedDenominator = (typeof ALLOWED_DENOMINATORS)[number]
+type AllowedDenominator = TimeSignature['denominator']
 
 const INVALID_NUMERATOR_MESSAGE = 'Enter a whole-number numerator from 1 to 16.'
 const INVALID_DENOMINATOR_MESSAGE = 'Choose a denominator of 2, 4, 8, or 16.'
@@ -12,40 +15,37 @@ const REQUEST_ERROR_TITLE = "Couldn't change the time signature"
 const REQUEST_FALLBACK = 'Could not change the time signature.'
 
 const store = useStudioStore()
-const { error, errorMessage, clearError, setError } = useActionError(REQUEST_FALLBACK)
-
 const numeratorInput = ref('4')
 const denominatorInput = ref<AllowedDenominator>(4)
-const validationError = ref<string | null>(null)
-const isSaving = ref(false)
-
 const project = computed(() => store.activeProject)
-const hasError = computed(() => Boolean(validationError.value || error.value))
-const errorTitle = computed(() =>
-  validationError.value ? 'Invalid time signature' : REQUEST_ERROR_TITLE,
-)
-const errorText = computed(() => validationError.value ?? errorMessage.value)
-
-watch(
-  () =>
-    [
-      project.value?.id,
-      project.value?.timeSignature.numerator,
-      project.value?.timeSignature.denominator,
-    ] as const,
-  () => {
-    resetDraft()
-    clearError()
-  },
-  { immediate: true },
-)
 
 function resetDraft(): void {
   const timeSignature = project.value?.timeSignature
   numeratorInput.value = String(timeSignature?.numerator ?? 4)
   denominatorInput.value = timeSignature?.denominator ?? 4
-  validationError.value = null
 }
+
+const {
+  validationError,
+  isSaving,
+  hasError,
+  errorTitle,
+  errorText,
+  clearValidationError,
+  resetControl,
+  dismiss,
+  save,
+} = useSettingControl({
+  watchSource: () => [
+    project.value?.id,
+    project.value?.timeSignature.numerator,
+    project.value?.timeSignature.denominator,
+  ] as const,
+  requestErrorTitle: REQUEST_ERROR_TITLE,
+  requestFallback: REQUEST_FALLBACK,
+  invalidErrorTitle: 'Invalid time signature',
+  resetDraft,
+})
 
 function parseNumerator(raw: string): number | null {
   const trimmed = raw.trim()
@@ -56,12 +56,12 @@ function parseNumerator(raw: string): number | null {
 }
 
 function isAllowedDenominator(value: number): value is AllowedDenominator {
-  return ALLOWED_DENOMINATORS.some((option) => option === value)
+  return TIME_SIGNATURE_DENOMINATORS.some((option) => option === value)
 }
 
 function handleNumeratorInput(value: string): void {
   numeratorInput.value = value
-  if (validationError.value) validationError.value = null
+  clearValidationError()
 }
 
 function handleDenominatorChange(event: Event): void {
@@ -94,33 +94,14 @@ async function commitTimeSignature(): Promise<void> {
     return
   }
   validationError.value = null
+
   const current = project.value?.timeSignature
   if (current && current.numerator === numerator && current.denominator === denominator) {
     numeratorInput.value = String(numerator)
     return
   }
 
-  isSaving.value = true
-  clearError()
-  try {
-    await store.changeTimeSignature({ numerator, denominator })
-  } catch (caught) {
-    setError(caught)
-    resetDraft()
-  } finally {
-    isSaving.value = false
-  }
-}
-
-function handleEscape(): void {
-  resetDraft()
-  clearError()
-}
-
-function handleDismiss(): void {
-  if (validationError.value) resetDraft()
-  validationError.value = null
-  clearError()
+  await save(() => store.changeTimeSignature({ numerator, denominator }))
 }
 </script>
 
@@ -148,7 +129,7 @@ function handleDismiss(): void {
         @update:model-value="handleNumeratorInput"
         @blur="commitTimeSignature"
         @keydown.enter.prevent="commitTimeSignature"
-        @keydown.esc.prevent="handleEscape"
+        @keydown.esc.prevent="resetControl"
       />
     </div>
     <span class="text-xs text-text-muted" aria-hidden="true">/</span>
@@ -163,7 +144,11 @@ function handleDismiss(): void {
       data-testid="time-signature-denominator"
       @change="handleDenominatorChange"
     >
-      <option v-for="option in ALLOWED_DENOMINATORS" :key="option" :value="String(option)">
+      <option
+        v-for="option in TIME_SIGNATURE_DENOMINATORS"
+        :key="option"
+        :value="String(option)"
+      >
         {{ option }}
       </option>
     </select>
@@ -178,7 +163,7 @@ function handleDismiss(): void {
         :message="errorText"
         dismissible
         data-testid="time-signature-error"
-        @dismiss="handleDismiss"
+        @dismiss="dismiss"
       />
     </div>
   </div>

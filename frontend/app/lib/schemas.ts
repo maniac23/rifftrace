@@ -30,9 +30,16 @@ export const tuningSchema = z
     }
   })
 
+export const TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16] as const
+
 export const timeSignatureSchema = z.strictObject({
   numerator: z.number().int().min(1).max(16),
-  denominator: z.union([z.literal(2), z.literal(4), z.literal(8), z.literal(16)]),
+  denominator: z.union([
+    z.literal(TIME_SIGNATURE_DENOMINATORS[0]),
+    z.literal(TIME_SIGNATURE_DENOMINATORS[1]),
+    z.literal(TIME_SIGNATURE_DENOMINATORS[2]),
+    z.literal(TIME_SIGNATURE_DENOMINATORS[3]),
+  ]),
 })
 
 export const quantizationSettingsSchema = z.strictObject({

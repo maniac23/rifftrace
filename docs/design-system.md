@@ -61,7 +61,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 - `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
 - `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Transcription settings panel. There is no blocking desktop-viewport gate.
 
-**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the collapsible Analysis/Transcription settings panel are planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior.
+**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TempoControl`, `TimeSignatureControl`, `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the collapsible Analysis/Transcription settings panel are planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19 defer the responsive shell behavior.
 
 ## 6. Token architecture
 
@@ -83,7 +83,7 @@ Rules:
 | App shell | `AppShell`, `CommandBar` | |
 | Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `UploadDropzone`, `EmptyState` | |
 | Editor | `TablatureViewport`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer`, `TransportControls` |
-| Musical controls | `TuningPicker`, `CustomTuningDialog` | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` |
+| Musical controls | `TempoControl`, `TimeSignatureControl`, `TuningPicker`, `CustomTuningDialog` | `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` |
 | Export | | `ExportMenu` |
 | Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |

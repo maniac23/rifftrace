@@ -7,6 +7,7 @@ import {
   type Position,
   type Project,
   type ProjectSummary,
+  type Tempo,
   type TimeSignature,
   type Tuning,
 } from '~/lib/schemas'
@@ -120,7 +121,7 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
 
 export type ProjectSettingsUpdate = {
   title?: string
-  tempo?: { bpm: number; source: 'manual' }
+  tempo?: Pick<Tempo, 'bpm'> & { source: 'manual' }
   timeSignature?: TimeSignature
 }
 
