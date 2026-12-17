@@ -38,23 +38,25 @@ def snap_edit_timing(
     return snapped_start, snapped_duration
 
 
+def sounding_pitch(tuning: Tuning, string_number: int, fret: int) -> int:
+    open_pitch = next(entry.openPitch for entry in tuning.strings if entry.string == string_number)
+    return open_pitch + fret
+
+
 def resolve_requested_position(
     tuning: Tuning,
     requested: PositionInput,
 ) -> tuple[int, Position]:
-    open_pitch = next(
-        entry.openPitch for entry in tuning.strings if entry.string == requested.string
-    )
-    sounding_pitch = open_pitch + requested.fret
-    if not 0 <= sounding_pitch <= 127:
+    sounding_pitch_value = sounding_pitch(tuning, requested.string, requested.fret)
+    if not 0 <= sounding_pitch_value <= 127:
         raise ApiError(
             "VALIDATION_ERROR",
             details=[
                 f"position: string {requested.string} fret {requested.fret} sounds MIDI pitch "
-                f"{sounding_pitch}; must be within 0-127."
+                f"{sounding_pitch_value}; must be within 0-127."
             ],
         )
-    return sounding_pitch, Position(
+    return sounding_pitch_value, Position(
         string=requested.string,
         fret=requested.fret,
         locked=requested.locked,
@@ -62,14 +64,13 @@ def resolve_requested_position(
 
 
 def clear_invalid_tuning_locks(notes: list[Note], tuning: Tuning) -> list[Note]:
-    open_pitches = {entry.string: entry.openPitch for entry in tuning.strings}
     prepared: list[Note] = []
     for note in notes:
         position = note.position
         if (
             position is not None
             and position.locked
-            and open_pitches.get(position.string, -1) + position.fret != note.pitch
+            and sounding_pitch(tuning, position.string, position.fret) != note.pitch
         ):
             prepared.append(note.model_copy(update={"position": None}))
         else:

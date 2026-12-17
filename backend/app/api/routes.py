@@ -125,6 +125,15 @@ def _resolve_title(title: str | None, original_filename: str) -> str:
     return _clean_title(title)
 
 
+def _resolve_builtin_tuning_id(tuning_id: Any, field_name: str) -> Tuning:
+    if not isinstance(tuning_id, str):
+        raise _validation_error([f"{field_name}: must be a built-in tuning id."])
+    builtin = builtin_tuning(tuning_id)
+    if builtin is None:
+        raise _validation_error([f"{field_name}: must be one of {', '.join(BUILTIN_TUNING_IDS)}."])
+    return builtin
+
+
 def _resolve_tuning(raw: str | None) -> Tuning:
     if raw is None or raw.strip() == "":
         return default_tuning()
@@ -132,20 +141,12 @@ def _resolve_tuning(raw: str | None) -> Tuning:
     if "tuningId" in parsed:
         if set(parsed) != {"tuningId"}:
             raise _validation_error(["tuning: use either tuningId or a tuning object."])
-        tuning_id = parsed["tuningId"]
-        if not isinstance(tuning_id, str):
-            raise _validation_error(["tuning.tuningId: must be a built-in tuning id."])
-        builtin = builtin_tuning(tuning_id)
-        if builtin is None:
-            raise _validation_error(
-                [f"tuning.tuningId: must be one of {', '.join(BUILTIN_TUNING_IDS)}."]
-            )
-        return builtin
+        return _resolve_builtin_tuning_id(parsed["tuningId"], "tuning.tuningId")
 
     return _validate_tuning_object(parsed)
 
 
-def _validate_tuning_object(parsed: dict[str, Any]) -> Tuning:
+def _validate_tuning_object(parsed: dict[str, Any], *, allow_builtin: bool = True) -> Tuning:
     if "id" not in parsed:
         raise _validation_error(["tuning.id: is required."])
     tuning_id = parsed["id"]
@@ -153,6 +154,8 @@ def _validate_tuning_object(parsed: dict[str, Any]) -> Tuning:
         raise _validation_error(["tuning.id: must be a string."])
 
     if tuning_id in BUILTIN_TUNING_IDS:
+        if not allow_builtin:
+            raise _validation_error(["tuning.id: must be 'custom'."])
         canonical = builtin_tuning(tuning_id)
         assert canonical is not None
         if set(parsed) == {"id"}:
@@ -186,18 +189,12 @@ def _resolve_tuning_switch(payload: Any) -> Tuning:
     if "tuningId" in keys and "tuning" in keys:
         raise _validation_error(["body: provide either tuningId or tuning, not both."])
     if keys == {"tuningId"}:
-        tuning_id = payload["tuningId"]
-        if not isinstance(tuning_id, str):
-            raise _validation_error(["tuningId: must be a built-in tuning id."])
-        builtin = builtin_tuning(tuning_id)
-        if builtin is None:
-            raise _validation_error([f"tuningId: must be one of {', '.join(BUILTIN_TUNING_IDS)}."])
-        return builtin
+        return _resolve_builtin_tuning_id(payload["tuningId"], "tuningId")
     if keys == {"tuning"}:
         tuning_object = payload["tuning"]
         if not isinstance(tuning_object, dict):
             raise _validation_error(["tuning: must be an object."])
-        return _validate_tuning_object(tuning_object)
+        return _validate_tuning_object(tuning_object, allow_builtin=False)
     if "tuningId" in keys:
         raise _validation_error(["body: tuningId cannot be combined with other fields."])
     if "tuning" in keys:

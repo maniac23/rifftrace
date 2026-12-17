@@ -25,6 +25,12 @@ def _reject_bool(value: object, field_name: str) -> object:
     return value
 
 
+def _require_integer(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("must be an integer")
+    return value
+
+
 class TuningString(ApiModel):
     string: int = Field(ge=1, le=6)
     openPitch: int = Field(ge=0, le=127)
@@ -32,14 +38,12 @@ class TuningString(ApiModel):
     @field_validator("string", "openPitch", mode="before")
     @classmethod
     def require_integer(cls, value: object) -> int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ValueError("must be an integer")
-        return value
+        return _require_integer(value)
 
 
 class Tuning(ApiModel):
     id: str = Field(min_length=1, max_length=80)
-    name: str = Field(min_length=1, max_length=80)
+    name: str
     strings: list[TuningString] = Field(min_length=6, max_length=6)
 
     @field_validator("name")

@@ -1,41 +1,18 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import {
   BACKEND_URL,
-  SCORE_SURFACE_SELECTOR,
   expectMinimumPointerTargets,
+  expectScoreRefreshed,
   makeWavBuffer,
+  scoreMarkup,
   startBackend,
   stopBackend,
   waitForHealth,
   waitForScoreRendered,
 } from './support'
-
-async function scoreMarkup(viewport: Locator): Promise<string> {
-  const surface = viewport.locator(SCORE_SURFACE_SELECTOR)
-  if ((await surface.count()) === 0) return ''
-  try {
-    return await surface.evaluate((element) => element.innerHTML)
-  } catch {
-    return ''
-  }
-}
-
-async function expectScoreRefreshed(
-  viewport: Locator,
-  previous: string,
-  minPathCount = 1,
-): Promise<string> {
-  await expect
-    .poll(async () => scoreMarkup(viewport), { timeout: 30_000 })
-    .not.toBe(previous)
-  await waitForScoreRendered(viewport, minPathCount)
-  const next = await scoreMarkup(viewport)
-  expect(next).not.toBe(previous)
-  return next
-}
 
 test('adds, edits, positions, locks, unlocks, and deletes notes with score refresh', async ({
   page,

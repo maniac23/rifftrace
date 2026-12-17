@@ -17,6 +17,8 @@ import {
   draftFromTuning,
   emptyCustomTuningDraft,
   formatOpenPitchPreview,
+  OPEN_PITCH_MAX,
+  OPEN_PITCH_MIN,
   validateCustomTuning,
 } from '~/lib/tunings'
 import { useStudioStore } from '~/stores/studio'
@@ -60,18 +62,17 @@ const validation = computed(() =>
   validateCustomTuning({ name: name.value, openPitches: openPitches.value }),
 )
 const trimmedName = computed(() => name.value.trim())
-const shouldShowValidation = computed(() => isTouched.value && !validation.value.ok)
-const nameError = computed(() => {
-  if (!shouldShowValidation.value || validation.value.ok) return ''
-  return validation.value.errors.name ?? ''
+const visibleErrors = computed(() => {
+  if (!isTouched.value || validation.value.ok) return null
+  return validation.value.errors
 })
+const nameError = computed(() => visibleErrors.value?.name ?? '')
 const hasOpenPitchError = computed(
-  () => !validation.value.ok && Object.keys(validation.value.errors.openPitches).length > 0,
+  () => Object.keys(visibleErrors.value?.openPitches ?? {}).length > 0,
 )
 
 function openPitchError(stringNumber: number): string {
-  if (!shouldShowValidation.value || validation.value.ok) return ''
-  return validation.value.errors.openPitches[stringNumber] ?? ''
+  return visibleErrors.value?.openPitches[stringNumber] ?? ''
 }
 
 function handleOpenChange(nextOpen: boolean): void {
@@ -152,7 +153,9 @@ async function submit(): Promise<void> {
               spellcheck="false"
               :disabled="isSaving"
               :aria-invalid="Boolean(nameError) || undefined"
-              :aria-describedby="nameError ? 'custom-tuning-name-error' : undefined"
+              :aria-describedby="
+                nameError ? 'custom-tuning-name-error' : 'custom-tuning-name-hint'
+              "
               class="h-8 w-full rounded-[var(--rt-radius-sm)] border bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-60"
               :class="
                 nameError
@@ -171,7 +174,13 @@ async function submit(): Promise<void> {
               >
                 {{ nameError }}
               </p>
-              <p v-else class="text-helper text-text-muted">Enter 1–80 characters.</p>
+              <p
+                v-else
+                id="custom-tuning-name-hint"
+                class="text-helper text-text-muted"
+              >
+                Enter 1–80 characters.
+              </p>
               <span
                 class="rt-numeric shrink-0 text-[11px] text-text-muted"
                 :class="nameError ? 'text-flag-out-text' : ''"
@@ -191,58 +200,38 @@ async function submit(): Promise<void> {
                 :key="stringNumber"
                 class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-2"
               >
-                <div class="flex items-center justify-between gap-2">
-                  <label
-                    :for="`custom-tuning-pitch-${stringNumber}`"
-                    class="text-xs font-medium text-text-secondary"
-                  >
-                    String {{ stringNumber }}
-                  </label>
-                  <span
-                    class="rt-numeric text-[11px] text-text-muted"
-                    aria-hidden="true"
-                    :data-testid="`custom-tuning-preview-${stringNumber}`"
-                  >
-                    {{ formatOpenPitchPreview(openPitches[stringNumber] ?? '') }}
-                  </span>
-                </div>
-                <input
+                <NumberField
                   :id="`custom-tuning-pitch-${stringNumber}`"
-                  v-model="openPitches[stringNumber]"
-                  type="text"
-                  inputmode="numeric"
-                  autocomplete="off"
-                  spellcheck="false"
+                  :model-value="openPitches[stringNumber] ?? ''"
+                  :label="`String ${stringNumber}`"
+                  :min="OPEN_PITCH_MIN"
+                  :max="OPEN_PITCH_MAX"
+                  :step="1"
                   :disabled="isSaving"
                   :aria-label="`String ${stringNumber} open pitch`"
-                  :aria-invalid="Boolean(openPitchError(stringNumber)) || undefined"
-                  :aria-describedby="
-                    openPitchError(stringNumber)
-                      ? `custom-tuning-pitch-${stringNumber}-error`
-                      : undefined
-                  "
-                  class="rt-numeric mt-1 h-8 w-full rounded-[var(--rt-radius-sm)] border bg-surface-default px-2 text-[13px] text-text-primary outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-                  :class="
-                    openPitchError(stringNumber)
-                      ? 'border-flag-out-base focus:border-flag-out-base'
-                      : 'border-border-default focus:border-accent'
-                  "
+                  :error="openPitchError(stringNumber)"
+                  :error-test-id="`custom-tuning-pitch-error-${stringNumber}`"
+                  autocomplete="off"
+                  spellcheck="false"
                   :data-testid="`custom-tuning-open-pitch-${stringNumber}`"
+                  @update:model-value="openPitches[stringNumber] = $event"
                 >
-                <p
-                  v-if="openPitchError(stringNumber)"
-                  :id="`custom-tuning-pitch-${stringNumber}-error`"
-                  role="alert"
-                  class="mt-1 text-[11px] leading-snug text-flag-out-text"
-                  :data-testid="`custom-tuning-pitch-error-${stringNumber}`"
-                >
-                  {{ openPitchError(stringNumber) }}
-                </p>
+                  <template #label-aside>
+                    <span
+                      class="rt-numeric text-[11px] text-text-muted"
+                      aria-hidden="true"
+                      :data-testid="`custom-tuning-preview-${stringNumber}`"
+                    >
+                      {{ formatOpenPitchPreview(openPitches[stringNumber] ?? '') }}
+                    </span>
+                  </template>
+                </NumberField>
               </div>
             </div>
             <p
-              v-if="hasOpenPitchError"
+              id="custom-tuning-pitch-hint"
               class="mt-1.5 text-helper text-text-muted"
+              :class="hasOpenPitchError ? '' : 'sr-only'"
               data-testid="custom-tuning-pitch-hint"
             >
               Use whole-number MIDI pitches from 0 to 127. Middle C is 60.

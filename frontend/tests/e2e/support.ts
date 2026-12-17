@@ -174,3 +174,27 @@ export async function waitForScoreRendered(
     .toBeGreaterThan(minPathCount)
   return scoreSurface
 }
+
+export async function scoreMarkup(viewport: Locator): Promise<string> {
+  const surface = viewport.locator(SCORE_SURFACE_SELECTOR)
+  if ((await surface.count()) === 0) return ''
+  try {
+    return await surface.evaluate((element) => element.innerHTML)
+  } catch {
+    return ''
+  }
+}
+
+export async function expectScoreRefreshed(
+  viewport: Locator,
+  previous: string,
+  minPathCount = 1,
+): Promise<string> {
+  await expect
+    .poll(async () => scoreMarkup(viewport), { timeout: SCORE_RENDER_TIMEOUT_MS })
+    .not.toBe(previous)
+  await waitForScoreRendered(viewport, minPathCount)
+  const next = await scoreMarkup(viewport)
+  expect(next).not.toBe(previous)
+  return next
+}

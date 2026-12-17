@@ -1,36 +1,18 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import {
   BACKEND_URL,
   SCORE_SVG_SELECTOR,
+  expectScoreRefreshed,
   makeWavBuffer,
+  scoreMarkup,
   startBackend,
   stopBackend,
   waitForHealth,
   waitForScoreRendered,
 } from './support'
-
-async function scoreMarkup(viewport: Locator): Promise<string> {
-  const surface = viewport.locator('.at-surface')
-  if ((await surface.count()) === 0) return ''
-  try {
-    return await surface.evaluate((element) => element.innerHTML)
-  } catch {
-    return ''
-  }
-}
-
-async function expectScoreRefreshed(viewport: Locator, previous: string): Promise<string> {
-  await expect
-    .poll(async () => scoreMarkup(viewport), { timeout: 30_000 })
-    .not.toBe(previous)
-  await waitForScoreRendered(viewport, 1)
-  const next = await scoreMarkup(viewport)
-  expect(next).not.toBe(previous)
-  return next
-}
 
 test('switches built-in tunings and creates a custom tuning with score and Inspector updates', async ({
   page,
@@ -173,7 +155,7 @@ test('switches built-in tunings and creates a custom tuning with score and Inspe
     await expect(inspector.getByTestId('inspector-out-of-range-warning')).toHaveCount(0)
     await expect(picker).toHaveValue('custom')
     await expect(page.getByTestId('tuning-edit-custom')).toBeVisible()
-    await expectScoreRefreshed(viewport, previousScore)
+    previousScore = await expectScoreRefreshed(viewport, previousScore)
 
     const savedProjectResponse = await page.request.get(
       `${BACKEND_URL}/api/projects/${projectId}`,
@@ -197,6 +179,27 @@ test('switches built-in tunings and creates a custom tuning with score and Inspe
     expect(savedProject.notes.map((note) => note.id).sort()).toEqual(
       [highNoteId, lowNoteId].sort(),
     )
+
+    await picker.selectOption('standard')
+    await expect(page.getByTestId('editor-tuning')).toContainText('Standard E')
+    await expect(inspector.getByTestId('inspector-out-of-range-warning')).toBeVisible()
+    await expect(lowRow.getByTestId('note-position')).toHaveText('Unpositioned')
+    await expect(highRow.getByTestId('note-position')).toHaveText('String 1 · Fret 0')
+    await expect(viewport.getByTestId('score-omitted-warning')).toContainText(
+      '1 note cannot be shown in the tablature',
+    )
+    await expect(viewport.getByTestId('score-omitted-warning')).toContainText(
+      'remains in the Note List and Inspector',
+    )
+    previousScore = await expectScoreRefreshed(viewport, previousScore)
+
+    await picker.selectOption('drop-d')
+    await expect(page.getByTestId('editor-tuning')).toContainText('Drop D')
+    await expect(inspector.getByTestId('inspector-out-of-range-warning')).toHaveCount(0)
+    await expect(lowRow.getByTestId('note-position')).toHaveText('String 6 · Fret 0')
+    await expect(highRow.getByTestId('note-position')).toHaveText('String 1 · Fret 0')
+    await expect(viewport.getByTestId('score-omitted-warning')).toHaveCount(0)
+    await expectScoreRefreshed(viewport, previousScore)
   } finally {
     await stopBackend(backend)
   }

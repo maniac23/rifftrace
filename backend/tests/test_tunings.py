@@ -250,6 +250,54 @@ def test_custom_tuning_switch_trims_name_and_orders_strings_six_to_one(
     assert updated["updatedAt"] > project["updatedAt"]
 
 
+def test_custom_tuning_name_length_is_validated_after_trimming(
+    upload_wav: Any,
+    client: TestClient,
+) -> None:
+    project = upload_wav().json()
+    valid_strings = [
+        {"string": 6, "openPitch": 40},
+        {"string": 5, "openPitch": 45},
+        {"string": 4, "openPitch": 50},
+        {"string": 3, "openPitch": 55},
+        {"string": 2, "openPitch": 59},
+        {"string": 1, "openPitch": 64},
+    ]
+    boundary_name = "a" * 80
+
+    accepted = _switch(
+        client,
+        project["id"],
+        {
+            "tuning": {
+                "id": "custom",
+                "name": f"  {boundary_name}  ",
+                "strings": valid_strings,
+            }
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["tuning"]["name"] == boundary_name
+
+    rejected = _switch(
+        client,
+        project["id"],
+        {
+            "tuning": {
+                "id": "custom",
+                "name": f"  {'b' * 81}  ",
+                "strings": valid_strings,
+            }
+        },
+    )
+    assert rejected.status_code == 422, rejected.text
+    body = rejected.json()
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["error"]["message"] == "Invalid project settings."
+    assert body["error"]["details"]
+    assert client.get(f"/api/projects/{project['id']}").json()["tuning"]["name"] == boundary_name
+
+
 def test_tuning_switch_with_unplayable_notes_keeps_them_with_out_of_range_flag(
     upload_wav: Any,
     client: TestClient,
@@ -328,6 +376,8 @@ def test_invalid_tuning_requests_return_exact_envelope_and_never_modify_project(
         {"tuningId": 123},
         {"tuningId": "standard", "extra": True},
         {"tuning": "nope"},
+        {"tuning": {"id": "standard"}},
+        {"tuning": {"id": "standard", "name": "Standard E", "strings": valid_strings}},
         {"tuning": {"id": "custom", "name": "   ", "strings": valid_strings}},
         {"tuning": {"id": "custom", "name": "x" * 81, "strings": valid_strings}},
         {"tuning": {"id": "custom", "strings": valid_strings}},
@@ -438,7 +488,7 @@ def test_invalid_tuning_requests_return_exact_envelope_and_never_modify_project(
     }
 
 
-def test_invalid_json_tuning_request_uses_canonical_validation_envelope(
+def test_non_object_tuning_request_uses_canonical_validation_envelope(
     upload_wav: Any,
     client: TestClient,
 ) -> None:
