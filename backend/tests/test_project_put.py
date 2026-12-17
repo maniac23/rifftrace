@@ -185,6 +185,32 @@ def test_put_accepts_custom_tuning_and_reorders_strings(
     ]
 
 
+def test_put_ignores_malformed_derived_measures_and_flags(
+    client: TestClient,
+    upload_wav: Any,
+    transcriber: Any,
+) -> None:
+    project = _upload(client, upload_wav, transcriber)
+    body = copy.deepcopy(project)
+    body["measures"] = {"bad": True}
+    body["notes"][0]["flags"] = "not-a-list"
+    body["notes"][1]["flags"] = [123]
+
+    response = _put(client, project["id"], body)
+
+    assert response.status_code == 200
+    restored = response.json()
+    assert restored["measures"] == [
+        {"index": 0, "startBeat": 0.0, "durationBeats": 4.0},
+    ]
+    assert all(isinstance(note["flags"], list) for note in restored["notes"])
+    assert all(
+        flag in {"low-confidence", "out-of-range", "string-overlap"}
+        for note in restored["notes"]
+        for flag in note["flags"]
+    )
+
+
 def test_put_missing_project_returns_not_found(
     client: TestClient,
     upload_wav: Any,

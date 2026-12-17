@@ -2,30 +2,19 @@
 import { Redo2, Undo2 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
+import { formatApiError } from '~/lib/api'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
 const historyErrorMeta = useApiErrorMeta(() => store.historyError)
 
-const historyErrorMessage = computed(() => {
-  const error = store.historyError
-  if (!error) return ''
-  const details = error.details?.length ? ` ${error.details.join(' ')}` : ''
-  const meta = historyErrorMeta.value ? ` (${historyErrorMeta.value})` : ''
-  return `${error.message}${details}${meta}`
-})
+const historyErrorMessage = computed(() =>
+  store.historyError ? formatApiError(store.historyError, historyErrorMeta.value) : '',
+)
 
-async function handleUndo(): Promise<void> {
+async function restore(direction: 'undo' | 'redo'): Promise<void> {
   try {
-    await store.undo()
-  } catch {
-    // The store exposes the restore error for the inline banner.
-  }
-}
-
-async function handleRedo(): Promise<void> {
-  try {
-    await store.redo()
+    await (direction === 'undo' ? store.undo() : store.redo())
   } catch {
     // The store exposes the restore error for the inline banner.
   }
@@ -39,7 +28,7 @@ async function handleRedo(): Promise<void> {
         label="Undo"
         :disabled="!store.canUndo"
         data-testid="undo-button"
-        @click="handleUndo"
+        @click="restore('undo')"
       >
         <Icon :icon="Undo2" :size="16" />
       </IconButton>
@@ -49,7 +38,7 @@ async function handleRedo(): Promise<void> {
         label="Redo"
         :disabled="!store.canRedo"
         data-testid="redo-button"
-        @click="handleRedo"
+        @click="restore('redo')"
       >
         <Icon :icon="Redo2" :size="16" />
       </IconButton>

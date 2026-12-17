@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from '../../app/lib/schemas'
 import { useStudioStore } from '../../app/stores/studio'
+import { useTransportStore } from '../../app/stores/transport'
 import {
   DADGAD_TUNING,
   makeNote,
@@ -12,6 +13,7 @@ import {
 interface MockBackendBehavior {
   putFailure: Response | null
   putTransform: ((project: Project) => Project | Response) | null
+  putDeferred?: (() => Promise<void>) | null
 }
 
 function json(payload: unknown, status = 200): Response {
@@ -121,6 +123,7 @@ function createMockBackend(
     }
     if (target.rest === '' && method === 'PUT') {
       if (behavior.putFailure) return behavior.putFailure
+      if (behavior.putDeferred) await behavior.putDeferred()
       const restored = body as Project
       if (behavior.putTransform) {
         const transformed = behavior.putTransform(restored)
@@ -479,5 +482,89 @@ describe('studio Undo History', () => {
     await store.undo()
     expect(store.activeProject?.notes[0]?.pitch).toBe(64)
     expect(store.canUndo).toBe(false)
+  })
+
+  it('restores selection, loop region, and playhead with snapshots', async () => {
+    const { store } = setupStore([makeProject()])
+    await openProjectAndWait(store, 'proj_fixture')
+    const transport = useTransportStore()
+    transport.setLoopRegion(1000, 2000)
+    transport.setLooping(true)
+    transport.seekToMs(1500)
+
+    await store.changeTempo(100)
+    transport.setLoopRegion(2000, 3000)
+    transport.seekToMs(2500)
+
+    await store.undo()
+    expect(transport.loopRegion).toEqual({ startMs: 1000, endMs: 2000 })
+    expect(transport.isLooping).toBe(true)
+    expect(transport.currentTimeMs).toBe(1500)
+
+    await store.redo()
+    expect(transport.loopRegion).toEqual({ startMs: 2000, endMs: 3000 })
+    expect(transport.isLooping).toBe(true)
+    expect(transport.currentTimeMs).toBe(2500)
+  })
+
+  it('ignores stale in-flight restores after switching projects', async () => {
+    const gates: Array<() => void> = []
+    const behavior: MockBackendBehavior = {
+      putFailure: null,
+      putTransform: (project) =>
+        project.id === 'proj_a'
+          ? errorResponse(
+              422,
+              'VALIDATION_ERROR',
+              'Invalid project settings.',
+              ['stale restore failed.'],
+            )
+          : project,
+      putDeferred: () =>
+        new Promise<void>((resolve) => {
+          gates.push(resolve)
+        }),
+    }
+    const projectA = makeProject({
+      id: 'proj_a',
+      tempo: { bpm: 120, source: 'manual', confidence: null },
+      notes: [makeNote({ id: 'note_a' })],
+    })
+    const projectB = makeProject({
+      id: 'proj_b',
+      title: 'Other riff',
+      tempo: { bpm: 120, source: 'manual', confidence: null },
+      notes: [makeNote({ id: 'note_b' })],
+    })
+    const { store } = setupStore([projectA, projectB], behavior)
+
+    await openProjectAndWait(store, 'proj_a')
+    await store.changeTempo(90)
+    const undoA = store.undo()
+    expect(store.isRestoring).toBe(true)
+    expect(gates).toHaveLength(1)
+
+    await openProjectAndWait(store, 'proj_b')
+    expect(store.activeProject?.id).toBe('proj_b')
+    expect(store.isRestoring).toBe(false)
+    expect(store.historyError).toBeNull()
+
+    await store.changeTempo(80)
+    const undoB = store.undo()
+    expect(gates).toHaveLength(2)
+    expect(store.isRestoring).toBe(true)
+
+    gates[0]!()
+    await undoA
+    expect(store.isRestoring).toBe(true)
+    expect(store.historyError).toBeNull()
+    expect(store.activeProject?.id).toBe('proj_b')
+
+    gates[1]!()
+    await undoB
+    expect(store.isRestoring).toBe(false)
+    expect(store.historyError).toBeNull()
+    expect(store.activeProject?.id).toBe('proj_b')
+    expect(store.activeProject?.tempo.bpm).toBe(120)
   })
 })

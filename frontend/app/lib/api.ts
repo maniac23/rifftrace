@@ -4,6 +4,7 @@ import {
   errorEnvelopeSchema,
   projectListSchema,
   projectSchema,
+  type AudioMetadata,
   type Note,
   type Position,
   type Project,
@@ -27,6 +28,11 @@ export class ApiRequestError extends Error {
     this.code = code
     this.details = details
   }
+}
+
+export function formatApiError(error: ApiRequestError, meta?: string): string {
+  const details = error.details?.length ? ` ${error.details.join(' ')}` : ''
+  return `${error.message}${details}${meta ? ` (${meta})` : ''}`
 }
 
 function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
@@ -193,16 +199,19 @@ export async function updateProjectTitle(
   return updateProjectSettings(baseUrl, projectId, { title: title.trim() })
 }
 
+function sameAudioMetadata(left: AudioMetadata, right: AudioMetadata): boolean {
+  const leftEntries = Object.entries(left).sort(([first], [second]) => first.localeCompare(second))
+  const rightEntries = Object.entries(right).sort(([first], [second]) =>
+    first.localeCompare(second),
+  )
+  return JSON.stringify(leftEntries) === JSON.stringify(rightEntries)
+}
+
 function sameImmutableProjectFields(restored: Project, source: Project): boolean {
   return (
     restored.id === source.id &&
     restored.createdAt === source.createdAt &&
-    restored.audio.originalFilename === source.audio.originalFilename &&
-    restored.audio.mimeType === source.audio.mimeType &&
-    restored.audio.durationSec === source.audio.durationSec &&
-    restored.audio.sampleRate === source.audio.sampleRate &&
-    restored.audio.channels === source.audio.channels &&
-    restored.audio.storedFile === source.audio.storedFile
+    sameAudioMetadata(restored.audio, source.audio)
   )
 }
 

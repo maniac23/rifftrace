@@ -36,7 +36,9 @@ import type {
   QuantizationSettings,
   TimeSignature,
 } from '~/lib/schemas'
+import type { LoopRegion } from '~/lib/transport'
 import { validateAudioUpload } from '~/lib/upload'
+import { useTransportStore } from '~/stores/transport'
 
 const VIEWS = { LIBRARY: 'library', EDITOR: 'editor' } as const
 type View = (typeof VIEWS)[keyof typeof VIEWS]
@@ -70,9 +72,16 @@ const INVALID_RESTORE_MESSAGE = 'The restored project did not match the open pro
 const HISTORY_PROJECT_MISMATCH_MESSAGE = 'The Undo History does not match the open project.'
 const INVALID_MUTATION_RESPONSE_MESSAGE = 'The server returned an invalid project response.'
 
+interface TransportSnapshot {
+  loopRegion: LoopRegion | null
+  isLooping: boolean
+  currentTimeMs: number
+}
+
 interface ProjectSnapshot {
   project: Project
   selectedNoteId: string | null
+  transport: TransportSnapshot
 }
 
 interface HistoryEntry extends ProjectSnapshot {
@@ -83,6 +92,7 @@ interface HistoryEntry extends ProjectSnapshot {
 export const useStudioStore = defineStore('studio', () => {
   const config = useRuntimeConfig()
   const apiBase = String(config.public.apiBase).replace(/\/$/, '')
+  const transport = useTransportStore()
 
   const view = ref<View>(VIEWS.LIBRARY)
   const theme = ref<Theme>(THEMES.DARK)
@@ -107,6 +117,7 @@ export const useStudioStore = defineStore('studio', () => {
   const redoStack = ref<HistoryEntry[]>([])
   const isRestoring = ref(false)
   const historyError = ref<ApiRequestError | null>(null)
+  let restoreSequence = 0
 
   const canUndo = computed(
     () =>
@@ -239,7 +250,22 @@ export const useStudioStore = defineStore('studio', () => {
     return {
       project: cloneProject(project),
       selectedNoteId: selectedNoteId.value,
+      transport: {
+        loopRegion: transport.loopRegion ? { ...transport.loopRegion } : null,
+        isLooping: transport.isLooping,
+        currentTimeMs: transport.currentTimeMs,
+      },
     }
+  }
+
+  function restoreTransportSnapshot(snapshot: TransportSnapshot): void {
+    if (snapshot.loopRegion) {
+      transport.setLoopRegion(snapshot.loopRegion.startMs, snapshot.loopRegion.endMs)
+      transport.setLooping(snapshot.isLooping)
+    } else {
+      transport.clearLoopRegion()
+    }
+    transport.seekToMs(snapshot.currentTimeMs)
   }
 
   function pushHistoryEntry(stack: HistoryEntry[], entry: HistoryEntry): void {
@@ -271,6 +297,7 @@ export const useStudioStore = defineStore('studio', () => {
   }
 
   function clearHistory(): void {
+    restoreSequence += 1
     undoStack.value = []
     redoStack.value = []
     historyError.value = null
@@ -287,13 +314,12 @@ export const useStudioStore = defineStore('studio', () => {
     return projectId
   }
 
-  async function applyProjectMutation<T extends Project>(
-    mutate: (projectId: string) => Promise<T>,
+  function finalizeProjectMutation(
+    projectId: string,
+    before: ProjectSnapshot | null,
+    updated: Project,
     coalesceKey: string | null,
-  ): Promise<T> {
-    const projectId = requireActiveProjectId()
-    const before = captureSnapshot(projectId)
-    const updated = await mutate(projectId)
+  ): void {
     if (updated.id !== projectId) {
       throw new ApiRequestError(
         HTTP_STATUS.INTERNAL_SERVER_ERROR,
@@ -305,6 +331,16 @@ export const useStudioStore = defineStore('studio', () => {
       recordHistorySnapshot(before, coalesceKey)
     }
     applyUpdatedProject(updated)
+  }
+
+  async function applyProjectMutation<T extends Project>(
+    mutate: (projectId: string) => Promise<T>,
+    coalesceKey: string | null,
+  ): Promise<T> {
+    const projectId = requireActiveProjectId()
+    const before = captureSnapshot(projectId)
+    const updated = await mutate(projectId)
+    finalizeProjectMutation(projectId, before, updated, coalesceKey)
     return updated
   }
 
@@ -312,17 +348,7 @@ export const useStudioStore = defineStore('studio', () => {
     const before =
       activeProjectId.value === projectId ? captureSnapshot(projectId) : null
     const updated = await updateProjectTitle(apiBase, projectId, title)
-    if (updated.id !== projectId) {
-      throw new ApiRequestError(
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.INTERNAL_ERROR,
-        INVALID_MUTATION_RESPONSE_MESSAGE,
-      )
-    }
-    if (activeProjectId.value === projectId) {
-      recordHistorySnapshot(before, 'title')
-    }
-    applyUpdatedProject(updated)
+    finalizeProjectMutation(projectId, before, updated, 'title')
     return updated
   }
 
@@ -383,17 +409,7 @@ export const useStudioStore = defineStore('studio', () => {
     const before = captureSnapshot(projectId)
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
     const updated = await createNote(apiBase, projectId, input)
-    if (updated.id !== projectId) {
-      throw new ApiRequestError(
-        HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        ERROR_CODES.INTERNAL_ERROR,
-        INVALID_MUTATION_RESPONSE_MESSAGE,
-      )
-    }
-    if (activeProjectId.value === projectId) {
-      recordHistorySnapshot(before, null)
-    }
-    applyUpdatedProject(updated)
+    finalizeProjectMutation(projectId, before, updated, null)
     if (activeProjectId.value !== projectId) return
     const created = updated.notes.find((note) => !previousIds.has(note.id))
     if (created) selectedNoteId.value = created.id
@@ -435,21 +451,24 @@ export const useStudioStore = defineStore('studio', () => {
     const currentSnapshot = captureSnapshot(currentProject.id)
     if (!currentSnapshot) return
 
+    const requestProjectId = currentProject.id
+    const token = ++restoreSequence
     isRestoring.value = true
     historyError.value = null
     try {
       const restored = await restoreProjectRequest(
         apiBase,
-        currentProject.id,
+        requestProjectId,
         target.project,
       )
       if (
-        activeProjectId.value !== currentProject.id ||
-        activeProject.value?.id !== currentProject.id
+        token !== restoreSequence ||
+        activeProjectId.value !== requestProjectId ||
+        activeProject.value?.id !== requestProjectId
       ) {
         return
       }
-      if (restored.id !== currentProject.id || restored.id !== target.project.id) {
+      if (restored.id !== requestProjectId) {
         throw new ApiRequestError(
           HTTP_STATUS.INTERNAL_SERVER_ERROR,
           ERROR_CODES.INTERNAL_ERROR,
@@ -468,12 +487,20 @@ export const useStudioStore = defineStore('studio', () => {
       selectedNoteId.value = hasActiveNote(target.selectedNoteId)
         ? target.selectedNoteId
         : null
+      restoreTransportSnapshot(target.transport)
     } catch (error) {
       const apiError = toApiError(error)
+      if (
+        token !== restoreSequence ||
+        activeProjectId.value !== requestProjectId ||
+        activeProject.value?.id !== requestProjectId
+      ) {
+        return
+      }
       historyError.value = apiError
       throw apiError
     } finally {
-      isRestoring.value = false
+      if (token === restoreSequence) isRestoring.value = false
     }
   }
 

@@ -421,7 +421,7 @@ def get_project_audio(project_id: str, request: Request) -> Response:
     return _audio_response(audio_path, project.audio.storedFile, file_size, byte_range)
 
 
-def _validate_restore_notes(notes: list[Note], tuning: Tuning) -> list[Note]:
+def _validate_restore_notes(notes: list[Note], tuning: Tuning) -> None:
     seen_ids: set[str] = set()
     details: list[str] = []
     for index, note in enumerate(notes):
@@ -438,7 +438,17 @@ def _validate_restore_notes(notes: list[Note], tuning: Tuning) -> list[Note]:
                 )
     if details:
         raise _validation_error(details)
-    return notes
+
+
+def _strip_derived_project_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(payload)
+    normalized["measures"] = []
+    raw_notes = normalized.get("notes")
+    if isinstance(raw_notes, list):
+        normalized["notes"] = [
+            {**note, "flags": []} if isinstance(note, dict) else note for note in raw_notes
+        ]
+    return normalized
 
 
 @router.put("/projects/{project_id}", response_model=Project)
@@ -451,7 +461,7 @@ def replace_project(
     stored = store.load_project(project_id)
     if not isinstance(payload, dict):
         raise _validation_error(["body: must be a JSON object."])
-    candidate = _validate_model(Project, payload, "")
+    candidate = _validate_model(Project, _strip_derived_project_fields(payload), "")
     if candidate.id != project_id:
         raise _validation_error(["id: must match the path project id."])
     if candidate.createdAt != stored.createdAt:
@@ -459,7 +469,7 @@ def replace_project(
     if candidate.audio != stored.audio:
         raise _validation_error(["audio: must match the stored project audio."])
     tuning = _validate_tuning_object(candidate.tuning.model_dump())
-    notes = _validate_restore_notes(candidate.notes, tuning)
+    _validate_restore_notes(candidate.notes, tuning)
     prepared = candidate.model_copy(
         update={
             "id": stored.id,
@@ -469,7 +479,7 @@ def replace_project(
             "updatedAt": _next_updated_at(stored.updatedAt),
         }
     )
-    updated = rebuild_project_notes(prepared, notes, prepared.updatedAt)
+    updated = rebuild_project_notes(prepared, candidate.notes, prepared.updatedAt)
     store.save_project(updated)
     return updated
 

@@ -10,6 +10,7 @@ import {
   midiToNoteName,
   tuningSequence,
 } from '~/lib/format'
+import { formatApiError } from '~/lib/api'
 import { FLAG_LABELS, formatBeat, hasActiveFlags } from '~/lib/notes'
 import {
   resolveShortcut,
@@ -65,9 +66,8 @@ function navigateFlaggedNote(direction: 1 | -1): void {
 
 function announceHistoryError(label: 'Undo' | 'Redo'): void {
   const error = store.historyError
-  const details = error?.details?.length ? ` ${error.details.join(' ')}` : ''
   announcement.value = error
-    ? `${label} failed: ${error.message}${details}`
+    ? `${label} failed: ${formatApiError(error)}`
     : `${label} failed.`
 }
 
