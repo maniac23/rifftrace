@@ -86,6 +86,10 @@ export function countOutOfRangeNotes(notes: Note[]): number {
   return notes.filter((note) => note.flags.includes('out-of-range')).length
 }
 
+export function countUnpositionedNotes(notes: Note[]): number {
+  return notes.filter((note) => note.position === null).length
+}
+
 export function getFlagCounts(notes: Note[]): Record<Flag, number> {
   const counts = Object.fromEntries(FLAG_ORDER.map((flag) => [flag, 0])) as Record<Flag, number>
   for (const note of notes) {

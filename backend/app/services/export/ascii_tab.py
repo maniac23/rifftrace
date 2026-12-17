@@ -1,19 +1,13 @@
 from __future__ import annotations
 
 from app.models.project import Note, Project
+from app.services.export.formatting import format_number
 from app.services.export.pitch import midi_to_note_name
-from app.services.projection import build_notation_projection
+from app.services.projection import build_notation_projection, round_beat_to_notation_grid
 
 MIN_SLOT_WIDTH = 3
 STRING_NUMBERS = (1, 2, 3, 4, 5, 6)
 OMITTED_FOOTER_HEADING = "Unpositioned / out of range notes"
-
-
-def _format_number(value: float) -> str:
-    if float(value).is_integer():
-        return str(int(value))
-    formatted = f"{value:.6f}".rstrip("0").rstrip(".")
-    return formatted or "0"
 
 
 def _single_line(text: str) -> str:
@@ -34,7 +28,7 @@ def _append_footer(lines: list[str], omitted_notes: tuple[Note, ...]) -> None:
     lines.append(OMITTED_FOOTER_HEADING)
     ordered = sorted(omitted_notes, key=lambda note: (note.startBeat, note.pitch, note.id))
     for note in ordered:
-        beat = _format_number(note.startBeat)
+        beat = format_number(round_beat_to_notation_grid(note.startBeat))
         flags = ", ".join(note.flags) if note.flags else "none"
         lines.append(
             f"Beat: {beat} | Pitch: {note.pitch} ({midi_to_note_name(note.pitch)}) | Flag: {flags}"
@@ -45,7 +39,7 @@ def export_ascii_tab(project: Project) -> bytes:
     projection = build_notation_projection(project, include_unpositioned=False)
     lines = [
         f"Title: {_single_line(project.title)}",
-        f"Tempo: {_format_number(project.tempo.bpm)} BPM",
+        f"Tempo: {format_number(project.tempo.bpm)} BPM",
         f"Meter: {project.timeSignature.numerator}/{project.timeSignature.denominator}",
         f"Tuning: {_tuning_summary(project)}",
         "",

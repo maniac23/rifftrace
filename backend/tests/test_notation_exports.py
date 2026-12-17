@@ -286,6 +286,12 @@ def test_musicxml_decomposes_non_standard_duration_into_tied_notes() -> None:
     assert [tied.attrib["type"] for tied in notes[1].findall("notations/tied")] == ["stop"]
 
 
+def test_ascii_footer_rounds_unpositioned_beat_to_notation_grid() -> None:
+    project = _project([_note("unpositioned_fractional", 35, 1 / 3, 0.5, flags=["out-of-range"])])
+    ascii_text = export_ascii_tab(project).decode("utf-8")
+    assert "Beat: 0.25 | Pitch: 35 (B1) | Flag: out-of-range" in ascii_text
+
+
 def test_ascii_tab_is_deterministic_six_line_tab_with_unpositioned_footer() -> None:
     project = _matrix_project()
     first_export = export_ascii_tab(project)

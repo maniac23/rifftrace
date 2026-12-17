@@ -8,6 +8,7 @@ import {
   exportOption,
   type ProjectExportFormat,
 } from '~/lib/exports'
+import { countUnpositionedNotes, formatCountLabel } from '~/lib/notes'
 import { useStudioStore } from '~/stores/studio'
 
 const REQUEST_FALLBACK = 'Could not export the project.'
@@ -29,20 +30,19 @@ const busyMessage = computed(() => {
   return `Preparing ${option.label} (${option.extension}) download…`
 })
 const statusText = computed(() => busyMessage.value ?? statusMessage.value)
-const omittedCount = computed(
-  () => project.value?.notes.filter((note) => note.position === null).length ?? 0,
-)
+const omittedCount = computed(() => countUnpositionedNotes(project.value?.notes ?? []))
 const omittedNotice = computed(() => {
   const count = omittedCount.value
+  const title = `${formatCountLabel(count, 'out-of-range note', 'out-of-range notes')} omitted from positioned tablature`
   if (count === 1) {
     return {
-      title: '1 out-of-range note omitted from positioned tablature',
+      title,
       message:
         'It has no playable string and fret in the current tuning. MusicXML keeps its pitch without string/fret, and ASCII lists it in the unpositioned-notes footer.',
     }
   }
   return {
-    title: `${count} out-of-range notes omitted from positioned tablature`,
+    title,
     message:
       'They have no playable string and fret in the current tuning. MusicXML keeps their pitch without string/fret, and ASCII lists them in the unpositioned-notes footer.',
   }
@@ -132,7 +132,10 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
             >
               {{ group.label }}
             </h3>
-            <div v-if="group.id === 'score' && omittedCount > 0" class="mt-1.5">
+            <div
+              v-if="group.hasNotationOmissionWarning && omittedCount > 0"
+              class="mt-1.5"
+            >
               <ErrorBanner
                 tone="warning"
                 :title="omittedNotice.title"

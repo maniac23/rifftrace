@@ -15,6 +15,7 @@ export type ProjectExportGroupId = 'score' | 'data'
 export interface ProjectExportGroup {
   id: ProjectExportGroupId
   label: string
+  hasNotationOmissionWarning: boolean
   options: readonly ProjectExportOption[]
 }
 
@@ -54,6 +55,7 @@ export const EXPORT_GROUPS: readonly ProjectExportGroup[] = [
   {
     id: 'score',
     label: 'Score & tablature',
+    hasNotationOmissionWarning: true,
     options: EXPORT_OPTIONS.filter((option) =>
       option.format === 'musicxml' || option.format === 'ascii',
     ),
@@ -61,6 +63,7 @@ export const EXPORT_GROUPS: readonly ProjectExportGroup[] = [
   {
     id: 'data',
     label: 'Data & interchange',
+    hasNotationOmissionWarning: false,
     options: EXPORT_OPTIONS.filter((option) =>
       option.format === 'mid' || option.format === 'json',
     ),

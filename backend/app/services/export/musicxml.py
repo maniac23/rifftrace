@@ -3,6 +3,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 from app.models.project import Project
+from app.services.export.formatting import format_number
 from app.services.export.pitch import musicxml_pitch_parts
 from app.services.projection import (
     DURATION_STEPS,
@@ -31,13 +32,6 @@ PART_ID = "P1"
 PART_NAME = "Guitar"
 
 
-def _format_number(value: float) -> str:
-    if float(value).is_integer():
-        return str(int(value))
-    formatted = f"{value:.6f}".rstrip("0").rstrip(".")
-    return formatted or "0"
-
-
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrs: str) -> ET.Element:
     element = ET.SubElement(parent, tag, attrs)
     if text is not None:
@@ -55,7 +49,7 @@ def _append_pitch(parent: ET.Element, pitch: int) -> None:
 
 
 def _append_tempo_direction(measure: ET.Element, bpm: float) -> None:
-    bpm_text = _format_number(bpm)
+    bpm_text = format_number(bpm)
     direction = _sub(measure, "direction", placement="above")
     direction_type = _sub(direction, "direction-type")
     metronome = _sub(direction_type, "metronome")

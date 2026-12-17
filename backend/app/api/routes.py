@@ -342,6 +342,12 @@ def get_project(project_id: str, request: Request) -> Project:
 
 
 EXPORT_FORMATS = ("mid", "musicxml", "ascii", "json")
+EXPORT_SPECS = {
+    "mid": (export_midi, "audio/midi", "mid"),
+    "musicxml": (export_musicxml, "application/vnd.recordare.musicxml+xml", "musicxml"),
+    "ascii": (export_ascii_tab, "text/plain; charset=utf-8", "txt"),
+    "json": (export_project_json, "application/json", "json"),
+}
 
 
 @router.get("/projects/{project_id}/export")
@@ -352,26 +358,12 @@ def export_project(
 ) -> Response:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
-    if format not in EXPORT_FORMATS:
+    spec = EXPORT_SPECS.get(format) if format is not None else None
+    if spec is None:
         raise _validation_error([f"format: must be one of {', '.join(EXPORT_FORMATS)}."])
 
-    if format == "mid":
-        content = export_midi(project)
-        media_type = "audio/midi"
-        extension = "mid"
-    elif format == "musicxml":
-        content = export_musicxml(project)
-        media_type = "application/vnd.recordare.musicxml+xml"
-        extension = "musicxml"
-    elif format == "ascii":
-        content = export_ascii_tab(project)
-        media_type = "text/plain; charset=utf-8"
-        extension = "txt"
-    else:
-        content = export_project_json(project)
-        media_type = "application/json"
-        extension = "json"
-
+    exporter, media_type, extension = spec
+    content = exporter(project)
     filename = export_filename(project.title, extension)
     return Response(
         content=content,
