@@ -5,6 +5,9 @@ import { expect, test } from '@playwright/test'
 import type { Note, Project } from '../../app/lib/schemas'
 import {
   BACKEND_URL,
+  expectMinimumPointerTargets,
+  flagBadge,
+  flagSummaryItem,
   makeWavBuffer,
   startBackend,
   stopBackend,
@@ -130,18 +133,19 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
     await expect(page.getByTestId('editor-title')).toHaveText('review-fixture')
     await waitForScoreRendered(page.getByTestId('tablature-viewport'), 1)
 
+    const inspector = page.getByTestId('inspector-panel')
     const inspectorSummary = page.getByTestId('inspector-flag-summary')
     await expect(inspectorSummary.getByTestId('flag-summary-item')).toHaveCount(3)
-    await expect(inspectorSummary.locator('[data-flag="low-confidence"]')).toContainText(
+    await expect(flagSummaryItem(inspectorSummary, 'low-confidence')).toContainText(
       'Low confidence',
     )
     await expect(
-      inspectorSummary.locator('[data-flag="low-confidence"]').getByTestId('flag-summary-count'),
+      flagSummaryItem(inspectorSummary, 'low-confidence').getByTestId('flag-summary-count'),
     ).toHaveText('×1')
-    await expect(inspectorSummary.locator('[data-flag="out-of-range"]')).toContainText(
+    await expect(flagSummaryItem(inspectorSummary, 'out-of-range')).toContainText(
       'Out of range',
     )
-    await expect(inspectorSummary.locator('[data-flag="string-overlap"]')).toContainText(
+    await expect(flagSummaryItem(inspectorSummary, 'string-overlap')).toContainText(
       'String overlap',
     )
 
@@ -150,7 +154,7 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
     await page.setViewportSize({ width: 1600, height: 1000 })
     await expect(commandBarSummary).toBeVisible()
     await expect(commandBarSummary.getByTestId('flag-summary-item')).toHaveCount(3)
-    await expect(commandBarSummary.locator('[data-flag="out-of-range"]')).toContainText(
+    await expect(flagSummaryItem(commandBarSummary, 'out-of-range')).toContainText(
       'Out of range',
     )
 
@@ -171,6 +175,7 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
     await expect(editor.getByTestId('note-review-reasons')).toContainText(
       'Detected with 20% confidence, below the 50% review threshold.',
     )
+    await expectMinimumPointerTargets(inspector)
     await editor.getByTestId('confirm-note-button').click()
     await expect(editor.getByTestId('note-editor-review-status')).toHaveText('Confirmed')
     await expect(editor.getByTestId('reopen-note-button')).toBeVisible()
@@ -180,7 +185,7 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
     await expect(page.getByTestId('note-row')).toHaveCount(6)
     await expect(lowRow.getByTestId('note-review')).toHaveText('Confirmed')
     await expect(lowRow.getByTestId('note-flags')).toHaveCount(0)
-    await expect(inspectorSummary.locator('[data-flag="low-confidence"]')).toHaveCount(0)
+    await expect(flagSummaryItem(inspectorSummary, 'low-confidence')).toHaveCount(0)
     await expect(inspectorSummary.getByTestId('flag-summary-item')).toHaveCount(2)
 
     const confirmedProject = (await (
@@ -201,8 +206,8 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
     await expect(editor.getByTestId('note-editor-review-status')).toHaveText('Unreviewed')
     await expect(editor.getByTestId('confirm-note-button')).toBeVisible()
     await expect(lowRow.getByTestId('note-review')).toHaveText('Unreviewed')
-    await expect(lowRow.getByTestId('note-flags')).toContainText('Low confidence')
-    await expect(inspectorSummary.locator('[data-flag="low-confidence"]')).toContainText(
+    await expect(flagBadge(lowRow, 'low-confidence')).toContainText('Low confidence')
+    await expect(flagSummaryItem(inspectorSummary, 'low-confidence')).toContainText(
       'Low confidence',
     )
 
@@ -220,6 +225,7 @@ test('confirms, reopens, filters flagged notes, and explains flags', async ({ pa
       'Overlaps another note on String 6 at the same time.',
     )
     await expect(editor.getByTestId('overlap-partner-note_partner')).toHaveText('F2 · beat 2')
+    await expectMinimumPointerTargets(inspector)
     await editor.getByTestId('overlap-partner-note_partner').click()
     await expect(editor).toHaveAttribute('data-note-id', 'note_partner')
     await expect(filterAll).toHaveAttribute('aria-pressed', 'true')

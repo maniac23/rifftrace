@@ -14,3 +14,10 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 ## Omitted-note warning
 
 - The Score Surface warning states how many positioned notes were omitted and that they remain in the Note List/Inspector; canonical Project data is never altered for display.
+
+## Note presentation and helper ownership
+
+- `FlagBadge` is the single renderer for Flag icon, label, color, and shape; rows and summaries compose it.
+- Note helpers in `frontend/app/lib/notes.ts` are the single source for Flag predicates/counts and confidence formatting (`hasActiveFlags`, `countFlaggedNotes`, `confidencePercent`).
+- Pitch names come from `midiToNoteName` in `frontend/app/lib/format.ts`.
+- Flags remain server-derived. The client-side threshold check exists only to explain suppressed confirmed state and lives in `isDetectedBelowThreshold`.

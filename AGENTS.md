@@ -12,6 +12,14 @@ Default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-f
 
 Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
+### Repository map
+
+Key backend/frontend paths and e2e fixture locations: `docs/agents/repo-map.md`.
+
+### Verification
+
+Run `./scripts/check` (backend + frontend) and `./scripts/check-e2e`. When hooks are enabled (`git config core.hooksPath .githooks`), `.githooks/pre-commit` runs both on commit; use targeted checks while iterating and let the commit hook be the final full pass.
+
 ### Contracts
 
 Before implementing or reviewing API, persistence, audio, or UI work, read the relevant contracts in `docs/`: `api.md`, `data-model.md`, `architecture.md`, `product-spec.md`, `design-system.md`, and matching `docs/adr/` records. Review-time judgement calls live in `CODING_STANDARDS.md`.

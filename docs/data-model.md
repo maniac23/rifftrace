@@ -213,6 +213,7 @@ Changing tuning:
 - Setting `reviewStatus: "unreviewed"` restores `low-confidence` if the note is still below `analysis.lowConfidenceThreshold`.
 - Content edits (pitch, start, duration, velocity, position) mark `editedByUser: true` but preserve `reviewStatus`.
 - Changing `analysis.lowConfidenceThreshold` immediately re-evaluates derived `low-confidence` flags for existing unreviewed detected notes without changing notes.
+- Origin copy mapping: `source: "detected"` with `editedByUser: false` → “Detected”; `source: "detected"` with `editedByUser: true` → “Edited by you”; `source: "user"` → “Added by you”. User-added notes always start with `editedByUser: true`, so `source` takes precedence for origin copy and user-added notes remain “Added by you” after edits.
 
 ### 4.8 Re-analysis
 

@@ -5,6 +5,7 @@ import { expect, test, type Locator } from '@playwright/test'
 import {
   BACKEND_URL,
   SCORE_SURFACE_SELECTOR,
+  expectMinimumPointerTargets,
   makeWavBuffer,
   startBackend,
   stopBackend,
@@ -103,6 +104,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
 
     previousScore = await expectScoreRefreshed(viewport, previousScore)
     await expect(page.getByTestId('score-selection')).toHaveAttribute('data-note-id', noteId!)
+    await expectMinimumPointerTargets(page.getByTestId('inspector-panel'))
 
     await page.route(
       `**/api/projects/${projectId}/notes/*`,

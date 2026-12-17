@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { resolve } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { BACKEND_PORT } from '../../playwright.config'
-import type { Project } from '../../app/lib/schemas'
+import type { Flag, Project } from '../../app/lib/schemas'
 
 export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 export const SCORE_SURFACE_SELECTOR = '.at-surface'
@@ -12,7 +12,17 @@ const BACKEND_DIR = resolve(process.cwd(), '../backend')
 const SCORE_RENDER_TIMEOUT_MS = 30_000
 const MIN_SCORE_SURFACE_WIDTH_PX = 120
 const MIN_SCORE_PATH_COUNT = 10
+const MINIMUM_POINTER_TARGET_PX = 24
 const SCORE_LOADING_TEXT = 'Engraving tablature…'
+const INTERACTIVE_CONTROL_SELECTOR = [
+  'button',
+  'a[href]',
+  'input:not([type="hidden"])',
+  'select',
+  'textarea',
+  '[role="button"]',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ')
 
 export function makeWavBuffer(durationSeconds: number, frequency: number): Buffer {
   const sampleRate = 44100
@@ -111,6 +121,36 @@ export async function openProjectInEditorWithPatch(
   await page.locator(`[data-project-id="${projectId}"]`).click()
   await expect(page.getByTestId('editor-title')).toHaveText(project.title)
   return { projectId, project }
+}
+
+export function flagBadge(scope: Locator, flag: Flag): Locator {
+  return scope.locator(`[data-testid="flag-badge"][data-flag="${flag}"]`)
+}
+
+export function flagSummaryItem(scope: Locator, flag: Flag): Locator {
+  return scope.locator(`[data-testid="flag-summary-item"][data-flag="${flag}"]`)
+}
+
+export async function expectMinimumPointerTargets(scope: Locator): Promise<void> {
+  const controls = scope.locator(INTERACTIVE_CONTROL_SELECTOR)
+  const controlCount = await controls.count()
+  for (let index = 0; index < controlCount; index += 1) {
+    const control = controls.nth(index)
+    if (!(await control.isVisible())) continue
+    const box = await control.boundingBox()
+    if (!box) continue
+    const ariaLabel = (await control.getAttribute('aria-label'))?.trim()
+    const textContent = (await control.textContent())?.trim()
+    const label = ariaLabel || textContent || `control ${index}`
+    expect(
+      box.width,
+      `Pointer target width for ${label} is below ${MINIMUM_POINTER_TARGET_PX}px`,
+    ).toBeGreaterThanOrEqual(MINIMUM_POINTER_TARGET_PX)
+    expect(
+      box.height,
+      `Pointer target height for ${label} is below ${MINIMUM_POINTER_TARGET_PX}px`,
+    ).toBeGreaterThanOrEqual(MINIMUM_POINTER_TARGET_PX)
+  }
 }
 
 // alphaTab 1.9 renders a `.at-surface` wrapper div with `.at-surface-svg` children; no `.at-viewport`.

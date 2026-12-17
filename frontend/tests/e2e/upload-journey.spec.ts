@@ -2,7 +2,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { BACKEND_URL, makeWavBuffer, startBackend, stopBackend, waitForHealth } from './support'
+import {
+  BACKEND_URL,
+  flagBadge,
+  makeWavBuffer,
+  startBackend,
+  stopBackend,
+  waitForHealth,
+} from './support'
 
 test('uploads audio, opens it in the Editor, and survives a backend restart', async ({ page }) => {
   const dataDir = mkdtempSync(join(tmpdir(), 'rifftrace-e2e-'))
@@ -173,15 +180,9 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
     await expect(page.getByTestId('inspector-out-of-range-warning')).toContainText(
       'Some notes are outside the current tuning',
     )
-    await expect(
-      inspector.locator('[data-testid="flag-badge"][data-flag="low-confidence"]'),
-    ).toContainText('Low confidence')
-    await expect(
-      inspector.locator('[data-testid="flag-badge"][data-flag="out-of-range"]'),
-    ).toContainText('Out of range')
-    await expect(
-      inspector.locator('[data-testid="flag-badge"][data-flag="string-overlap"]'),
-    ).toContainText('String overlap')
+    await expect(flagBadge(inspector, 'low-confidence')).toContainText('Low confidence')
+    await expect(flagBadge(inspector, 'out-of-range')).toContainText('Out of range')
+    await expect(flagBadge(inspector, 'string-overlap')).toContainText('String overlap')
 
     const lowRow = inspector.locator('[data-note-id="note_low"]')
     await expect(lowRow).toContainText('C4')
