@@ -260,10 +260,8 @@ def _resolve_quantization(raw: str | None) -> QuantizationSettings:
     if raw is None or raw.strip() == "":
         return DEFAULT_QUANTIZATION.model_copy()
     parsed = _parse_json_object(raw, "quantization")
-    if set(parsed) - {"enabled", "grid"}:
-        raise _validation_error(["quantization: contains unknown fields."])
     merged = {**DEFAULT_QUANTIZATION.model_dump(), **parsed}
-    return _validate_model(QuantizationSettings, merged, "quantization")
+    return _validate_quantization_value(merged)
 
 
 def _resolve_analysis(raw: str | None) -> AnalysisSettings:

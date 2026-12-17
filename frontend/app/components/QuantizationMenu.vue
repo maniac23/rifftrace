@@ -14,32 +14,31 @@ import {
   PopoverTrigger,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
-import { previewQuantize, type QuantizationGrid } from '~/lib/quantization'
+import {
+  DEFAULT_QUANTIZATION,
+  formatQuantizationCompletion,
+  formatQuantizationConfirmation,
+  previewQuantize,
+  quantizationStatus,
+  type QuantizationGrid,
+} from '~/lib/quantization'
+import type { QuantizationSettings } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
-const REQUEST_FALLBACK = 'Could not update quantization settings.'
+const REQUEST_FALLBACK = 'Could not complete the quantization request.'
 
 const store = useStudioStore()
 const project = computed(() => store.activeProject)
-const quantization = computed(
-  () => project.value?.quantization ?? { enabled: true, grid: '1/16' as const },
+const quantization = computed<QuantizationSettings>(
+  () => project.value?.quantization ?? DEFAULT_QUANTIZATION,
 )
-const quantizationStatus = computed(
-  () => `${quantization.value.enabled ? 'On' : 'Off'} · ${quantization.value.grid}`,
-)
+const statusLabel = computed(() => quantizationStatus(quantization.value))
 const preview = computed(() =>
   previewQuantize(project.value?.notes ?? [], quantization.value.grid),
 )
-const confirmDescription = computed(() => {
-  const counts = preview.value
-  if (counts.affectedNotes === 0) {
-    return `No starts or durations are off the ${quantization.value.grid} grid. Confirming records this grid preference and leaves every note where it is.`
-  }
-  const notes = `${counts.affectedNotes} ${counts.affectedNotes === 1 ? 'note' : 'notes'}`
-  const starts = `${counts.movedStarts} ${counts.movedStarts === 1 ? 'start' : 'starts'}`
-  const durations = `${counts.movedDurations} ${counts.movedDurations === 1 ? 'duration' : 'durations'}`
-  return `${notes} will snap to the ${quantization.value.grid} grid: ${starts} and ${durations} move. Pitches stay the same, and any automatic string and fret choices are made again.`
-})
+const confirmDescription = computed(() =>
+  formatQuantizationConfirmation(preview.value, quantization.value.grid),
+)
 
 const isMenuOpen = ref(false)
 const isConfirmOpen = ref(false)
@@ -59,6 +58,11 @@ watch(
   },
 )
 
+function closeConfirm(): void {
+  isConfirmOpen.value = false
+  isMenuOpen.value = true
+}
+
 function handleMenuOpenChange(nextOpen: boolean): void {
   if (isSaving.value && !nextOpen) return
   isMenuOpen.value = nextOpen
@@ -67,13 +71,10 @@ function handleMenuOpenChange(nextOpen: boolean): void {
 
 function handleConfirmOpenChange(nextOpen: boolean): void {
   if (isSaving.value && !nextOpen) return
-  if (!nextOpen) {
-    isConfirmOpen.value = false
-    isMenuOpen.value = true
-  }
+  if (!nextOpen) closeConfirm()
 }
 
-async function updateSettings(next: { enabled: boolean; grid: QuantizationGrid }): Promise<void> {
+async function updateSettings(next: QuantizationSettings): Promise<void> {
   if (isSaving.value) return
   clearError()
   errorTitle.value = "Couldn't update quantization"
@@ -107,8 +108,7 @@ function requestQuantize(): void {
 
 function cancelConfirm(): void {
   if (isSaving.value) return
-  isConfirmOpen.value = false
-  isMenuOpen.value = true
+  closeConfirm()
 }
 
 async function confirmQuantize(): Promise<void> {
@@ -120,18 +120,12 @@ async function confirmQuantize(): Promise<void> {
   isSaving.value = true
   try {
     await store.quantizeProject({ enabled: true, grid })
-    statusMessage.value =
-      counts.affectedNotes === 0
-        ? `Quantized to ${grid} grid · Every note was already on the grid. The grid preference is saved.`
-        : `Quantized to ${grid} grid · ${counts.movedStarts} ${counts.movedStarts === 1 ? 'start' : 'starts'} and ${counts.movedDurations} ${counts.movedDurations === 1 ? 'duration' : 'durations'} snapped across ${counts.affectedNotes} ${counts.affectedNotes === 1 ? 'note' : 'notes'}.`
-    isConfirmOpen.value = false
-    isMenuOpen.value = true
+    statusMessage.value = formatQuantizationCompletion(counts, grid)
   } catch (caught) {
     setError(caught)
-    isConfirmOpen.value = false
-    isMenuOpen.value = true
   } finally {
     isSaving.value = false
+    closeConfirm()
   }
 }
 </script>
@@ -141,6 +135,7 @@ async function confirmQuantize(): Promise<void> {
     <PopoverTrigger as-child>
       <button
         type="button"
+        :aria-label="`Quantization settings: ${statusLabel}`"
         class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary outline-none transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:bg-surface-overlay focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60"
         :disabled="isSaving"
         data-testid="quantization-menu-trigger"
@@ -149,16 +144,7 @@ async function confirmQuantize(): Promise<void> {
       >
         <Icon :icon="SlidersHorizontal" :size="16" aria-hidden="true" />
         <span class="hidden sm:inline">Quantization</span>
-        <span
-          class="rt-numeric rounded-[var(--rt-radius-sm)] border px-1 py-0.5 text-[10px] font-medium"
-          :class="
-            quantization.enabled
-              ? 'border-accent/50 bg-surface-sunken text-accent'
-              : 'border-border-subtle bg-surface-sunken text-text-muted'
-          "
-        >
-          {{ quantizationStatus }}
-        </span>
+        <QuantizationStatusBadge :quantization="quantization" compact />
       </button>
     </PopoverTrigger>
     <PopoverPortal>
@@ -173,6 +159,8 @@ async function confirmQuantize(): Promise<void> {
         @keyup.stop
       >
         <QuantizationControl
+          :quantization="quantization"
+          :preview="preview"
           :is-saving="isSaving"
           :status-message="statusMessage"
           @update-enabled="handleEnableToggle"

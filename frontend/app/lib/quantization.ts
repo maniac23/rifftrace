@@ -2,18 +2,28 @@ import type { Note, QuantizationSettings } from '~/lib/schemas'
 
 export type QuantizationGrid = QuantizationSettings['grid']
 
-export const QUANTIZATION_GRIDS = [
-  { value: '1/16' as const, label: '1/16 grid · 0.25 beat' },
-  { value: '1/8' as const, label: '1/8 grid · 0.5 beat' },
-]
-
-export const GRID_STEPS: Record<QuantizationGrid, number> = {
-  '1/8': 0.5,
-  '1/16': 0.25,
+export const DEFAULT_QUANTIZATION: QuantizationSettings = {
+  enabled: true,
+  grid: '1/16',
 }
 
+export const QUANTIZATION_GRIDS = [
+  { value: '1/16', step: 0.25, label: '1/16 grid · 0.25 beat' },
+  { value: '1/8', step: 0.5, label: '1/8 grid · 0.5 beat' },
+] as const satisfies readonly {
+  value: QuantizationGrid
+  step: number
+  label: string
+}[]
+
 export function gridStepBeats(grid: QuantizationGrid): number {
-  return GRID_STEPS[grid]
+  const option = QUANTIZATION_GRIDS.find((entry) => entry.value === grid)
+  if (!option) throw new Error(`Unsupported quantization grid: ${grid}`)
+  return option.step
+}
+
+export function isQuantizationGrid(value: unknown): value is QuantizationGrid {
+  return QUANTIZATION_GRIDS.some((option) => option.value === value)
 }
 
 /** Mirrors the server's floor(value / step + 0.5) * step rounding. */
@@ -49,6 +59,37 @@ export function previewQuantize(
   return { affectedNotes, movedStarts, movedDurations }
 }
 
-export function isQuantizationGrid(value: unknown): value is QuantizationGrid {
-  return value === '1/8' || value === '1/16'
+export function quantizationStatus(quantization: QuantizationSettings): string {
+  return `${quantization.enabled ? 'On' : 'Off'} · ${quantization.grid}`
+}
+
+function pluralizeCount(count: number, singular: string): string {
+  return `${count} ${count === 1 ? singular : `${singular}s`}`
+}
+
+export function formatQuantizationPreviewSummary(
+  counts: QuantizePreview,
+  grid: QuantizationGrid,
+): string {
+  return `${pluralizeCount(counts.affectedNotes, 'note')} affected on the ${grid} grid · ${pluralizeCount(counts.movedStarts, 'start')} / ${pluralizeCount(counts.movedDurations, 'duration')}`
+}
+
+export function formatQuantizationConfirmation(
+  counts: QuantizePreview,
+  grid: QuantizationGrid,
+): string {
+  if (counts.affectedNotes === 0) {
+    return `No starts or durations are off the ${grid} grid. Confirming records this grid preference and leaves every note where it is.`
+  }
+  return `${pluralizeCount(counts.affectedNotes, 'note')} will snap to the ${grid} grid: ${pluralizeCount(counts.movedStarts, 'start')} and ${pluralizeCount(counts.movedDurations, 'duration')} move. Pitches stay the same, and any automatic string and fret choices are made again.`
+}
+
+export function formatQuantizationCompletion(
+  counts: QuantizePreview,
+  grid: QuantizationGrid,
+): string {
+  if (counts.affectedNotes === 0) {
+    return `Quantized to ${grid} grid · Every note was already on the grid. The grid preference is saved.`
+  }
+  return `Quantized to ${grid} grid · ${pluralizeCount(counts.movedStarts, 'start')} and ${pluralizeCount(counts.movedDurations, 'duration')} snapped across ${pluralizeCount(counts.affectedNotes, 'note')}.`
 }
