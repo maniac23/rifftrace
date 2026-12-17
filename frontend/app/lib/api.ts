@@ -1,9 +1,9 @@
+import type { AnalysisThresholds } from '~/lib/analysis'
 import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
 import {
   errorEnvelopeSchema,
   projectListSchema,
   projectSchema,
-  type AnalysisSettings,
   type Note,
   type Position,
   type Project,
@@ -121,10 +121,7 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
   return readProjectResponse(response)
 }
 
-export type AnalysisSettingsUpdate = Pick<
-  AnalysisSettings,
-  'onsetThreshold' | 'frameThreshold' | 'minimumNoteLengthMs' | 'lowConfidenceThreshold'
->
+export type AnalysisSettingsUpdate = AnalysisThresholds
 
 export type AnalyzeProjectInput = {
   analysis?: AnalysisSettingsUpdate

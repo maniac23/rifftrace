@@ -21,6 +21,15 @@ def _processing_key(note: Note) -> tuple[float, int, str]:
     return (note.startBeat, -note.pitch, note.id)
 
 
+def is_low_confidence_note(note: Note, threshold: float) -> bool:
+    return (
+        note.source == "detected"
+        and note.reviewStatus != "confirmed"
+        and note.confidence is not None
+        and note.confidence < threshold
+    )
+
+
 def solve_positions(
     notes: list[Note],
     tuning: Tuning,
@@ -91,12 +100,7 @@ def solve_positions(
     solved: list[Note] = []
     for index, note in enumerate(notes):
         flags: list[FlagType] = []
-        if (
-            note.source == "detected"
-            and note.reviewStatus != "confirmed"
-            and note.confidence is not None
-            and note.confidence < low_confidence_threshold
-        ):
+        if is_low_confidence_note(note, low_confidence_threshold):
             flags.append("low-confidence")
         if index in out_of_range_indices:
             flags.append("out-of-range")

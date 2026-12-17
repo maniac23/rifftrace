@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test'
 import type { Project } from '../../app/lib/schemas'
 import {
   BACKEND_URL,
+  expectMinimumPointerTargets,
   expectScoreRefreshed,
   flagBadge,
   makeWavBuffer,
@@ -130,6 +131,7 @@ test('edits analysis settings and confirms a fresh re-run with failure feedback'
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(bodyWrapper).not.toHaveAttribute('inert', '')
+    await expectMinimumPointerTargets(panel)
 
     const onsetInput = page.getByTestId('analysis-onset-threshold')
     const frameInput = page.getByTestId('analysis-frame-threshold')

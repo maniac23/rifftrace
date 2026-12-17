@@ -30,6 +30,7 @@ export const ANALYSIS_FIELD_METADATA: Record<
     inputMode: 'numeric' | 'decimal'
     min?: number
     max?: number
+    exclusiveMin?: true
     step: number
     validationMessage: string
   }
@@ -57,6 +58,7 @@ export const ANALYSIS_FIELD_METADATA: Record<
     testId: 'analysis-minimum-note-length-ms',
     inputMode: 'decimal',
     min: 0,
+    exclusiveMin: true,
     step: 1,
     validationMessage: 'Enter a number greater than 0.',
   },
@@ -99,16 +101,11 @@ export function parseAnalysisDraft(draft: AnalysisDraft): {
       continue
     }
     const value = Number(raw)
-    if (!Number.isFinite(value)) {
-      errors[field] = metadata.validationMessage
-      continue
-    }
-    if (field === 'minimumNoteLengthMs') {
-      if (value <= 0) {
-        errors[field] = metadata.validationMessage
-        continue
-      }
-    } else if (value < 0 || value > 1) {
+    const isBelowMin =
+      metadata.min !== undefined &&
+      (metadata.exclusiveMin ? value <= metadata.min : value < metadata.min)
+    const isAboveMax = metadata.max !== undefined && value > metadata.max
+    if (!Number.isFinite(value) || isBelowMin || isAboveMax) {
       errors[field] = metadata.validationMessage
       continue
     }

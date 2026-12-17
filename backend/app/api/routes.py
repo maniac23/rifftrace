@@ -274,12 +274,7 @@ def _resolve_analysis(raw: str | None) -> AnalysisSettings:
     return _validate_model(AnalysisSettings, merged, "analysis")
 
 
-ANALYSIS_FIELDS = (
-    "onsetThreshold",
-    "frameThreshold",
-    "minimumNoteLengthMs",
-    "lowConfidenceThreshold",
-)
+ANALYSIS_FIELDS = tuple(field for field in AnalysisSettings.model_fields if field != "modelVersion")
 
 
 def _validate_analysis_update(parsed: Any, current: AnalysisSettings) -> AnalysisSettings:

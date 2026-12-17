@@ -13,6 +13,7 @@ from app.models.project import (
     Tuning,
 )
 from app.services.derivation import derive_arrangement
+from app.services.fretboard import is_low_confidence_note
 from app.services.quantization import GRID_BEATS, grid_step_beats, snap_to_grid
 
 DEFAULT_EDIT_GRID_STEP = GRID_BEATS["1/16"]
@@ -84,12 +85,7 @@ def reevaluate_low_confidence_flags(notes: list[Note], threshold: float) -> list
     for note in notes:
         other_flags = [flag for flag in note.flags if flag != "low-confidence"]
         flags: list[FlagType] = []
-        if (
-            note.source == "detected"
-            and note.reviewStatus != "confirmed"
-            and note.confidence is not None
-            and note.confidence < threshold
-        ):
+        if is_low_confidence_note(note, threshold):
             flags.append("low-confidence")
         flags.extend(other_flags)
         updated.append(note.model_copy(update={"flags": flags}))

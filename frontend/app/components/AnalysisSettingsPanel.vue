@@ -26,6 +26,13 @@ import { formatMeasureCountLabel, formatNoteCountLabel } from '~/lib/notes'
 import { useStudioStore } from '~/stores/studio'
 
 const REQUEST_FALLBACK = 'Could not update analysis settings.'
+const SAVE_ERROR_TITLE = "Couldn't save analysis settings"
+const RERUN_ERROR_TITLE = "Couldn't re-run analysis"
+const FAILED_ACTION = {
+  save: 'save',
+  rerun: 'rerun',
+} as const
+type FailedAction = (typeof FAILED_ACTION)[keyof typeof FAILED_ACTION]
 
 const store = useStudioStore()
 const project = computed(() => store.activeProject)
@@ -48,8 +55,8 @@ const isSaving = ref(false)
 const isRerunning = ref(false)
 const isConfirmOpen = ref(false)
 const statusMessage = ref<string | null>(null)
-const lastFailedAction = ref<'save' | 'rerun'>('save')
-const errorTitle = ref("Couldn't save analysis settings")
+const lastFailedAction = ref<FailedAction>(FAILED_ACTION.save)
+const errorTitle = ref(SAVE_ERROR_TITLE)
 const { error, errorMessage, clearError, setError } = useActionError(REQUEST_FALLBACK)
 
 const isBusy = computed(() => isSaving.value || isRerunning.value)
@@ -61,7 +68,14 @@ const collapseLabel = computed(() =>
 )
 
 watch(
-  () => project.value?.id,
+  () =>
+    [
+      project.value?.id ?? null,
+      project.value?.analysis.onsetThreshold ?? null,
+      project.value?.analysis.frameThreshold ?? null,
+      project.value?.analysis.minimumNoteLengthMs ?? null,
+      project.value?.analysis.lowConfidenceThreshold ?? null,
+    ] as const,
   () => {
     const current = project.value?.analysis
     draft.value = current
@@ -79,7 +93,7 @@ watch(
     isRerunning.value = false
     clearError()
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 function updateField(field: AnalysisField, value: string): void {
@@ -111,8 +125,8 @@ async function saveSettings(): Promise<void> {
   if (!values) return
   clearError()
   statusMessage.value = null
-  lastFailedAction.value = 'save'
-  errorTitle.value = "Couldn't save analysis settings"
+  lastFailedAction.value = FAILED_ACTION.save
+  errorTitle.value = SAVE_ERROR_TITLE
   isSaving.value = true
   try {
     const updated = await store.updateAnalysisSettings(values)
@@ -151,8 +165,8 @@ async function confirmRerun(): Promise<void> {
   }
   clearError()
   statusMessage.value = null
-  lastFailedAction.value = 'rerun'
-  errorTitle.value = "Couldn't re-run analysis"
+  lastFailedAction.value = FAILED_ACTION.rerun
+  errorTitle.value = RERUN_ERROR_TITLE
   isRerunning.value = true
   try {
     const updated = await store.rerunAnalysis({ analysis: values })
@@ -167,7 +181,7 @@ async function confirmRerun(): Promise<void> {
 }
 
 function retryFailedAction(): void {
-  if (lastFailedAction.value === 'rerun') {
+  if (lastFailedAction.value === FAILED_ACTION.rerun) {
     openRerunDialog()
   } else {
     void saveSettings()
@@ -178,13 +192,13 @@ function retryFailedAction(): void {
 <template>
   <section
     class="rt-panel min-w-0 rounded-[var(--rt-radius-lg)] p-4"
-    aria-labelledby="transcription-heading"
+    aria-labelledby="analysis-settings-heading"
     :aria-busy="isBusy ? 'true' : undefined"
     data-testid="analysis-settings-panel"
   >
     <button
       type="button"
-      class="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--rt-radius-sm)] text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      class="flex min-h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--rt-radius-sm)] py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
       :aria-expanded="isExpanded"
       aria-controls="analysis-settings-body"
       :aria-label="collapseLabel"
@@ -193,7 +207,7 @@ function retryFailedAction(): void {
     >
       <span class="flex shrink-0 items-center gap-2">
         <Icon :icon="SlidersHorizontal" :size="16" />
-        <h2 id="transcription-heading" class="text-sm font-semibold text-text-primary">
+        <h2 id="analysis-settings-heading" class="text-sm font-semibold text-text-primary">
           Analysis settings
         </h2>
       </span>
@@ -228,7 +242,7 @@ function retryFailedAction(): void {
           <div
             v-if="project && project.notes.length > 0"
             class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-3"
-            data-testid="transcription-summary"
+            data-testid="analysis-derived-summary"
           >
             <p class="text-[13px] font-medium text-text-primary">
               {{ formatNoteCountLabel(project.notes.length) }} analyzed

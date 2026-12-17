@@ -108,7 +108,7 @@ Rules:
 - Panel/dialog transitions: `120–160ms`.
 - Collapsible surfaces use purposeful, interruptible CSS transitions with no animation library:
   - **Inspector collapse/expand:** `280ms cubic-bezier(0.77, 0, 0.175, 1)` on editor `grid-template-columns`/`column-gap`; the card fades, slides `16px`, and blurs `2px` as its track narrows to `0px`.
-  - **Transcription settings disclosure:** `350ms cubic-bezier(0.215, 0.61, 0.355, 1)` on `grid-template-rows` (`1fr ↔ 0fr`); content fades, slides `6px`, and blurs `2px`; the chevron rotates `90°` over `350ms` using the individual `rotate` property.
+  - **Analysis settings disclosure:** `350ms cubic-bezier(0.215, 0.61, 0.355, 1)` on `grid-template-rows` (`1fr ↔ 0fr`); content fades, slides `6px`, and blurs `2px`; the chevron rotates `90°` over `350ms` using the individual `rotate` property.
 - Playhead and score cursor are driven by real transport state, not decorative animation.
 - `prefers-reduced-motion` makes collapses instant (durations and delays neutralized) and disables non-essential transitions.
 

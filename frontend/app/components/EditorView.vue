@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, FileAudio, Flag, RefreshCw } from 'lucide-vue-next'
 import { computed } from 'vue'
+import { formatAnalysisSummary } from '~/lib/analysis'
 import {
   formatDuration,
   formatTempo,
@@ -61,7 +62,7 @@ const metadata = computed(() => {
     },
     {
       label: 'Analysis',
-      value: `Onset ${value.analysis.onsetThreshold} · Frame ${value.analysis.frameThreshold} · Min note ${value.analysis.minimumNoteLengthMs} ms · Low confidence ${value.analysis.lowConfidenceThreshold} · ${value.analysis.modelVersion}`,
+      value: `${formatAnalysisSummary(value.analysis)} · ${value.analysis.modelVersion}`,
       testId: 'editor-analysis',
     },
     {
