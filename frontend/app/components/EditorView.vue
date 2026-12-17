@@ -85,7 +85,10 @@ const metadata = computed(() => {
 </script>
 
 <template>
-  <section class="rt-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6">
+  <section
+    class="rt-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6"
+    data-testid="editor-scroll"
+  >
     <div class="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4">
       <div v-if="store.activeStatus === 'loading' || store.activeStatus === 'idle'">
         <div

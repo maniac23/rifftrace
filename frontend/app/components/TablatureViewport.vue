@@ -141,6 +141,8 @@ type AlphaTabModule = typeof import('@coderline/alphatab')
 type AlphaTabApiInstance = InstanceType<AlphaTabModule['AlphaTabApi']>
 type AlphaTabSettings = import('@coderline/alphatab').json.SettingsJson
 type AlphaTabScoreResources = NonNullable<NonNullable<AlphaTabSettings['display']>['resources']>
+type AlphaTabScrollHandler = NonNullable<AlphaTabApiInstance['customScrollHandler']>
+type AlphaTabBeatBounds = Parameters<AlphaTabScrollHandler['forceScrollTo']>[0]
 
 let api: AlphaTabApiInstance | null = null
 let isDisposed = false
@@ -151,6 +153,7 @@ let applyTimer: ReturnType<typeof setTimeout> | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
 let stopThemeObserver: (() => void) | null = null
+let cursorRevealFrame: number | null = null
 let lastHostWidth = 0
 
 function scoreResources(): AlphaTabScoreResources {
@@ -191,6 +194,73 @@ function buildSettings(alphaTab: AlphaTabModule): AlphaTabSettings {
       scrollMode: alphaTab.ScrollMode.Off,
     },
   }
+}
+
+function createScoreScrollHandler(): AlphaTabScrollHandler {
+  let lastSystemTop = -1
+
+  function revealSystem(beatBounds: AlphaTabBeatBounds, force: boolean): void {
+    const system = beatBounds.barBounds.masterBarBounds.visualBounds
+    const scroller = scrollContainer.value?.closest<HTMLElement>(
+      '[data-testid="editor-scroll"]',
+    )
+    const hostElement = host.value
+    if (!scroller || !hostElement || !system) return
+
+    const hostRect = hostElement.getBoundingClientRect()
+    const scrollerRect = scroller.getBoundingClientRect()
+    const hostContentTop = hostRect.top - scrollerRect.top + scroller.scrollTop
+    const systemTop = hostContentTop + system.y
+    const systemBottom = systemTop + system.h
+    const viewportTop = scroller.scrollTop
+    const viewportBottom = viewportTop + scroller.clientHeight
+    const margin = 16
+    if (
+      !force &&
+      systemTop >= viewportTop + margin &&
+      systemBottom <= viewportBottom - margin
+    ) {
+      return
+    }
+
+    let target = scroller.scrollTop
+    if (systemTop < viewportTop + margin) {
+      target = systemTop - margin
+    } else if (systemBottom > viewportBottom - margin) {
+      target = systemBottom - scroller.clientHeight + margin
+    }
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    target = Math.max(0, Math.min(target, maxScroll))
+    if (Math.abs(target - scroller.scrollTop) > 1) {
+      scroller.scrollTo({ top: target, behavior: 'auto' })
+    }
+  }
+
+  return {
+    forceScrollTo(beatBounds) {
+      lastSystemTop = -1
+      revealSystem(beatBounds, true)
+    },
+    onBeatCursorUpdating(startBeat) {
+      const systemTop = startBeat.barBounds.masterBarBounds.visualBounds.y
+      if (systemTop === lastSystemTop) return
+      lastSystemTop = systemTop
+      revealSystem(startBeat, false)
+    },
+    [Symbol.dispose]() {},
+  }
+}
+
+function scheduleRevealCursor(instance: AlphaTabApiInstance): void {
+  if (typeof window === 'undefined') return
+  if (cursorRevealFrame !== null) window.cancelAnimationFrame(cursorRevealFrame)
+  cursorRevealFrame = window.requestAnimationFrame(() => {
+    cursorRevealFrame = window.requestAnimationFrame(() => {
+      cursorRevealFrame = null
+      if (api !== instance) return
+      instance.scrollToCursor()
+    })
+  })
 }
 
 function clearApplyTimer(): void {
@@ -364,6 +434,10 @@ function scheduleTex(): void {
 function teardownApi(): void {
   clearApplyTimer()
   annotations.value = EMPTY_ANNOTATIONS
+  if (cursorRevealFrame !== null && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(cursorRevealFrame)
+    cursorRevealFrame = null
+  }
   if (synthAdapter) {
     transport.unregisterSynth(synthAdapter)
     synthAdapter = null
@@ -406,6 +480,7 @@ async function initApi(): Promise<void> {
     if (isDisposed || sequence !== initSequence || !host.value) return
     const instance = new alphaTab.AlphaTabApi(host.value, buildSettings(alphaTab))
     api = instance
+    instance.customScrollHandler = createScoreScrollHandler()
     const adapter: SynthTransportEngine = {
       play: () => instance.play(),
       pause: () => instance.pause(),
@@ -448,6 +523,7 @@ async function initApi(): Promise<void> {
         args.currentTick,
         args.isSeek,
       )
+      if (!transport.isPlaying || args.isSeek) scheduleRevealCursor(instance)
     })
     instance.beatMouseDown.on((beat) => {
       if (api !== instance || !isShowingAnnotations.value) return
@@ -465,11 +541,13 @@ async function initApi(): Promise<void> {
       isLoading.value = false
       renderError.value = null
       updateAnnotations()
+      scheduleRevealCursor(instance)
     })
     instance.scoreLoaded.on(() => {
       if (api !== instance) return
       restorePlaybackTime()
       publishSynthPosition(instance, true)
+      scheduleRevealCursor(instance)
     })
     instance.error.on((error) => {
       setRenderError(error)
