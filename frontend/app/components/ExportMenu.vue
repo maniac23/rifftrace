@@ -3,15 +3,24 @@ import { Download } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
+import { exportGuitarPro7 } from '~/lib/client-exports'
 import {
   EXPORT_GROUPS,
   exportOption,
   type ProjectExportFormat,
+  type ServerExportFormat,
 } from '~/lib/exports'
 import { countUnpositionedNotes, formatCountLabel } from '~/lib/notes'
+import {
+  PRINT_DIALOG_FAILED_MESSAGE,
+  requestScorePrint,
+  ScorePrintError,
+} from '~/lib/score-print'
 import { useStudioStore } from '~/stores/studio'
 
 const REQUEST_FALLBACK = 'Could not export the project.'
+const GUITAR_PRO_FALLBACK = 'Could not create the Guitar Pro 7 file. Try again.'
+const NO_PROJECT_MESSAGE = 'No project is open to export. Open a project and try again.'
 const ERROR_TITLE = "Couldn't export project"
 const OBJECT_URL_REVOKE_DELAY_MS = 1000
 
@@ -21,9 +30,14 @@ const project = computed(() => store.activeProject)
 const isMenuOpen = ref(false)
 const exportingFormat = ref<ProjectExportFormat | null>(null)
 const statusMessage = ref<string | null>(null)
+const clientErrorMessage = ref<string | null>(null)
 const { error, errorMessage, clearError, setError } = useActionError(REQUEST_FALLBACK)
 
 const isExporting = computed(() => exportingFormat.value !== null)
+const hasError = computed(() => error.value !== null || clientErrorMessage.value !== null)
+const displayErrorMessage = computed(
+  () => clientErrorMessage.value ?? errorMessage.value,
+)
 const busyMessage = computed(() => {
   if (!exportingFormat.value) return null
   const option = exportOption(exportingFormat.value)
@@ -38,13 +52,13 @@ const omittedNotice = computed(() => {
     return {
       title,
       message:
-        'It has no playable string and fret in the current tuning. MusicXML keeps its pitch without string/fret, and ASCII lists it in the unpositioned-notes footer.',
+        'It has no playable string and fret in the current tuning. MusicXML keeps its pitch without string/fret, ASCII lists it in the unpositioned-notes footer, and PDF and Guitar Pro 7 omit it.',
     }
   }
   return {
     title,
     message:
-      'They have no playable string and fret in the current tuning. MusicXML keeps their pitch without string/fret, and ASCII lists them in the unpositioned-notes footer.',
+      'They have no playable string and fret in the current tuning. MusicXML keeps their pitch without string/fret, ASCII lists them in the unpositioned-notes footer, and PDF and Guitar Pro 7 omit them.',
   }
 })
 
@@ -54,15 +68,30 @@ watch(
     isMenuOpen.value = false
     exportingFormat.value = null
     statusMessage.value = null
-    clearError()
+    clearExportError()
   },
 )
+
+function clearExportError(): void {
+  clearError()
+  clientErrorMessage.value = null
+}
+
+function setClientError(caught: unknown, fallback: string): void {
+  clearError()
+  clientErrorMessage.value =
+    caught instanceof ScorePrintError
+      ? caught.message
+      : caught instanceof Error && caught.message
+        ? caught.message
+        : fallback
+}
 
 function handleMenuOpenChange(isNextOpen: boolean): void {
   if (isExporting.value && !isNextOpen) return
   isMenuOpen.value = isNextOpen
   if (isNextOpen) {
-    clearError()
+    clearExportError()
     statusMessage.value = null
   }
 }
@@ -79,9 +108,57 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), OBJECT_URL_REVOKE_DELAY_MS)
 }
 
-async function exportProject(format: ProjectExportFormat): Promise<void> {
-  if (isExporting.value) return
-  clearError()
+function printProject(): void {
+  const activeProject = project.value
+  if (!activeProject) {
+    statusMessage.value = null
+    setClientError(new ScorePrintError(NO_PROJECT_MESSAGE), NO_PROJECT_MESSAGE)
+    return
+  }
+  clearExportError()
+  statusMessage.value = null
+  try {
+    requestScorePrint(activeProject.id, {
+      onPrintFailed: () => {
+        statusMessage.value = null
+        setClientError(
+          new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE),
+          PRINT_DIALOG_FAILED_MESSAGE,
+        )
+      },
+    })
+    statusMessage.value = `Print preview opened for ${activeProject.title}. Use the browser print dialog to print or save as PDF.`
+  } catch (caught) {
+    setClientError(caught, PRINT_DIALOG_FAILED_MESSAGE)
+  }
+}
+
+async function exportGuitarPro7Project(): Promise<void> {
+  const activeProject = project.value
+  if (!activeProject) {
+    statusMessage.value = null
+    setClientError(new Error(NO_PROJECT_MESSAGE), NO_PROJECT_MESSAGE)
+    return
+  }
+  clearExportError()
+  statusMessage.value = null
+  exportingFormat.value = 'gp7'
+  try {
+    const result = await exportGuitarPro7(activeProject)
+    const bytes = new Uint8Array(result.bytes.byteLength)
+    bytes.set(result.bytes)
+    const blob = new Blob([bytes], { type: exportOption('gp7').mediaType })
+    triggerBrowserDownload(blob, result.filename)
+    statusMessage.value = `Downloaded ${result.filename}.`
+  } catch (caught) {
+    setClientError(caught, GUITAR_PRO_FALLBACK)
+  } finally {
+    exportingFormat.value = null
+  }
+}
+
+async function exportServerProject(format: ServerExportFormat): Promise<void> {
+  clearExportError()
   statusMessage.value = null
   exportingFormat.value = format
   try {
@@ -93,6 +170,19 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
   } finally {
     exportingFormat.value = null
   }
+}
+
+function exportProject(format: ProjectExportFormat): void {
+  if (isExporting.value) return
+  if (format === 'pdf') {
+    printProject()
+    return
+  }
+  if (format === 'gp7') {
+    void exportGuitarPro7Project()
+    return
+  }
+  void exportServerProject(format)
 }
 </script>
 
@@ -182,13 +272,13 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
         >
           {{ statusText }}
         </p>
-        <div v-if="error" class="mt-2.5">
+        <div v-if="hasError" class="mt-2.5">
           <ErrorBanner
             :title="ERROR_TITLE"
-            :message="errorMessage"
+            :message="displayErrorMessage"
             dismissible
             data-testid="export-error"
-            @dismiss="clearError"
+            @dismiss="clearExportError"
           />
         </div>
       </PopoverContent>

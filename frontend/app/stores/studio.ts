@@ -23,7 +23,7 @@ import {
   type ProjectExportDownload,
   type TuningChangeInput,
 } from '~/lib/api'
-import type { ProjectExportFormat } from '~/lib/exports'
+import type { ServerExportFormat } from '~/lib/exports'
 import {
   ERROR_CODES,
   HTTP_STATUS,
@@ -589,7 +589,7 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
-  async function exportProject(format: ProjectExportFormat): Promise<ProjectExportDownload> {
+  async function exportProject(format: ServerExportFormat): Promise<ProjectExportDownload> {
     const projectId = requireActiveProjectId()
     return downloadProjectExportRequest(apiBase, projectId, format)
   }

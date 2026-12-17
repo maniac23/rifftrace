@@ -3,7 +3,7 @@ import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
 import {
   exportOption,
   fallbackExportFilename,
-  type ProjectExportFormat,
+  type ServerExportFormat,
 } from '~/lib/exports'
 import {
   errorEnvelopeSchema,
@@ -350,7 +350,7 @@ function parseAttachmentFilename(header: string | null): string | null {
 export async function downloadProjectExport(
   baseUrl: string,
   projectId: string,
-  format: ProjectExportFormat,
+  format: ServerExportFormat,
 ): Promise<ProjectExportDownload> {
   const response = await request(
     `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/export?format=${format}`,

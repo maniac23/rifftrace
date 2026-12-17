@@ -15,6 +15,15 @@ import {
   roundBeatToAlphaTexGrid,
 } from '~/lib/alphatex'
 import { formatMeasureCountLabel } from '~/lib/notes'
+import {
+  PRINT_DIALOG_FAILED_MESSAGE,
+  PRINT_POPUP_BLOCKED_MESSAGE,
+  PRINT_SCORE_RESOURCES,
+  registerScorePrinter,
+  SCORE_PRINT_NOT_READY_MESSAGE,
+  ScorePrintError,
+  type ScorePrintCallbacks,
+} from '~/lib/score-print'
 import type { Project } from '~/lib/schemas'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
 import { TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER } from '~/lib/transport'
@@ -160,6 +169,7 @@ let applyTimer: ReturnType<typeof setTimeout> | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
 let stopThemeObserver: (() => void) | null = null
+let unregisterScorePrinter: (() => void) | null = null
 let cursorRevealFrame: number | null = null
 let lastHostWidth = 0
 
@@ -459,6 +469,63 @@ function teardownApi(): void {
   api = null
 }
 
+function watchPrintPreview(
+  previewWindow: Window,
+  callbacks: ScorePrintCallbacks,
+): void {
+  try {
+    const originalPrint = previewWindow.print
+    previewWindow.print = () => {
+      try {
+        originalPrint.call(previewWindow)
+      } catch {
+        callbacks.onPrintFailed?.()
+      }
+    }
+  } catch {
+    // If the preview print method cannot be wrapped, the native print call remains available.
+  }
+  previewWindow.addEventListener('error', (event) => {
+    if (event.error || event.message) callbacks.onPrintFailed?.()
+  })
+}
+
+function printCurrentScore(callbacks?: ScorePrintCallbacks): void {
+  const instance = api
+  if (!instance || !instance.score || isLoading.value || isRendering.value) {
+    throw new ScorePrintError(SCORE_PRINT_NOT_READY_MESSAGE)
+  }
+
+  const originalWindowOpen = window.open
+  let previewWindow: Window | null = null
+  window.open = function (
+    ...args: Parameters<Window['open']>
+  ): Window | null {
+    previewWindow = originalWindowOpen.apply(window, args)
+    return previewWindow
+  } as typeof window.open
+
+  try {
+    instance.print(undefined, {
+      core: { useWorkers: false },
+      display: { resources: PRINT_SCORE_RESOURCES },
+    })
+  } catch {
+    if (!previewWindow) throw new ScorePrintError(PRINT_POPUP_BLOCKED_MESSAGE)
+    throw new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE)
+  } finally {
+    window.open = originalWindowOpen
+  }
+
+  if (!previewWindow) throw new ScorePrintError(PRINT_DIALOG_FAILED_MESSAGE)
+  watchPrintPreview(previewWindow, callbacks ?? {})
+}
+
+function syncScorePrinterRegistration(): void {
+  unregisterScorePrinter?.()
+  unregisterScorePrinter = registerScorePrinter(props.project.id, printCurrentScore)
+}
+
 function onHostResize(): void {
   const width = Math.round(host.value?.clientWidth ?? 0)
   if (!width || width === lastHostWidth) return
@@ -660,7 +727,15 @@ watch(
   },
 )
 
+watch(
+  () => props.project.id,
+  () => {
+    syncScorePrinterRegistration()
+  },
+)
+
 onMounted(() => {
+  syncScorePrinterRegistration()
   void initApi()
   if (host.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(onHostResize)
@@ -676,6 +751,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isDisposed = true
+  unregisterScorePrinter?.()
+  unregisterScorePrinter = null
   resizeObserver?.disconnect()
   resizeObserver = null
   stopThemeObserver?.()
