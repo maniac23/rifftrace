@@ -11,6 +11,9 @@ if [[ -s "$NVM_SH" ]]; then
   nvm use --silent "$(cat "$ROOT/frontend/.nvmrc")" >/dev/null
 fi
 
+echo "==> Design contract"
+"$ROOT/scripts/check-design-contract"
+
 echo "==> Backend"
 (
   cd "$ROOT/backend"
