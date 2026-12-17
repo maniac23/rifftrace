@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import type { Project } from '../../app/lib/schemas'
 import {
   BACKEND_URL,
@@ -16,32 +16,42 @@ import {
   waitForScoreRendered,
 } from './support'
 
-const EXPORT_RESPONSE_DELAY_MS = 250
 const PROJECT_TITLE = 'Café Riff'
 
-test('downloads MIDI and canonical Project JSON from the Command Bar export menu', async ({
-  page,
-}) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'rifftrace-e2e-exports-'))
-  const wavPath = join(dataDir, 'exports-fixture.wav')
-  writeFileSync(wavPath, makeWavBuffer(1.0, 220))
+async function startExportFixture(page: Page, dataDirPrefix: string, fixtureName: string) {
+  const dataDir = mkdtempSync(join(tmpdir(), dataDirPrefix))
+  writeFileSync(join(dataDir, fixtureName), makeWavBuffer(1.0, 220))
   const backend = startBackend(dataDir)
-
   try {
     await waitForHealth()
-    await uploadFixture(page, 'exports-fixture.wav')
-
+    await uploadFixture(page, fixtureName)
     const summariesResponse = await page.request.get(`${BACKEND_URL}/api/projects`)
     const summaries = (await summariesResponse.json()) as Array<{ id: string }>
     const projectId = summaries[0]?.id
     expect(projectId).toBeTruthy()
+    return { backend, projectId: projectId! }
+  } catch (error) {
+    await stopBackend(backend)
+    throw error
+  }
+}
 
+test('downloads MIDI and canonical Project JSON from the Command Bar export menu', async ({
+  page,
+}) => {
+  const { backend, projectId } = await startExportFixture(
+    page,
+    'rifftrace-e2e-exports-',
+    'exports-fixture.wav',
+  )
+
+  try {
     const renameResponse = await page.request.patch(`${BACKEND_URL}/api/projects/${projectId}`, {
       data: { title: PROJECT_TITLE },
     })
     expect(renameResponse.ok()).toBe(true)
 
-    const seededProject = await replaceProjectNotes(page, projectId!, [
+    const seededProject = await replaceProjectNotes(page, projectId, [
       { pitch: 64, startBeat: 0.25, durationBeats: 0.5 },
       { pitch: 67, startBeat: 1.25, durationBeats: 0.5 },
     ])
@@ -58,7 +68,7 @@ test('downloads MIDI and canonical Project JSON from the Command Bar export menu
     expect(restoreResponse.ok()).toBe(true)
 
     await page.reload()
-    await openProjectFromLibrary(page, projectId!)
+    await openProjectFromLibrary(page, projectId)
     const viewport = page.getByTestId('tablature-viewport')
     await waitForScoreRendered(viewport, 1)
 
@@ -74,17 +84,31 @@ test('downloads MIDI and canonical Project JSON from the Command Bar export menu
     await expect(menu.getByTestId('export-json')).toContainText('Project JSON (.json)')
 
     const exportPattern = `**/api/projects/${projectId}/export*`
+    let markExportRequested: () => void = () => undefined
+    const exportRequested = new Promise<void>((resolve) => {
+      markExportRequested = resolve
+    })
+    let releaseExportResponse: () => void = () => undefined
+    const exportResponseGate = new Promise<void>((resolve) => {
+      releaseExportResponse = resolve
+    })
     await page.route(exportPattern, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, EXPORT_RESPONSE_DELAY_MS))
+      markExportRequested()
+      await exportResponseGate
       await route.continue()
     })
 
+    const status = menu.getByRole('status')
     const midiDownloadPromise = page.waitForEvent('download')
     await menu.getByTestId('export-mid').click()
-    const status = menu.getByRole('status')
-    await expect(status).toContainText('Preparing MIDI (.mid) download')
-    await expect(menu.getByTestId('export-mid')).toHaveAttribute('aria-busy', 'true')
-    await expect(menu.getByTestId('export-json')).toBeDisabled()
+    await exportRequested
+    try {
+      await expect(status).toContainText('Preparing MIDI (.mid) download')
+      await expect(menu.getByTestId('export-mid')).toHaveAttribute('aria-busy', 'true')
+      await expect(menu.getByTestId('export-json')).toBeDisabled()
+    } finally {
+      releaseExportResponse()
+    }
 
     const midiDownload = await midiDownloadPromise
     expect(midiDownload.suggestedFilename()).toBe('Cafe Riff.mid')
@@ -128,22 +152,15 @@ test('downloads MIDI and canonical Project JSON from the Command Bar export menu
 })
 
 test('shows export errors in the menu when the server rejects a download', async ({ page }) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'rifftrace-e2e-export-errors-'))
-  const wavPath = join(dataDir, 'exports-error-fixture.wav')
-  writeFileSync(wavPath, makeWavBuffer(1.0, 220))
-  const backend = startBackend(dataDir)
+  const { backend, projectId } = await startExportFixture(
+    page,
+    'rifftrace-e2e-export-errors-',
+    'exports-error-fixture.wav',
+  )
 
   try {
-    await waitForHealth()
-    await uploadFixture(page, 'exports-error-fixture.wav')
-
-    const summariesResponse = await page.request.get(`${BACKEND_URL}/api/projects`)
-    const summaries = (await summariesResponse.json()) as Array<{ id: string }>
-    const projectId = summaries[0]?.id
-    expect(projectId).toBeTruthy()
-
     await page.reload()
-    await openProjectFromLibrary(page, projectId!)
+    await openProjectFromLibrary(page, projectId)
     const viewport = page.getByTestId('tablature-viewport')
     await waitForScoreRendered(viewport, 1)
 

@@ -1,6 +1,10 @@
 import type { AnalysisThresholds } from '~/lib/analysis'
 import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
-import { fallbackExportFilename, type ProjectExportFormat } from '~/lib/exports'
+import {
+  exportOption,
+  fallbackExportFilename,
+  type ProjectExportFormat,
+} from '~/lib/exports'
 import {
   errorEnvelopeSchema,
   projectListSchema,
@@ -339,20 +343,8 @@ export interface ProjectExportDownload {
 
 function parseAttachmentFilename(header: string | null): string | null {
   if (!header) return null
-  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header)
-  if (utf8Match?.[1]) {
-    try {
-      return decodeURIComponent(utf8Match[1].trim())
-    } catch {
-      // Fall through to the plain filename parameter when decoding fails.
-    }
-  }
-  const quotedMatch = /filename="((?:\\.|[^"])*)"/i.exec(header)
-  if (quotedMatch?.[1]) {
-    return quotedMatch[1].replace(/\\(.)/g, '$1').trim()
-  }
-  const plainMatch = /filename=([^;]+)/i.exec(header)
-  return plainMatch?.[1]?.trim().replace(/^"|"$/g, '') || null
+  const match = /filename="([^"]+)"/i.exec(header)
+  return match?.[1]?.trim() || null
 }
 
 export async function downloadProjectExport(
@@ -364,7 +356,7 @@ export async function downloadProjectExport(
     `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/export?format=${format}`,
     {
       headers: {
-        Accept: format === 'json' ? 'application/json' : 'audio/midi',
+        Accept: exportOption(format).mediaType,
       },
     },
   )

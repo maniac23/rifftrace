@@ -12,6 +12,7 @@ import {
 import { useStudioStore } from '~/stores/studio'
 
 const REQUEST_FALLBACK = 'Could not export the project.'
+const ERROR_TITLE = "Couldn't export project"
 const OBJECT_URL_REVOKE_DELAY_MS = 1000
 
 const store = useStudioStore()
@@ -20,7 +21,6 @@ const project = computed(() => store.activeProject)
 const isMenuOpen = ref(false)
 const exportingFormat = ref<ProjectExportFormat | null>(null)
 const statusMessage = ref<string | null>(null)
-const errorTitle = ref("Couldn't export project")
 const { error, errorMessage, clearError, setError } = useActionError(REQUEST_FALLBACK)
 
 const isExporting = computed(() => exportingFormat.value !== null)
@@ -66,7 +66,6 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
   if (isExporting.value) return
   clearError()
   statusMessage.value = null
-  errorTitle.value = "Couldn't export project"
   exportingFormat.value = format
   try {
     const download = await store.exportProject(format)
@@ -83,10 +82,10 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
 <template>
   <PopoverRoot :open="isMenuOpen" @update:open="handleMenuOpenChange">
     <PopoverTrigger as-child>
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        size="md"
         aria-label="Export project"
-        class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary outline-none transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:bg-surface-overlay focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60"
         :disabled="isExporting"
         data-testid="export-menu-trigger"
         @keydown.stop
@@ -94,7 +93,7 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
       >
         <Icon :icon="Download" :size="16" aria-hidden="true" />
         <span class="hidden sm:inline">Export</span>
-      </button>
+      </Button>
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
@@ -117,11 +116,11 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
           </h3>
           <ul class="mt-1.5 flex flex-col gap-1">
             <li v-for="option in EXPORT_OPTIONS" :key="option.format">
-              <button
-                type="button"
-                class="flex w-full cursor-pointer items-start justify-between gap-3 rounded-[var(--rt-radius-sm)] border border-transparent px-2 py-2 text-left outline-none transition-colors duration-[var(--rt-motion-fast)] hover:border-border-default hover:bg-surface-raised focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+              <Button
+                variant="menu-item"
+                size="auto"
                 :disabled="isExporting"
-                :aria-busy="exportingFormat === option.format ? 'true' : undefined"
+                :loading="exportingFormat === option.format"
                 :data-testid="`export-${option.format}`"
                 @click="exportProject(option.format)"
               >
@@ -129,17 +128,17 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
                   <span class="block text-xs font-medium text-text-primary">
                     {{ option.label }} ({{ option.extension }})
                   </span>
-                  <span class="mt-0.5 block text-helper leading-relaxed text-text-muted">
+                  <span class="mt-0.5 block text-helper font-normal leading-relaxed text-text-muted">
                     {{ option.description }}
                   </span>
                 </span>
                 <span
                   v-if="exportingFormat === option.format"
-                  class="shrink-0 pt-0.5 text-helper text-text-secondary"
+                  class="shrink-0 pt-0.5 text-helper font-normal text-text-secondary"
                 >
                   Preparing…
                 </span>
-              </button>
+              </Button>
             </li>
           </ul>
         </section>
@@ -153,7 +152,7 @@ async function exportProject(format: ProjectExportFormat): Promise<void> {
         </p>
         <div v-if="error" class="mt-2.5">
           <ErrorBanner
-            :title="errorTitle"
+            :title="ERROR_TITLE"
             :message="errorMessage"
             dismissible
             data-testid="export-error"

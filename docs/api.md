@@ -335,6 +335,8 @@ Server-side exports; `format` is one of:
 | `ascii` | `text/plain; charset=utf-8` | `.txt` |
 | `json` | `application/json` | `.json` |
 
+Current implementation supports `mid` and `json`; `musicxml` and `ascii` are reserved for follow-up work and currently return `422 VALIDATION_ERROR` with `format: must be one of mid, json.`.
+
 Returns a file download with `Content-Disposition: attachment; filename="<title>.<ext>"`.
 
 Format behavior:

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-outline'
-type Size = 'sm' | 'md' | 'lg'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-outline' | 'menu-item'
+type Size = 'sm' | 'md' | 'lg' | 'auto'
 
 const props = withDefaults(
   defineProps<{
@@ -33,12 +33,15 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   danger: 'bg-flag-out-subtle text-flag-out-text border border-flag-out-base hover:bg-flag-out-base hover:text-surface-canvas',
   'accent-outline':
     'border border-accent bg-accent/10 text-accent hover:bg-accent hover:text-on-accent',
+  'menu-item':
+    'border border-transparent bg-transparent text-text-primary hover:border-border-default hover:bg-surface-raised',
 }
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: 'h-7 px-2.5 text-xs rounded-[var(--rt-radius-sm)]',
-  md: 'h-8 px-3 text-[13px] rounded-[var(--rt-radius-md)]',
-  lg: 'h-9 px-4 text-sm rounded-[var(--rt-radius-md)]',
+  sm: 'h-7 justify-center px-2.5 text-xs rounded-[var(--rt-radius-sm)]',
+  md: 'h-8 justify-center px-3 text-[13px] rounded-[var(--rt-radius-md)]',
+  lg: 'h-9 justify-center px-4 text-sm rounded-[var(--rt-radius-md)]',
+  auto: 'h-auto w-full justify-between px-2 py-2 text-left text-xs rounded-[var(--rt-radius-sm)]',
 }
 
 const isActive = computed(() => (props.pressed === undefined ? props.active : props.pressed))
@@ -52,7 +55,7 @@ const isActive = computed(() => (props.pressed === undefined ? props.active : pr
     :aria-pressed="
       props.pressed === undefined ? (props.active ? 'true' : undefined) : props.pressed ? 'true' : 'false'
     "
-    class="inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-45"
+    class="inline-flex select-none items-center gap-1.5 whitespace-nowrap font-medium transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-45"
     :class="[
       VARIANT_CLASSES[props.variant],
       SIZE_CLASSES[props.size],

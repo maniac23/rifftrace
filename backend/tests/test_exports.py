@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from tests.conftest import transcribed_note
 
 
-def _upload(client: TestClient, upload_wav: Any, transcriber: Any) -> dict[str, Any]:
+def _upload(upload_wav: Any, transcriber: Any) -> dict[str, Any]:
     transcriber.events = [
         transcribed_note(64, 0.0, 0.5, confidence=0.3),
         transcribed_note(60, 0.5, 1.0, confidence=0.9),
@@ -25,7 +25,7 @@ def _customize_project(
     upload_wav: Any,
     transcriber: Any,
 ) -> dict[str, Any]:
-    project = _upload(client, upload_wav, transcriber)
+    project = _upload(upload_wav, transcriber)
     body = copy.deepcopy(project)
     body["title"] = "E minor riff"
     body["tempo"] = {"bpm": 108, "source": "manual", "confidence": None}
@@ -175,8 +175,8 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
             **project["notes"][1],
             "id": "note_fractional",
             "pitch": 67,
-            "startBeat": 1 / 3,
-            "durationBeats": 1 / 6,
+            "startBeat": 0.501,
+            "durationBeats": 0.167,
             "velocity": 77,
             "position": {"string": 1, "fret": 5, "locked": True},
         },
@@ -205,6 +205,8 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
     assert len(midi.tracks) == 2
 
     conductor = midi.tracks[0]
+    assert conductor[0].type == "track_name"
+    assert conductor[0].name == "Conductor"
     tempos = [message for message in conductor if message.type == "set_tempo"]
     signatures = [message for message in conductor if message.type == "time_signature"]
     assert len(tempos) == 1
@@ -215,10 +217,12 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
     assert conductor[-1].type == "end_of_track"
 
     guitar = midi.tracks[1]
+    assert guitar[0].type == "track_name"
+    assert guitar[0].name == "Guitar"
     programs = [message for message in guitar if message.type == "program_change"]
     assert len(programs) == 1
     assert programs[0].channel == 0
-    assert 0 <= programs[0].program <= 127
+    assert programs[0].program == 30
 
     absolute_ticks = 0
     events: list[tuple[int, mido.Message]] = []
@@ -230,10 +234,10 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
     note_events = [(tick, message.type, message.note, message.velocity) for tick, message in events]
     assert note_events == [
         (0, "note_on", 64, 100),
-        (160, "note_on", 67, 77),
         (240, "note_off", 64, 0),
-        (240, "note_off", 67, 0),
         (240, "note_on", 64, 127),
+        (240, "note_on", 67, 77),
+        (321, "note_off", 67, 0),
         (480, "note_off", 64, 0),
         (480, "note_on", 0, 1),
         (600, "note_off", 0, 0),
@@ -245,7 +249,7 @@ def test_export_rejects_unsupported_formats_and_missing_projects(
     upload_wav: Any,
     transcriber: Any,
 ) -> None:
-    project = _upload(client, upload_wav, transcriber)
+    project = _upload(upload_wav, transcriber)
 
     for params in (
         {},
@@ -276,7 +280,7 @@ def test_export_attachment_filenames_are_derived_safely_from_title(
     upload_wav: Any,
     transcriber: Any,
 ) -> None:
-    project = _upload(client, upload_wav, transcriber)
+    project = _upload(upload_wav, transcriber)
     titles = [
         ('../evil/"riff"\r\nX-Injected: 1', "evil riff X-Injected 1"),
         ("  Café / Étude?  ", "Cafe Etude"),
@@ -306,7 +310,7 @@ def test_export_exposes_content_disposition_to_browser_clients(
     upload_wav: Any,
     transcriber: Any,
 ) -> None:
-    project = _upload(client, upload_wav, transcriber)
+    project = _upload(upload_wav, transcriber)
 
     response = client.get(
         f"/api/projects/{project['id']}/export",
