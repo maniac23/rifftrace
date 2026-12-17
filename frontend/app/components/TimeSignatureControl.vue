@@ -13,16 +13,20 @@ const INVALID_NUMERATOR_MESSAGE = 'Enter a whole-number numerator from 1 to 16.'
 const INVALID_DENOMINATOR_MESSAGE = 'Choose a denominator of 2, 4, 8, or 16.'
 const REQUEST_ERROR_TITLE = "Couldn't change the time signature"
 const REQUEST_FALLBACK = 'Could not change the time signature.'
+const DEFAULT_NUMERATOR = 4
+const DEFAULT_DENOMINATOR: AllowedDenominator = 4
+const MIN_NUMERATOR = 1
+const MAX_NUMERATOR = 16
 
 const store = useStudioStore()
-const numeratorInput = ref('4')
-const denominatorInput = ref<AllowedDenominator>(4)
+const numeratorInput = ref(String(DEFAULT_NUMERATOR))
+const denominatorInput = ref<AllowedDenominator>(DEFAULT_DENOMINATOR)
 const project = computed(() => store.activeProject)
 
 function resetDraft(): void {
   const timeSignature = project.value?.timeSignature
-  numeratorInput.value = String(timeSignature?.numerator ?? 4)
-  denominatorInput.value = timeSignature?.denominator ?? 4
+  numeratorInput.value = String(timeSignature?.numerator ?? DEFAULT_NUMERATOR)
+  denominatorInput.value = timeSignature?.denominator ?? DEFAULT_DENOMINATOR
 }
 
 const {
@@ -51,7 +55,9 @@ function parseNumerator(raw: string): number | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
   const value = Number(trimmed)
-  if (!Number.isInteger(value) || value < 1 || value > 16) return null
+  if (!Number.isInteger(value) || value < MIN_NUMERATOR || value > MAX_NUMERATOR) {
+    return null
+  }
   return value
 }
 

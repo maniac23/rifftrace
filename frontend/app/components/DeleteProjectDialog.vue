@@ -37,9 +37,9 @@ watch(
   { immediate: true },
 )
 
-function handleOpenChange(nextOpen: boolean): void {
-  if (isDeleting.value && !nextOpen) return
-  emit('update:open', nextOpen)
+function handleOpenChange(isNextOpen: boolean): void {
+  if (isDeleting.value && !isNextOpen) return
+  emit('update:open', isNextOpen)
 }
 
 function cancel(): void {

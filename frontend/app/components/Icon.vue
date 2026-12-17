@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
 
+const DEFAULT_ICON_SIZE = 16
+
 const props = withDefaults(
   defineProps<{
     icon: Component
     size?: 16 | 20 | 24
   }>(),
-  { size: 16 },
+  { size: DEFAULT_ICON_SIZE },
 )
 
 const tokenSize = computed(() => props.size)

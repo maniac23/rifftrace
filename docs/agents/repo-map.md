@@ -22,14 +22,19 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/notes.ts` — Flag labels/styles/metadata, note counts, confidence, origin, and review copy.
 - `frontend/app/lib/quantization.ts` — single source for quantization grid steps, preview counts, and status/formatting copy.
 - `frontend/app/lib/format.ts` — shared pitch and timing formatting (`midiToNoteName`).
-- `frontend/app/lib/alphatex.ts` — deterministic Project-to-notation projection.
+- `frontend/app/lib/alphatex.ts` — deterministic Project-to-notation projection and alphaTab playback-range mapping.
+- `frontend/app/lib/transport.ts` — pure transport helpers and timing constants (loop normalization/clamping, ms/beat conversion, bar/beat display, seek echo tolerances).
+- `frontend/app/lib/shortcuts.ts` — shared shortcut definitions, target/overlay suppression, and keyboard event resolution.
 - `frontend/app/lib/tunings.ts` — built-in tuning display definitions and custom tuning validation/formatting helpers.
 - `frontend/app/stores/studio.ts` — project/editor state and API mutations.
+- `frontend/app/stores/transport.ts` — session-only playback state (play/pause/loop, Loop Region, mute, synth/waveform synchronization).
+- `frontend/app/components/WaveformPlayer.vue`, `frontend/app/components/TablatureViewport.vue` — waveform loop-region UI/mirror and alphaTab score/synth adapter.
 - `frontend/app/assets/css/main.css` — semantic tokens and score/flag styles.
+- Before playback or transport work, read ADR-0006 and `docs/research/alphatab-exports.md` §1.4 (including the runtime-verified alphaTab 1.9 pause/seek echo caveats).
 
 ## Tests and fixtures
 
 - `frontend/tests/unit/` — helper, API, schema, and validation unit tests.
 - `frontend/tests/fixtures/projects.ts` — canonical Project/Note test factories.
-- `frontend/tests/e2e/support.ts` — backend launch, shared e2e locator helpers, note seeding (`replaceProjectNotes`), and shared score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`); specs should import these rather than copying setup or markup polling and hard-coding `.at-surface`. `startBackend(dataDir)` passes `dataDir` as `RIFFTRACE_DATA_DIR`.
+- `frontend/tests/e2e/support.ts` — backend launch/preflight, shared e2e project fixturing (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`), locator helpers, and shared score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`); specs should import these rather than copying setup or markup polling and hard-coding `.at-surface`. `startBackend(dataDir)` checks the backend port is free and passes `dataDir` as `RIFFTRACE_DATA_DIR`.
 - To seed an e2e project beyond the UI, write the canonical Project JSON to `${dataDir}/projects/<projectId>/project.json` and reload the editor.

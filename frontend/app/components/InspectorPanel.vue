@@ -57,9 +57,11 @@ async function runMutation(title: string, action: () => Promise<void>): Promise<
   }
 }
 
+const NEW_NOTE_DEFAULT_PITCH = 64
+
 function addNote(): void {
   void runMutation("Couldn't add the note", () =>
-    store.addNote({ pitch: 64, startBeat: 0, durationBeats: 1 }),
+    store.addNote({ pitch: NEW_NOTE_DEFAULT_PITCH, startBeat: 0, durationBeats: 1 }),
   )
 }
 

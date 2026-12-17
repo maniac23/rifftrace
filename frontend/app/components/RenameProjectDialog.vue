@@ -54,9 +54,9 @@ const trimmedTitle = computed(() => title.value.trim())
 const shouldShowValidation = computed(() => isTouched.value && !validation.value.ok)
 const validationMessage = computed(() => (validation.value.ok ? '' : validation.value.message))
 
-function handleOpenChange(nextOpen: boolean): void {
-  if (isSaving.value && !nextOpen) return
-  emit('update:open', nextOpen)
+function handleOpenChange(isNextOpen: boolean): void {
+  if (isSaving.value && !isNextOpen) return
+  emit('update:open', isNextOpen)
 }
 
 function handleOpenAutoFocus(event: Event): void {

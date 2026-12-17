@@ -26,9 +26,12 @@ export function isQuantizationGrid(value: unknown): value is QuantizationGrid {
   return QUANTIZATION_GRIDS.some((option) => option.value === value)
 }
 
+const SNAP_ROUNDING_OFFSET = 0.5
+const QUANTIZE_EPSILON = 1e-9
+
 /** Mirrors the server's floor(value / step + 0.5) * step rounding. */
 function snapToGrid(value: number, step: number): number {
-  return Math.floor(value / step + 0.5) * step
+  return Math.floor(value / step + SNAP_ROUNDING_OFFSET) * step
 }
 
 export interface QuantizePreview {
@@ -49,8 +52,9 @@ export function previewQuantize(
   for (const note of notes) {
     const startSnapped = Math.max(0, snapToGrid(note.startBeat, step))
     const durationSnapped = Math.max(step, snapToGrid(note.durationBeats, step))
-    const isStartMoved = Math.abs(startSnapped - note.startBeat) > 1e-9
-    const isDurationMoved = Math.abs(durationSnapped - note.durationBeats) > 1e-9
+    const isStartMoved = Math.abs(startSnapped - note.startBeat) > QUANTIZE_EPSILON
+    const isDurationMoved =
+      Math.abs(durationSnapped - note.durationBeats) > QUANTIZE_EPSILON
     if (isStartMoved) movedStarts += 1
     if (isDurationMoved) movedDurations += 1
     if (isStartMoved || isDurationMoved) affectedNotes += 1

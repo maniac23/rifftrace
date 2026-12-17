@@ -16,7 +16,7 @@ import {
   SHORTCUT_ACTIONS,
   type ShortcutAction,
 } from '~/lib/shortcuts'
-import { beatsToSeconds } from '~/lib/transport'
+import { beatsToSeconds, MS_PER_SECOND } from '~/lib/transport'
 import { useStudioStore } from '~/stores/studio'
 import { useTransportStore } from '~/stores/transport'
 
@@ -57,7 +57,7 @@ function navigateFlaggedNote(direction: 1 | -1): void {
       : (currentIndex + direction + notes.length) % notes.length
   const note = notes[nextIndex]!
   store.selectNote(note.id)
-  transport.seekToMs(beatsToSeconds(note.startBeat, value.tempo.bpm) * 1000)
+  transport.seekToMs(beatsToSeconds(note.startBeat, value.tempo.bpm) * MS_PER_SECOND)
   const labels = note.flags.map((flag) => FLAG_LABELS[flag]).join(', ')
   announcement.value = `Selected flagged note ${midiToNoteName(note.pitch)} at beat ${formatBeat(note.startBeat)}: ${labels}.`
   void nextTick(() => focusNoteRow(note.id))
@@ -125,7 +125,7 @@ const metadata = computed(() => {
     },
     {
       label: 'Normalized audio',
-      value: `${(value.audio.sampleRate / 1000).toFixed(1)} kHz · Mono · ${value.audio.storedFile}`,
+      value: `${(value.audio.sampleRate / MS_PER_SECOND).toFixed(1)} kHz · Mono · ${value.audio.storedFile}`,
       testId: 'editor-normalized-audio',
     },
     {

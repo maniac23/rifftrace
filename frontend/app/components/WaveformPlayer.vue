@@ -12,6 +12,8 @@ import {
   flagMarkerPercent,
   formatTransportClock,
   MIN_LOOP_REGION_MS,
+  MS_PER_SECOND,
+  PERCENT_SCALE,
   type LoopRegion,
 } from '~/lib/transport'
 import { useTransportStore, type WaveformMirror } from '~/stores/transport'
@@ -45,6 +47,14 @@ interface LoopDragState {
 
 const LOOP_KEY_STEP_MS = 100
 const LOOP_KEY_STEP_LARGE_MS = 1000
+const WAVEFORM_HEIGHT_PX = 72
+const WAVEFORM_CURSOR_WIDTH_PX = 2
+const WAVEFORM_BAR_WIDTH_PX = 2
+const WAVEFORM_BAR_GAP_PX = 2
+const WAVEFORM_BAR_RADIUS_PX = 2
+const KEYBOARD_SEEK_FRACTION = 0.05
+const KEYBOARD_SEEK_MIN_STEP_SECONDS = 0.1
+const PAGE_SEEK_FRACTION = 0.1
 
 let wavesurfer: WaveSurfer | null = null
 let mirror: WaveformMirror | null = null
@@ -68,9 +78,9 @@ const muteLabel = computed(() =>
 )
 
 function msToPercent(timeMs: number): number {
-  const totalMs = durationSeconds.value * 1000
+  const totalMs = durationSeconds.value * MS_PER_SECOND
   if (totalMs <= 0) return 0
-  return Math.max(0, Math.min(100, (timeMs / totalMs) * 100))
+  return Math.max(0, Math.min(PERCENT_SCALE, (timeMs / totalMs) * PERCENT_SCALE))
 }
 
 const loopRegionStyle = computed(() => {
@@ -87,7 +97,7 @@ const loopStartPercent = computed(() =>
   msToPercent(transport.loopRegion?.startMs ?? 0),
 )
 const loopEndPercent = computed(() =>
-  transport.loopRegion ? msToPercent(transport.loopRegion.endMs) : 100,
+  transport.loopRegion ? msToPercent(transport.loopRegion.endMs) : PERCENT_SCALE,
 )
 const draftRegionStyle = computed(() => {
   if (
@@ -165,7 +175,7 @@ function createLoopAtPlayhead(): void {
   if (!isReady.value || durationSeconds.value <= 0) return
   const region = createDefaultLoopRegion(
     transport.currentTimeMs,
-    durationSeconds.value * 1000,
+    durationSeconds.value * MS_PER_SECOND,
   )
   if (!region) return
   transport.setLoopRegion(region.startMs, region.endMs)
@@ -179,7 +189,7 @@ function positionToMs(clientX: number): number {
   const rect = waveformArea.value?.getBoundingClientRect()
   if (!rect || rect.width <= 0) return 0
   const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-  return ratio * durationSeconds.value * 1000
+  return ratio * durationSeconds.value * MS_PER_SECOND
 }
 
 function capturePointer(event: PointerEvent): void {
@@ -261,7 +271,7 @@ function updateRegionResize(event: PointerEvent): void {
   }
   const region = activeDrag.region
   if (!region) return
-  const totalMs = durationSeconds.value * 1000
+  const totalMs = durationSeconds.value * MS_PER_SECOND
   const pointerMs = positionToMs(event.clientX)
   if (activeDrag.kind === 'start') {
     const nextStart = Math.max(
@@ -289,7 +299,7 @@ function endRegionResize(event: PointerEvent): void {
 function handleRegionKeydown(side: 'start' | 'end', event: KeyboardEvent): void {
   const region = transport.loopRegion
   if (!region) return
-  const totalMs = durationSeconds.value * 1000
+  const totalMs = durationSeconds.value * MS_PER_SECOND
   const stepMs = event.shiftKey ? LOOP_KEY_STEP_LARGE_MS : LOOP_KEY_STEP_MS
   let nextStart = region.startMs
   let nextEnd = region.endMs
@@ -327,7 +337,10 @@ function handleRegionKeydown(side: 'start' | 'end', event: KeyboardEvent): void 
 
 function handleWaveformKeydown(event: KeyboardEvent): void {
   if (!isReady.value || durationSeconds.value <= 0) return
-  const step = Math.max(durationSeconds.value * 0.05, 0.1)
+  const step = Math.max(
+    durationSeconds.value * KEYBOARD_SEEK_FRACTION,
+    KEYBOARD_SEEK_MIN_STEP_SECONDS,
+  )
   let target: number | null = null
   switch (event.key) {
     case 'ArrowLeft':
@@ -339,10 +352,10 @@ function handleWaveformKeydown(event: KeyboardEvent): void {
       target = waveformTimeSec.value + step
       break
     case 'PageDown':
-      target = waveformTimeSec.value - durationSeconds.value * 0.1
+      target = waveformTimeSec.value - durationSeconds.value * PAGE_SEEK_FRACTION
       break
     case 'PageUp':
-      target = waveformTimeSec.value + durationSeconds.value * 0.1
+      target = waveformTimeSec.value + durationSeconds.value * PAGE_SEEK_FRACTION
       break
     case 'Home':
       target = 0
@@ -390,14 +403,14 @@ async function initWaveform(): Promise<void> {
     instance = WaveSurfer.create({
       container: container.value,
       url: audioUrl.value,
-      height: 72,
+      height: WAVEFORM_HEIGHT_PX,
       waveColor,
       progressColor,
       cursorColor,
-      cursorWidth: 2,
-      barWidth: 2,
-      barGap: 2,
-      barRadius: 2,
+      cursorWidth: WAVEFORM_CURSOR_WIDTH_PX,
+      barWidth: WAVEFORM_BAR_WIDTH_PX,
+      barGap: WAVEFORM_BAR_GAP_PX,
+      barRadius: WAVEFORM_BAR_RADIUS_PX,
       normalize: true,
       interact: true,
       dragToSeek: true,
@@ -427,8 +440,8 @@ async function initWaveform(): Promise<void> {
         return Number.isFinite(value) && value > 0 ? value : waveformDurationSec.value
       },
       isPlaying: () => instance.isPlaying(),
-      setMuted: (muted: boolean) => {
-        instance.setMuted(muted)
+      setMuted: (isMuted: boolean) => {
+        instance.setMuted(isMuted)
         isWaveformMuted.value = instance.getMuted()
       },
     }

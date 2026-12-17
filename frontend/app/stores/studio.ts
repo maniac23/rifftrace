@@ -61,6 +61,8 @@ function toApiError(error: unknown): ApiRequestError {
   )
 }
 
+const UPLOAD_PROGRESS_COMPLETE_PERCENT = 100
+
 export const useStudioStore = defineStore('studio', () => {
   const config = useRuntimeConfig()
   const apiBase = String(config.public.apiBase).replace(/\/$/, '')
@@ -317,13 +319,16 @@ export const useStudioStore = defineStore('studio', () => {
       const project = await createProject(apiBase, file, {
         onProgress: (percent) => {
           uploadProgress.value = percent
-          if (percent >= 100 && uploadStatus.value === UPLOAD_STATUS.UPLOADING) {
+          if (
+            percent >= UPLOAD_PROGRESS_COMPLETE_PERCENT &&
+            uploadStatus.value === UPLOAD_STATUS.UPLOADING
+          ) {
             uploadStatus.value = UPLOAD_STATUS.ANALYZING
           }
         },
       })
       uploadStatus.value = UPLOAD_STATUS.IDLE
-      uploadProgress.value = 100
+      uploadProgress.value = UPLOAD_PROGRESS_COMPLETE_PERCENT
       activeProjectId.value = project.id
       activeProject.value = project
       activeStatus.value = LOAD_STATUS.READY

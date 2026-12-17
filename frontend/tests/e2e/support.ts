@@ -1,6 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { BACKEND_PORT } from '../../playwright.config'
 import type { Flag, Note, Project } from '../../app/lib/schemas'
@@ -9,6 +10,9 @@ export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 export const SCORE_SURFACE_SELECTOR = '.at-surface'
 export const SCORE_SVG_SELECTOR = '.at-surface-svg'
 const BACKEND_DIR = resolve(process.cwd(), '../backend')
+const BACKEND_PORT_CHECK_TIMEOUT_MS = 2_000
+const DEFAULT_FIXTURE_FREQUENCY_HZ = 220
+const FIXTURE_DURATION_SECONDS = 4
 const SCORE_RENDER_TIMEOUT_MS = 30_000
 const MIN_SCORE_SURFACE_WIDTH_PX = 120
 const MIN_SCORE_PATH_COUNT = 10
@@ -51,7 +55,31 @@ export function makeWavBuffer(durationSeconds: number, frequency: number): Buffe
   return buffer
 }
 
+function assertBackendPortAvailable(): void {
+  const script = [
+    "const net = require('node:net')",
+    'const server = net.createServer()',
+    'server.once("error", () => process.exit(1))',
+    `server.listen(${BACKEND_PORT}, "127.0.0.1", () => server.close(() => process.exit(0)))`,
+  ].join(';')
+  const result = spawnSync(process.execPath, ['-e', script], {
+    timeout: BACKEND_PORT_CHECK_TIMEOUT_MS,
+  })
+  if (result.error) {
+    throw new Error(
+      `Unable to verify backend port ${BACKEND_PORT}: ${result.error.message}`,
+    )
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `Backend port ${BACKEND_PORT} is already in use. Stop the stale process before running e2e tests ` +
+        `(for example: lsof -ti tcp:${BACKEND_PORT} -sTCP:LISTEN | xargs kill).`,
+    )
+  }
+}
+
 export function startBackend(dataDir: string): ChildProcess {
+  assertBackendPortAvailable()
   const child = spawn(
     'uv',
     ['run', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(BACKEND_PORT)],
@@ -92,6 +120,44 @@ export async function stopBackend(child: ChildProcess): Promise<void> {
     child.kill('SIGKILL')
     await once(child, 'exit')
   }
+}
+
+export async function uploadFixture(
+  page: Page,
+  name: string,
+  frequency = DEFAULT_FIXTURE_FREQUENCY_HZ,
+): Promise<void> {
+  await page.goto('/')
+  await page.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: 'audio/wav',
+    buffer: makeWavBuffer(FIXTURE_DURATION_SECONDS, frequency),
+  })
+  await expect(page.getByTestId('editor-title')).toHaveText(name.replace(/\.wav$/, ''), {
+    timeout: 30_000,
+  })
+}
+
+export async function writePatchedProject(
+  page: Page,
+  dataDir: string,
+  projectId: string,
+  patch: Partial<Project>,
+): Promise<Project> {
+  const storedProject = (await (
+    await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+  ).json()) as Project
+  const project: Project = { ...storedProject, ...patch }
+  writeFileSync(
+    join(dataDir, 'projects', projectId, 'project.json'),
+    JSON.stringify(project, null, 2),
+  )
+  return project
+}
+
+export async function openProjectFromLibrary(page: Page, projectId: string): Promise<void> {
+  await page.locator(`[data-project-id="${projectId}"]`).click()
+  await expect(page.getByTestId('editor-title')).toBeVisible()
 }
 
 export type ProjectNoteSeed = Pick<Note, 'pitch' | 'startBeat' | 'durationBeats'> & {

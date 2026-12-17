@@ -63,15 +63,15 @@ function closeConfirm(): void {
   isMenuOpen.value = true
 }
 
-function handleMenuOpenChange(nextOpen: boolean): void {
-  if (isSaving.value && !nextOpen) return
-  isMenuOpen.value = nextOpen
-  if (nextOpen) clearError()
+function handleMenuOpenChange(isNextOpen: boolean): void {
+  if (isSaving.value && !isNextOpen) return
+  isMenuOpen.value = isNextOpen
+  if (isNextOpen) clearError()
 }
 
-function handleConfirmOpenChange(nextOpen: boolean): void {
-  if (isSaving.value && !nextOpen) return
-  if (!nextOpen) closeConfirm()
+function handleConfirmOpenChange(isNextOpen: boolean): void {
+  if (isSaving.value && !isNextOpen) return
+  if (!isNextOpen) closeConfirm()
 }
 
 async function updateSettings(next: QuantizationSettings): Promise<void> {
@@ -89,9 +89,9 @@ async function updateSettings(next: QuantizationSettings): Promise<void> {
   }
 }
 
-function handleEnableToggle(enabled: boolean): void {
-  if (enabled === quantization.value.enabled) return
-  void updateSettings({ enabled, grid: quantization.value.grid })
+function handleEnableToggle(isEnabled: boolean): void {
+  if (isEnabled === quantization.value.enabled) return
+  void updateSettings({ enabled: isEnabled, grid: quantization.value.grid })
 }
 
 function handleGridChange(grid: QuantizationGrid): void {

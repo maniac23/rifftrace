@@ -25,6 +25,11 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 ## E2E score refresh helpers
 
 - Shared e2e score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying markup polling or hard-coding `.at-surface`.
+- Shared e2e project-fixture helpers (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`) also live in `frontend/tests/e2e/support.ts`; specs import them rather than defining local copies.
+
+## Magic values in timing and layout code
+
+- `local/no-magic-numbers` enforces named constants for numeric literals outside uppercase constant initializers in components/stores and transport/notation/quantization helpers. Use existing shared constants such as `MS_PER_SECOND` and `SEEK_CONSTRAINT_EPSILON_MS` from `frontend/app/lib/transport.ts` (or define a descriptive module constant) instead of inline thresholds, time conversions, scroll margins, or keyboard step sizes. Zero and one are allowed for sentinels/counts except in relational comparisons, where they also need a named constant.
 
 ## Setting controls with derived metadata
 

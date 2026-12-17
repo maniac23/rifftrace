@@ -75,9 +75,9 @@ function openPitchError(stringNumber: number): string {
   return visibleErrors.value?.openPitches[stringNumber] ?? ''
 }
 
-function handleOpenChange(nextOpen: boolean): void {
-  if (isSaving.value && !nextOpen) return
-  emit('update:open', nextOpen)
+function handleOpenChange(isNextOpen: boolean): void {
+  if (isSaving.value && !isNextOpen) return
+  emit('update:open', isNextOpen)
 }
 
 function handleOpenAutoFocus(event: Event): void {

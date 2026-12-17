@@ -6,6 +6,8 @@ import {
   TooltipTrigger,
 } from 'reka-ui'
 
+const DEFAULT_TOOLTIP_DELAY_MS = 250
+
 const props = withDefaults(
   defineProps<{
     content: string
@@ -17,7 +19,7 @@ const props = withDefaults(
   {
     side: 'bottom',
     align: 'center',
-    delay: 250,
+    delay: DEFAULT_TOOLTIP_DELAY_MS,
     shortcut: '',
   },
 )

@@ -98,6 +98,15 @@ Probes against the bundled `@coderline/alphatab` 1.9.0 and the projection/editor
 - **Durations, dots, ties**: use `.4`, `.8`, `.16` suffixes (`.1` whole, `.2` half); dotted beat properties follow the duration (`0.1.4{d}`); ties attach to each note token inside a chord (`(0.1{t} 2.2{t}).4`), not the chord itself.
 - **DOM and bounds**: alphaTab's outer `.at-surface` is a wrapper `<div>`; rendered SVGs use `.at-surface-svg` (there is no `.at-viewport` element in 1.9). Note bounds require `core.includeNoteBounds: true` and traverse `boundsLookup.staffSystems[].bars[].bars[].beats[].notes[]`. `noteMouseDown` provides the model `Note` for score→Inspector selection.
 
+### Runtime-verified playback caveats (issue #23)
+
+Playback transport probes against alphaTab 1.9.0 exposed asynchronous event behavior that the `playbackRange`/seeking docs do not mention:
+
+- **Pause snaps playback asynchronously**: `pause()` snaps the alphaTab player tick to the start of the current beat and emits `playerPositionChanged`/`playerStateChanged` after the call. A delayed echo from that snap can arrive after a newer explicit `timePosition`/`tickPosition` seek and overwrite the store if every event is accepted.
+- **Explicit seeks echo asynchronously**: setting `timePosition` or `tickPosition` emits `playerPositionChanged` with `isSeek: true`. Immediately after setting `tickPosition`, `timePosition` may still read the previous time while the tick already updated; the later echo carries the matching time/tick.
+- **Transport handling**: while paused with a ready synth, `frontend/app/stores/transport.ts` tracks a pending paused seek target (`timeMs` or `tick`) and accepts only matching echoes within `SEEK_ECHO_TOLERANCE_MS`/`SEEK_ECHO_TOLERANCE_TICKS`; unmatched non-seek or stale seek events are ignored. Clear that pending target when playback starts or the synth/score changes.
+- **Loop range lifetime**: `playbackRange` only has meaningful `endTime`/`endTick` values after the score is loaded. Reapply loop state on `playerReady`/`scoreLoaded`, convert waveform ms to ticks using project tempo (`bpm * TICKS_PER_QUARTER / 60_000`), clamp to score ticks, and force the waveform mirror sync when a loop wrap is observed.
+
 ### Recommendation
 
 Use `Gp7Exporter` client-side on the single-voice tie-split `Score` generated from alphaTex (`ScoreLoader.loadAlphaTex(tex)`). Add a frontend fixture test that exports a custom-tuning multi-measure project (with ties, chords, and an omitted out-of-range note) to `.gp`, re-imports it with `ScoreLoader`, and asserts tuning, bar count, beat durations, note fret/string/MIDI fidelity, tie flags, and the GPIF `<Voices>` slots.

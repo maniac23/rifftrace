@@ -3,6 +3,30 @@ import withNuxt from './.nuxt/eslint.config.mjs'
 
 const BOOLEAN_NAME_PATTERN = /^(is|has|can|should)[A-Z]/
 const BOOLEAN_WRAPPER_TYPES = new Set(['Ref', 'ComputedRef', 'ShallowRef', 'WritableComputedRef'])
+const BOOLEAN_NAME_EXCEPTIONS = new Set([
+  'disabled',
+  'loading',
+  'active',
+  'pressed',
+  'compact',
+  'dismissible',
+  'metaKey',
+  'ctrlKey',
+  'altKey',
+  'defaultPrevented',
+  'ok',
+  'locked',
+  'exclusiveMin',
+])
+const UPPER_SNAKE_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/
+const MAGIC_NUMBER_IGNORED = new Set([-1, 0, 1])
+const RELATIONAL_OPERATORS = new Set(['<', '<=', '>', '>='])
+const FUNCTION_BOUNDARY_TYPES = new Set([
+  'ArrowFunctionExpression',
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'Program',
+])
 
 function isBooleanType(type, checker, visited = new Set()) {
   if (visited.has(type)) return false
@@ -37,7 +61,10 @@ function isBooleanType(type, checker, visited = new Set()) {
 const booleanNamePrefix = {
   meta: {
     type: 'suggestion',
-    docs: { description: 'Require boolean local names to start with is/has/can/should.' },
+    docs: {
+      description:
+        'Require boolean locals, properties, and parameters to start with is/has/can/should.',
+    },
     messages: {
       prefix: 'Boolean `{{name}}` must start with is, has, can, or should.',
     },
@@ -48,13 +75,83 @@ const booleanNamePrefix = {
     if (!services?.program) return {}
     const checker = services.program.getTypeChecker()
 
+    function reportIfMissingPrefix(node, name) {
+      if (!name || BOOLEAN_NAME_PATTERN.test(name) || BOOLEAN_NAME_EXCEPTIONS.has(name)) return
+      if (!isBooleanType(services.getTypeAtLocation(node), checker)) return
+      context.report({ node, messageId: 'prefix', data: { name } })
+    }
+
+    function checkParameters(node) {
+      for (const param of node.params) {
+        if (param.type === 'Identifier') {
+          reportIfMissingPrefix(param, param.name)
+        } else if (param.type === 'AssignmentPattern' && param.left.type === 'Identifier') {
+          reportIfMissingPrefix(param.left, param.left.name)
+        }
+      }
+    }
+
     return {
       VariableDeclarator(node) {
         if (node.id.type !== 'Identifier' || !node.init) return
-        const name = node.id.name
-        if (BOOLEAN_NAME_PATTERN.test(name)) return
-        if (!isBooleanType(services.getTypeAtLocation(node.id), checker)) return
-        context.report({ node: node.id, messageId: 'prefix', data: { name } })
+        reportIfMissingPrefix(node.id, node.id.name)
+      },
+      TSPropertySignature(node) {
+        if (node.computed || node.key.type !== 'Identifier') return
+        reportIfMissingPrefix(node, node.key.name)
+      },
+      FunctionDeclaration: checkParameters,
+      FunctionExpression: checkParameters,
+      ArrowFunctionExpression: checkParameters,
+    }
+  },
+}
+
+function isInsideUpperSnakeConstant(node) {
+  let current = node
+  while (current.parent) {
+    const parent = current.parent
+    if (FUNCTION_BOUNDARY_TYPES.has(parent.type)) return false
+    if (parent.type === 'VariableDeclarator') {
+      return (
+        parent.init === current &&
+        parent.id.type === 'Identifier' &&
+        UPPER_SNAKE_NAME_PATTERN.test(parent.id.name)
+      )
+    }
+    current = parent
+  }
+  return false
+}
+
+const noMagicNumbers = {
+  meta: {
+    type: 'suggestion',
+    docs: {
+      description:
+        'Require named constants for inline numeric literals in executable expressions.',
+    },
+    messages: {
+      number: 'Unexpected magic number {{value}}. Use a named constant.',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Literal(node) {
+        if (typeof node.value !== 'number') return
+        const parent = node.parent
+        if (parent?.type === 'TSLiteralType') return
+        const isRelational =
+          parent?.type === 'BinaryExpression' && RELATIONAL_OPERATORS.has(parent.operator)
+        const isIgnoredSentinel = MAGIC_NUMBER_IGNORED.has(node.value)
+        if (isIgnoredSentinel && !(node.value === 1 && isRelational)) return
+        if (isInsideUpperSnakeConstant(node)) return
+        context.report({
+          node,
+          messageId: 'number',
+          data: { value: String(node.value) },
+        })
       },
     }
   },
@@ -111,12 +208,29 @@ export default withNuxt(
     },
     plugins: {
       local: {
-        rules: { 'boolean-name-prefix': booleanNamePrefix, 'icon-token-size': iconTokenSize },
+        rules: {
+          'boolean-name-prefix': booleanNamePrefix,
+          'icon-token-size': iconTokenSize,
+          'no-magic-numbers': noMagicNumbers,
+        },
       },
     },
     rules: {
       'local/boolean-name-prefix': 'error',
       'local/icon-token-size': 'error',
+    },
+  },
+  {
+    files: [
+      'app/components/**/*.vue',
+      'app/composables/**/*.ts',
+      'app/stores/**/*.ts',
+      'app/lib/transport.ts',
+      'app/lib/alphatex.ts',
+      'app/lib/quantization.ts',
+    ],
+    rules: {
+      'local/no-magic-numbers': 'error',
     },
   },
   {

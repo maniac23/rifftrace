@@ -104,6 +104,10 @@ const NOTE_SELECTION_MIN_WIDTH = 14
 const NOTE_SELECTION_MIN_HEIGHT = 18
 const SCROLL_REVEAL_MARGIN_PX = 24
 const SCROLL_REVEAL_VERTICAL_MARGIN_PX = 16
+const SCROLL_SETTLE_EPSILON_PX = 1
+const SCORE_DISPLAY_STRETCH_FORCE = 0.86
+const NOTE_SELECTION_PADDING_TOTAL = NOTE_SELECTION_PADDING * 2
+const SCROLL_CENTER_DIVISOR = 2
 // Tick/second conversions can introduce tiny float noise in rendered beat positions.
 const BEAT_MATCH_EPSILON = 0.01
 
@@ -186,7 +190,7 @@ function buildSettings(alphaTab: AlphaTabModule): AlphaTabSettings {
     display: {
       layoutMode: alphaTab.LayoutMode.Page,
       scale: 1,
-      stretchForce: 0.86,
+      stretchForce: SCORE_DISPLAY_STRETCH_FORCE,
       resources: scoreResources(),
     },
     player: {
@@ -202,7 +206,7 @@ function buildSettings(alphaTab: AlphaTabModule): AlphaTabSettings {
 function createScoreScrollHandler(): AlphaTabScrollHandler {
   let lastSystemTop = -1
 
-  function revealSystem(beatBounds: AlphaTabBeatBounds, force: boolean): void {
+  function revealSystem(beatBounds: AlphaTabBeatBounds, isForced: boolean): void {
     const system = beatBounds.barBounds.masterBarBounds.visualBounds
     const scroller = scrollContainer.value?.closest<HTMLElement>(
       '[data-testid="editor-scroll"]',
@@ -217,9 +221,9 @@ function createScoreScrollHandler(): AlphaTabScrollHandler {
     const systemBottom = systemTop + system.h
     const viewportTop = scroller.scrollTop
     const viewportBottom = viewportTop + scroller.clientHeight
-    const margin = 16
+    const margin = SCROLL_REVEAL_VERTICAL_MARGIN_PX
     if (
-      !force &&
+      !isForced &&
       systemTop >= viewportTop + margin &&
       systemBottom <= viewportBottom - margin
     ) {
@@ -234,7 +238,7 @@ function createScoreScrollHandler(): AlphaTabScrollHandler {
     }
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
     target = Math.max(0, Math.min(target, maxScroll))
-    if (Math.abs(target - scroller.scrollTop) > 1) {
+    if (Math.abs(target - scroller.scrollTop) > SCROLL_SETTLE_EPSILON_PX) {
       scroller.scrollTo({ top: target, behavior: 'auto' })
     }
   }
@@ -322,8 +326,8 @@ function expandRect(rect: AlphaTabRect): SelectionRect {
   return {
     left: rect.x - NOTE_SELECTION_PADDING,
     top: rect.y - NOTE_SELECTION_PADDING,
-    width: Math.max(rect.w, NOTE_SELECTION_MIN_WIDTH) + NOTE_SELECTION_PADDING * 2,
-    height: Math.max(rect.h, NOTE_SELECTION_MIN_HEIGHT) + NOTE_SELECTION_PADDING * 2,
+    width: Math.max(rect.w, NOTE_SELECTION_MIN_WIDTH) + NOTE_SELECTION_PADDING_TOTAL,
+    height: Math.max(rect.h, NOTE_SELECTION_MIN_HEIGHT) + NOTE_SELECTION_PADDING_TOTAL,
   }
 }
 
@@ -498,16 +502,16 @@ async function initApi(): Promise<void> {
       setTickPosition: (tick) => {
         instance.tickPosition = tick
       },
-      setLooping: (looping) => {
-        instance.isLooping = looping
+      setLooping: (isLooping) => {
+        instance.isLooping = isLooping
       },
       setPlaybackRange: (range) => {
         instance.playbackRange = range
           ? alphaTabPlaybackRangeForLoop(range, props.project.tempo.bpm, instance.endTick)
           : null
       },
-      setMuted: (muted) => {
-        instance.masterVolume = muted ? 0 : 1
+      setMuted: (isMuted) => {
+        instance.masterVolume = isMuted ? 0 : 1
       },
     }
     synthAdapter = adapter
@@ -610,7 +614,9 @@ function revealSelectedNote(): void {
       const targetLeft = Math.max(
         0,
         Math.min(
-          rect.left - horizontalScroller.clientWidth / 2 + rect.width / 2,
+          rect.left -
+            horizontalScroller.clientWidth / SCROLL_CENTER_DIVISOR +
+            rect.width / SCROLL_CENTER_DIVISOR,
           Math.max(0, horizontalScroller.scrollWidth - horizontalScroller.clientWidth),
         ),
       )

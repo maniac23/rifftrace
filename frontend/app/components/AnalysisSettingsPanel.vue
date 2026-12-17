@@ -146,9 +146,9 @@ function openRerunDialog(): void {
   isConfirmOpen.value = true
 }
 
-function handleConfirmOpenChange(nextOpen: boolean): void {
-  if (isRerunning.value && !nextOpen) return
-  isConfirmOpen.value = nextOpen
+function handleConfirmOpenChange(isNextOpen: boolean): void {
+  if (isRerunning.value && !isNextOpen) return
+  isConfirmOpen.value = isNextOpen
 }
 
 function cancelRerun(): void {

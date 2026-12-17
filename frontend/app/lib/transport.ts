@@ -1,10 +1,22 @@
 export const DRIFT_CORRECTION_MS = 80
+export const DRIFT_CORRECTION_HALF_MS = DRIFT_CORRECTION_MS / 2
 export const TICKS_PER_QUARTER = 960
 export const MIN_LOOP_REGION_MS = 100
 export const DEFAULT_LOOP_REGION_MS = 2000
 export const SEEK_ECHO_TOLERANCE_MS = 25
 export const SEEK_ECHO_TOLERANCE_TICKS = 2
 export const SEEK_CONSTRAINT_EPSILON_MS = 1
+export const MS_PER_SECOND = 1000
+export const SECONDS_PER_MINUTE = 60
+export const MS_PER_MINUTE = MS_PER_SECOND * SECONDS_PER_MINUTE
+export const PERCENT_SCALE = 100
+const TENTHS_PER_SECOND = 10
+const TRANSPORT_CLOCK_STEP_MS = MS_PER_SECOND / TENTHS_PER_SECOND
+const TENTHS_PER_MINUTE = SECONDS_PER_MINUTE * TENTHS_PER_SECOND
+const CLOCK_FIELD_WIDTH = 2
+const QUARTERS_PER_WHOLE_NOTE = 4
+const DEFAULT_TIME_SIGNATURE_NUMERATOR = 4
+const DEFAULT_TIME_SIGNATURE_DENOMINATOR = 4
 
 export interface LoopRegion {
   startMs: number
@@ -73,7 +85,7 @@ export function shouldCorrectDrift(
 
 export function beatsToSeconds(beat: number, bpm: number): number {
   if (!Number.isFinite(beat) || !Number.isFinite(bpm) || bpm <= 0) return 0
-  return (Math.max(0, beat) * 60) / bpm
+  return (Math.max(0, beat) * SECONDS_PER_MINUTE) / bpm
 }
 
 export function flagMarkerPercent(
@@ -83,16 +95,21 @@ export function flagMarkerPercent(
 ): number {
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return 0
   const seconds = beatsToSeconds(startBeat, bpm)
-  return Math.max(0, Math.min(100, (seconds / durationSeconds) * 100))
+  return Math.max(
+    0,
+    Math.min(PERCENT_SCALE, (seconds / durationSeconds) * PERCENT_SCALE),
+  )
 }
 
 export function formatTransportClock(timeMs: number): string {
   const safeMs = Number.isFinite(timeMs) ? Math.max(0, timeMs) : 0
-  const totalTenths = Math.floor(safeMs / 100)
-  const minutes = Math.floor(totalTenths / 600)
-  const seconds = Math.floor((totalTenths % 600) / 10)
-  const tenths = totalTenths % 10
-  return `${minutes}:${String(seconds).padStart(2, '0')}.${tenths}`
+  const totalTenths = Math.floor(safeMs / TRANSPORT_CLOCK_STEP_MS)
+  const minutes = Math.floor(totalTenths / TENTHS_PER_MINUTE)
+  const seconds = Math.floor(
+    (totalTenths % TENTHS_PER_MINUTE) / TENTHS_PER_SECOND,
+  )
+  const tenths = totalTenths % TENTHS_PER_SECOND
+  return `${minutes}:${String(seconds).padStart(CLOCK_FIELD_WIDTH, '0')}.${tenths}`
 }
 
 export function computeBarBeat(
@@ -103,12 +120,12 @@ export function computeBarBeat(
   const numerator =
     Number.isFinite(timeSignature.numerator) && timeSignature.numerator > 0
       ? timeSignature.numerator
-      : 4
+      : DEFAULT_TIME_SIGNATURE_NUMERATOR
   const denominator =
     Number.isFinite(timeSignature.denominator) && timeSignature.denominator > 0
       ? timeSignature.denominator
-      : 4
-  const beatUnitQuarters = 4 / denominator
+      : DEFAULT_TIME_SIGNATURE_DENOMINATOR
+  const beatUnitQuarters = QUARTERS_PER_WHOLE_NOTE / denominator
   const measureQuarters = numerator * beatUnitQuarters
   const bar = Math.floor(safeBeat / measureQuarters) + 1
   const positionInBar = safeBeat - (bar - 1) * measureQuarters

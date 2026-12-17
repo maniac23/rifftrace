@@ -1,65 +1,20 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import type { Note, Project } from '../../app/lib/schemas'
+import type { Project } from '../../app/lib/schemas'
+import { makeNote } from '../fixtures/projects'
 import {
   BACKEND_URL,
   makeWavBuffer,
+  openProjectFromLibrary,
   startBackend,
   stopBackend,
+  uploadFixture,
   waitForHealth,
   waitForScoreRendered,
+  writePatchedProject,
 } from './support'
-
-function fixtureNote(
-  input: Pick<
-    Note,
-    'id' | 'pitch' | 'startBeat' | 'confidence' | 'source' | 'position' | 'flags'
-  >,
-): Note {
-  return {
-    durationBeats: 1,
-    velocity: 90,
-    reviewStatus: 'unreviewed',
-    editedByUser: false,
-    ...input,
-  }
-}
-
-async function uploadFixture(page: Page, name: string, frequency = 220): Promise<void> {
-  await page.goto('/')
-  await page.locator('input[type="file"]').setInputFiles({
-    name,
-    mimeType: 'audio/wav',
-    buffer: makeWavBuffer(4, frequency),
-  })
-  await expect(page.getByTestId('editor-title')).toHaveText(name.replace(/\.wav$/, ''), {
-    timeout: 30_000,
-  })
-}
-
-async function writePatchedProject(
-  page: Page,
-  dataDir: string,
-  projectId: string,
-  patch: Partial<Project>,
-): Promise<Project> {
-  const storedProject = (await (
-    await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
-  ).json()) as Project
-  const project: Project = { ...storedProject, ...patch }
-  writeFileSync(
-    join(dataDir, 'projects', projectId, 'project.json'),
-    JSON.stringify(project, null, 2),
-  )
-  return project
-}
-
-async function openProjectFromLibrary(page: Page, projectId: string): Promise<void> {
-  await page.locator(`[data-project-id="${projectId}"]`).click()
-  await expect(page.getByTestId('editor-title')).toBeVisible()
-}
 
 async function drawLoopRegion(
   page: Page,
@@ -116,7 +71,7 @@ test('creates, adjusts, loops, clears, and resets the session-only Loop Region',
         { index: 1, startBeat: 4, durationBeats: 4 },
       ],
       notes: [
-        fixtureNote({
+        makeNote({
           id: 'note_first',
           pitch: 64,
           startBeat: 0,
@@ -125,7 +80,7 @@ test('creates, adjusts, loops, clears, and resets the session-only Loop Region',
           position: { string: 1, fret: 0, locked: false },
           flags: [],
         }),
-        fixtureNote({
+        makeNote({
           id: 'note_flagged',
           pitch: 67,
           startBeat: 1,
@@ -365,7 +320,7 @@ test('supports transport shortcuts, flagged-note J/K navigation, and suppression
         { index: 1, startBeat: 4, durationBeats: 4 },
       ],
       notes: [
-        fixtureNote({
+        makeNote({
           id: 'flag_first',
           pitch: 64,
           startBeat: 0,
@@ -374,7 +329,7 @@ test('supports transport shortcuts, flagged-note J/K navigation, and suppression
           position: { string: 1, fret: 0, locked: false },
           flags: ['low-confidence'],
         }),
-        fixtureNote({
+        makeNote({
           id: 'clean_middle',
           pitch: 66,
           startBeat: 2,
@@ -383,7 +338,7 @@ test('supports transport shortcuts, flagged-note J/K navigation, and suppression
           position: { string: 1, fret: 2, locked: false },
           flags: [],
         }),
-        fixtureNote({
+        makeNote({
           id: 'flag_second',
           pitch: 69,
           startBeat: 4,

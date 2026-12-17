@@ -1,6 +1,6 @@
 import type { Note, Project } from './schemas'
 import { midiToNoteName } from './format'
-import { TICKS_PER_QUARTER, type LoopRegion } from './transport'
+import { MS_PER_MINUTE, TICKS_PER_QUARTER, type LoopRegion } from './transport'
 
 export interface AlphaTexResult {
   tex: string
@@ -26,6 +26,7 @@ const GRID_UNITS_PER_WHOLE = 16
 const MIN_NOTE_UNITS = 1
 const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
+const MIN_SCORE_END_TICK = 2
 const TRACK_NAME = 'Guitar'
 
 const DURATION_STEPS = [
@@ -72,11 +73,11 @@ export function alphaTabPlaybackRangeForLoop(
     !Number.isFinite(bpm) ||
     bpm <= 0 ||
     !Number.isFinite(scoreEndTick) ||
-    scoreEndTick < 2
+    scoreEndTick < MIN_SCORE_END_TICK
   ) {
     return null
   }
-  const ticksPerMs = (bpm * TICKS_PER_QUARTER) / 60_000
+  const ticksPerMs = (bpm * TICKS_PER_QUARTER) / MS_PER_MINUTE
   const rawStartTick = Math.round(Math.max(0, region.startMs) * ticksPerMs)
   const rawEndTick = Math.round(Math.max(0, region.endMs) * ticksPerMs)
   if (rawEndTick <= 0 || rawStartTick >= scoreEndTick) return null
