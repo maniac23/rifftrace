@@ -8,6 +8,7 @@ import {
   fetchProjects,
   updateNote,
   updateProjectTitle,
+  updateProjectTuning,
 } from '../../app/lib/api'
 import { validateProjectTitle } from '../../app/lib/project'
 
@@ -157,6 +158,87 @@ describe('typed API client', () => {
     await expect(updateProjectTitle('http://api.test', 'proj_missing', 'New')).rejects.toMatchObject(
       { status: 404, code: 'PROJECT_NOT_FOUND', message: 'Project not found.' },
     )
+  })
+
+  it('switches tuning with a POST and returns the updated project', async () => {
+    const dropD = {
+      id: 'drop-d',
+      name: 'Drop D',
+      strings: [
+        { string: 6, openPitch: 38 },
+        { string: 5, openPitch: 45 },
+        { string: 4, openPitch: 50 },
+        { string: 3, openPitch: 55 },
+        { string: 2, openPitch: 59 },
+        { string: 1, openPitch: 64 },
+      ],
+    }
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ ...project, tuning: dropD }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const updated = await updateProjectTuning('http://api.test', 'proj_1', { tuningId: 'drop-d' })
+
+    expect(updated.tuning).toEqual(dropD)
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      'http://api.test/api/projects/proj_1/tuning',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ tuningId: 'drop-d' }),
+      }),
+    )
+
+    const custom = {
+      id: 'custom',
+      name: 'My Tuning',
+      strings: [
+        { string: 6, openPitch: 36 },
+        { string: 5, openPitch: 45 },
+        { string: 4, openPitch: 50 },
+        { string: 3, openPitch: 55 },
+        { string: 2, openPitch: 59 },
+        { string: 1, openPitch: 64 },
+      ],
+    }
+    await updateProjectTuning('http://api.test', 'proj_1', { tuning: custom })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      'http://api.test/api/projects/proj_1/tuning',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ tuning: custom }),
+      }),
+    )
+  })
+
+  it('surfaces tuning validation details', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Invalid project settings.',
+              details: ['tuning.name: must be 1-80 trimmed characters.'],
+            },
+          }),
+          { status: 422 },
+        ),
+      ),
+    )
+
+    await expect(
+      updateProjectTuning('http://api.test', 'proj_1', { tuningId: 'standard' }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+      message: 'Invalid project settings.',
+      details: ['tuning.name: must be 1-80 trimmed characters.'],
+    })
   })
 
   it('deletes a project with DELETE and accepts an empty 204 response', async () => {

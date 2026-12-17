@@ -10,8 +10,10 @@ import {
   fetchProjects,
   updateNote as updateNoteRequest,
   updateProjectTitle,
+  updateProjectTuning,
   type NoteCreateInput,
   type NoteUpdateInput,
+  type TuningChangeInput,
 } from '~/lib/api'
 import {
   ERROR_CODES,
@@ -189,6 +191,13 @@ export const useStudioStore = defineStore('studio', () => {
     return projectId
   }
 
+  async function changeTuning(input: TuningChangeInput): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateProjectTuning(apiBase, projectId, input)
+    applyUpdatedProject(updated)
+    return updated
+  }
+
   async function addNote(input: NoteCreateInput): Promise<void> {
     const projectId = requireActiveProjectId()
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
@@ -303,6 +312,7 @@ export const useStudioStore = defineStore('studio', () => {
     selectNote,
     retryActiveProject,
     renameProject,
+    changeTuning,
     addNote,
     updateNote,
     deleteNote,

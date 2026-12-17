@@ -70,6 +70,7 @@ const editorNotes = computed(() =>
     </div>
 
     <div class="flex shrink-0 items-center gap-1">
+      <TuningPicker v-if="store.view === 'editor' && store.activeProject" />
       <div
         v-if="editorNotes"
         class="hidden max-w-md min-w-0 items-center 2xl:flex"

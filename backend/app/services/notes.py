@@ -61,6 +61,22 @@ def resolve_requested_position(
     )
 
 
+def clear_invalid_tuning_locks(notes: list[Note], tuning: Tuning) -> list[Note]:
+    open_pitches = {entry.string: entry.openPitch for entry in tuning.strings}
+    prepared: list[Note] = []
+    for note in notes:
+        position = note.position
+        if (
+            position is not None
+            and position.locked
+            and open_pitches.get(position.string, -1) + position.fret != note.pitch
+        ):
+            prepared.append(note.model_copy(update={"position": None}))
+        else:
+            prepared.append(note)
+    return prepared
+
+
 def rebuild_project_notes(
     project: Project,
     notes: list[Note],
@@ -79,3 +95,13 @@ def rebuild_project_notes(
             "updatedAt": updated_at,
         }
     )
+
+
+def change_project_tuning(
+    project: Project,
+    tuning: Tuning,
+    updated_at: str,
+) -> Project:
+    prepared_notes = clear_invalid_tuning_locks(project.notes, tuning)
+    retuned_project = project.model_copy(update={"tuning": tuning})
+    return rebuild_project_notes(retuned_project, prepared_notes, updated_at)

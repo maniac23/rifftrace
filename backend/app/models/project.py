@@ -31,8 +31,10 @@ class TuningString(ApiModel):
 
     @field_validator("string", "openPitch", mode="before")
     @classmethod
-    def reject_boolean(cls, value: object) -> object:
-        return _reject_bool(value, "tuning string value")
+    def require_integer(cls, value: object) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("must be an integer")
+        return value
 
 
 class Tuning(ApiModel):

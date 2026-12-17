@@ -7,7 +7,9 @@ import {
   type Position,
   type Project,
   type ProjectSummary,
+  type Tuning,
 } from '~/lib/schemas'
+import type { BuiltinTuningId } from '~/lib/tunings'
 
 export class ApiRequestError extends Error {
   readonly status: number
@@ -125,6 +127,26 @@ export async function updateProjectTitle(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ title: title.trim() }),
   })
+  return readProjectResponse(response)
+}
+
+export type TuningChangeInput =
+  | { tuningId: BuiltinTuningId }
+  | { tuning: Tuning }
+
+export async function updateProjectTuning(
+  baseUrl: string,
+  projectId: string,
+  input: TuningChangeInput,
+): Promise<Project> {
+  const response = await request(
+    `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/tuning`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  )
   return readProjectResponse(response)
 }
 

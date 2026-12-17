@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, Body, File, Form, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
@@ -43,6 +43,7 @@ from app.services.audio import (
     validate_duration,
 )
 from app.services.notes import (
+    change_project_tuning,
     new_note_id,
     rebuild_project_notes,
     resolve_requested_position,
@@ -141,6 +142,10 @@ def _resolve_tuning(raw: str | None) -> Tuning:
             )
         return builtin
 
+    return _validate_tuning_object(parsed)
+
+
+def _validate_tuning_object(parsed: dict[str, Any]) -> Tuning:
     if "id" not in parsed:
         raise _validation_error(["tuning.id: is required."])
     tuning_id = parsed["id"]
@@ -172,6 +177,32 @@ def _resolve_tuning(raw: str | None) -> Tuning:
     validated = _validate_model(Tuning, parsed, "tuning")
     ordered_strings = sorted(validated.strings, key=lambda entry: entry.string, reverse=True)
     return Tuning(id="custom", name=validated.name, strings=ordered_strings)
+
+
+def _resolve_tuning_switch(payload: Any) -> Tuning:
+    if not isinstance(payload, dict):
+        raise _validation_error(["body: must be a JSON object."])
+    keys = set(payload)
+    if "tuningId" in keys and "tuning" in keys:
+        raise _validation_error(["body: provide either tuningId or tuning, not both."])
+    if keys == {"tuningId"}:
+        tuning_id = payload["tuningId"]
+        if not isinstance(tuning_id, str):
+            raise _validation_error(["tuningId: must be a built-in tuning id."])
+        builtin = builtin_tuning(tuning_id)
+        if builtin is None:
+            raise _validation_error([f"tuningId: must be one of {', '.join(BUILTIN_TUNING_IDS)}."])
+        return builtin
+    if keys == {"tuning"}:
+        tuning_object = payload["tuning"]
+        if not isinstance(tuning_object, dict):
+            raise _validation_error(["tuning: must be an object."])
+        return _validate_tuning_object(tuning_object)
+    if "tuningId" in keys:
+        raise _validation_error(["body: tuningId cannot be combined with other fields."])
+    if "tuning" in keys:
+        raise _validation_error(["body: tuning cannot be combined with other fields."])
+    raise _validation_error(["body: provide either tuningId or tuning."])
 
 
 def _resolve_tempo(raw: str | None) -> Tempo | None:
@@ -259,6 +290,24 @@ def update_project(project_id: str, payload: ProjectUpdate, request: Request) ->
             "title": _clean_title(payload.title),
             "updatedAt": _next_updated_at(project.updatedAt),
         }
+    )
+    store.save_project(updated)
+    return updated
+
+
+@router.post("/projects/{project_id}/tuning", response_model=Project)
+def update_project_tuning(
+    project_id: str,
+    request: Request,
+    payload: Annotated[Any, Body()],
+) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    resolved_tuning = _resolve_tuning_switch(payload)
+    updated = change_project_tuning(
+        project,
+        resolved_tuning,
+        _next_updated_at(project.updatedAt),
     )
     store.save_project(updated)
     return updated
