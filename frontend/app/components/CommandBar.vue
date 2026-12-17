@@ -95,6 +95,7 @@ watch(
 
     <div class="flex shrink-0 items-center gap-1">
       <template v-if="store.view === 'editor' && store.activeProject">
+        <UndoRedoControls />
         <TransportControls />
         <TempoControl />
         <TimeSignatureControl />
@@ -143,7 +144,8 @@ watch(
               >
                 Shortcuts are ignored while typing or when a dialog, menu, or popover is open.
                 Focused buttons keep Space, the waveform keeps its arrow-key seeking, and
-                Cmd/Ctrl+L remains the browser address bar.
+                Cmd/Ctrl+L remains the browser address bar. Undo and Redo use Cmd/Ctrl+Z,
+                Shift+Cmd/Ctrl+Z, and Ctrl+Y outside editable fields.
               </p>
             </PopoverContent>
           </PopoverPortal>

@@ -7,6 +7,7 @@ import {
   deleteProject,
   fetchProject,
   fetchProjects,
+  restoreProject,
   updateNote,
   updateProjectSettings,
   updateProjectTitle,
@@ -119,6 +120,66 @@ describe('typed API client', () => {
         body: JSON.stringify({ title: 'Renamed riff' }),
       }),
     )
+  })
+
+  it('PUTs a complete project snapshot for validated restore', async () => {
+    const restoredProject = {
+      ...project,
+      title: 'Restored riff',
+      updatedAt: '2026-12-16T10:10:00.000Z',
+    }
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(restoredProject), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const restored = await restoreProject('http://api.test', 'proj_1', project)
+
+    expect(restored).toEqual(restoredProject)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/projects/proj_1',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(project),
+      }),
+    )
+  })
+
+  it('rejects restore responses that change immutable project fields', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            ...project,
+            audio: { ...project.audio, originalFilename: 'other.wav' },
+          }),
+          { status: 200 },
+        ),
+      ),
+    )
+
+    await expect(
+      restoreProject('http://api.test', 'proj_1', project),
+    ).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_ERROR',
+      message: 'The server returned an invalid project response.',
+    })
+  })
+
+  it('refuses to restore a snapshot for a different project id', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      restoreProject('http://api.test', 'proj_2', project),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: 'VALIDATION_ERROR',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('PATCHes analysis thresholds without sending a transcription payload', async () => {

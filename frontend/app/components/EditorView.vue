@@ -63,7 +63,15 @@ function navigateFlaggedNote(direction: 1 | -1): void {
   void nextTick(() => focusNoteRow(note.id))
 }
 
-function runShortcutAction(action: ShortcutAction): void {
+function announceHistoryError(label: 'Undo' | 'Redo'): void {
+  const error = store.historyError
+  const details = error?.details?.length ? ` ${error.details.join(' ')}` : ''
+  announcement.value = error
+    ? `${label} failed: ${error.message}${details}`
+    : `${label} failed.`
+}
+
+async function runShortcutAction(action: ShortcutAction): Promise<void> {
   const value = project.value
   if (!value) return
   switch (action) {
@@ -88,6 +96,24 @@ function runShortcutAction(action: ShortcutAction): void {
     case SHORTCUT_ACTIONS.PREVIOUS_FLAGGED_NOTE:
       navigateFlaggedNote(-1)
       break
+    case SHORTCUT_ACTIONS.UNDO:
+      if (!store.canUndo) break
+      try {
+        await store.undo()
+        announcement.value = 'Undid last edit.'
+      } catch {
+        announceHistoryError('Undo')
+      }
+      break
+    case SHORTCUT_ACTIONS.REDO:
+      if (!store.canRedo) break
+      try {
+        await store.redo()
+        announcement.value = 'Redid last edit.'
+      } catch {
+        announceHistoryError('Redo')
+      }
+      break
   }
 }
 
@@ -96,7 +122,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   const action = resolveShortcut(event)
   if (!action) return
   event.preventDefault()
-  runShortcutAction(action)
+  void runShortcutAction(action)
 }
 
 onMounted(() => {

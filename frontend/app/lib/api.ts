@@ -193,6 +193,47 @@ export async function updateProjectTitle(
   return updateProjectSettings(baseUrl, projectId, { title: title.trim() })
 }
 
+function sameImmutableProjectFields(restored: Project, source: Project): boolean {
+  return (
+    restored.id === source.id &&
+    restored.createdAt === source.createdAt &&
+    restored.audio.originalFilename === source.audio.originalFilename &&
+    restored.audio.mimeType === source.audio.mimeType &&
+    restored.audio.durationSec === source.audio.durationSec &&
+    restored.audio.sampleRate === source.audio.sampleRate &&
+    restored.audio.channels === source.audio.channels &&
+    restored.audio.storedFile === source.audio.storedFile
+  )
+}
+
+export async function restoreProject(
+  baseUrl: string,
+  projectId: string,
+  project: Project,
+): Promise<Project> {
+  if (project.id !== projectId) {
+    throw new ApiRequestError(
+      HTTP_STATUS.UNPROCESSABLE_ENTITY,
+      ERROR_CODES.VALIDATION_ERROR,
+      'The project snapshot does not match the open project.',
+    )
+  }
+  const response = await request(`${baseUrl}/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(project),
+  })
+  const restored = await readProjectResponse(response)
+  if (!sameImmutableProjectFields(restored, project)) {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      INVALID_PROJECT_MESSAGE,
+    )
+  }
+  return restored
+}
+
 export type TuningChangeInput =
   | { tuningId: BuiltinTuningId }
   | { tuning: Tuning }

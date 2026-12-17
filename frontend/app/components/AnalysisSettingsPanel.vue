@@ -366,7 +366,7 @@ function retryFailedAction(): void {
         >
           This replaces all notes and measures with fresh results from the audio, including manual
           edits, note positions, review statuses, and flags. Project settings, tuning, and manual
-          tempo are preserved. This can't be undone.
+          tempo are preserved. You can undo this while the editing session stays open.
         </AlertDialogDescription>
 
         <div class="mt-4 flex flex-wrap justify-end gap-2">

@@ -13,6 +13,7 @@ const BOOLEAN_NAME_EXCEPTIONS = new Set([
   'metaKey',
   'ctrlKey',
   'altKey',
+  'shiftKey',
   'defaultPrevented',
   'ok',
   'locked',

@@ -51,6 +51,7 @@ from app.services.notes import (
     reevaluate_low_confidence_flags,
     resolve_requested_position,
     snap_edit_timing,
+    sounding_pitch,
 )
 from app.services.tempo import TempoDetector
 from app.services.transcription import Transcriber
@@ -418,6 +419,59 @@ def get_project_audio(project_id: str, request: Request) -> Response:
             headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"},
         )
     return _audio_response(audio_path, project.audio.storedFile, file_size, byte_range)
+
+
+def _validate_restore_notes(notes: list[Note], tuning: Tuning) -> list[Note]:
+    seen_ids: set[str] = set()
+    details: list[str] = []
+    for index, note in enumerate(notes):
+        if note.id in seen_ids:
+            details.append(f"notes.{index}.id: duplicate note id '{note.id}'.")
+        seen_ids.add(note.id)
+        position = note.position
+        if position is not None and position.locked:
+            sounded = sounding_pitch(tuning, position.string, position.fret)
+            if not 0 <= sounded <= 127 or sounded != note.pitch:
+                details.append(
+                    f"notes.{index}.position: locked position sounds MIDI pitch {sounded} "
+                    f"but note pitch is {note.pitch}."
+                )
+    if details:
+        raise _validation_error(details)
+    return notes
+
+
+@router.put("/projects/{project_id}", response_model=Project)
+def replace_project(
+    project_id: str,
+    request: Request,
+    payload: Annotated[Any | None, Body()] = None,
+) -> Project:
+    store: ProjectStore = request.app.state.store
+    stored = store.load_project(project_id)
+    if not isinstance(payload, dict):
+        raise _validation_error(["body: must be a JSON object."])
+    candidate = _validate_model(Project, payload, "")
+    if candidate.id != project_id:
+        raise _validation_error(["id: must match the path project id."])
+    if candidate.createdAt != stored.createdAt:
+        raise _validation_error(["createdAt: must match the stored project."])
+    if candidate.audio != stored.audio:
+        raise _validation_error(["audio: must match the stored project audio."])
+    tuning = _validate_tuning_object(candidate.tuning.model_dump())
+    notes = _validate_restore_notes(candidate.notes, tuning)
+    prepared = candidate.model_copy(
+        update={
+            "id": stored.id,
+            "createdAt": stored.createdAt,
+            "audio": stored.audio,
+            "tuning": tuning,
+            "updatedAt": _next_updated_at(stored.updatedAt),
+        }
+    )
+    updated = rebuild_project_notes(prepared, notes, prepared.updatedAt)
+    store.save_project(updated)
+    return updated
 
 
 @router.patch("/projects/{project_id}", response_model=Project)

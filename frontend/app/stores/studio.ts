@@ -10,6 +10,7 @@ import {
   fetchProject,
   fetchProjects,
   quantizeProject as quantizeProjectRequest,
+  restoreProject as restoreProjectRequest,
   updateNote as updateNoteRequest,
   updateProjectSettings,
   updateProjectTitle,
@@ -22,6 +23,7 @@ import {
 } from '~/lib/api'
 import {
   ERROR_CODES,
+  HTTP_STATUS,
   NETWORK_ERROR_STATUS,
   THEME_STORAGE_KEY,
   THEMES,
@@ -62,6 +64,21 @@ function toApiError(error: unknown): ApiRequestError {
 }
 
 const UPLOAD_PROGRESS_COMPLETE_PERCENT = 100
+const HISTORY_LIMIT = 50
+const HISTORY_COALESCE_WINDOW_MS = 1000
+const INVALID_RESTORE_MESSAGE = 'The restored project did not match the open project.'
+const HISTORY_PROJECT_MISMATCH_MESSAGE = 'The Undo History does not match the open project.'
+const INVALID_MUTATION_RESPONSE_MESSAGE = 'The server returned an invalid project response.'
+
+interface ProjectSnapshot {
+  project: Project
+  selectedNoteId: string | null
+}
+
+interface HistoryEntry extends ProjectSnapshot {
+  coalesceKey: string | null
+  recordedAt: number
+}
 
 export const useStudioStore = defineStore('studio', () => {
   const config = useRuntimeConfig()
@@ -85,6 +102,26 @@ export const useStudioStore = defineStore('studio', () => {
   const uploadFileName = ref('')
   const uploadError = ref<ApiRequestError | null>(null)
   const lastUploadFile = ref<File | null>(null)
+
+  const undoStack = ref<HistoryEntry[]>([])
+  const redoStack = ref<HistoryEntry[]>([])
+  const isRestoring = ref(false)
+  const historyError = ref<ApiRequestError | null>(null)
+
+  const canUndo = computed(
+    () =>
+      !isRestoring.value &&
+      activeStatus.value === LOAD_STATUS.READY &&
+      activeProject.value !== null &&
+      undoStack.value.length > 0,
+  )
+  const canRedo = computed(
+    () =>
+      !isRestoring.value &&
+      activeStatus.value === LOAD_STATUS.READY &&
+      activeProject.value !== null &&
+      redoStack.value.length > 0,
+  )
 
   const isUploading = computed(
     () =>
@@ -165,6 +202,7 @@ export const useStudioStore = defineStore('studio', () => {
   }
 
   function openProject(projectId: string): void {
+    clearHistory()
     view.value = VIEWS.EDITOR
     activeProjectId.value = projectId
     activeProject.value = null
@@ -191,10 +229,56 @@ export const useStudioStore = defineStore('studio', () => {
     }
   }
 
-  async function renameProject(projectId: string, title: string): Promise<Project> {
-    const updated = await updateProjectTitle(apiBase, projectId, title)
-    applyUpdatedProject(updated)
-    return updated
+  function cloneProject(project: Project): Project {
+    return JSON.parse(JSON.stringify(project)) as Project
+  }
+
+  function captureSnapshot(projectId: string): ProjectSnapshot | null {
+    const project = activeProject.value
+    if (!project || project.id !== projectId) return null
+    return {
+      project: cloneProject(project),
+      selectedNoteId: selectedNoteId.value,
+    }
+  }
+
+  function pushHistoryEntry(stack: HistoryEntry[], entry: HistoryEntry): void {
+    stack.push(entry)
+    if (stack.length > HISTORY_LIMIT) {
+      stack.splice(0, stack.length - HISTORY_LIMIT)
+    }
+  }
+
+  function recordHistorySnapshot(
+    before: ProjectSnapshot | null,
+    coalesceKey: string | null,
+  ): void {
+    if (!before || activeProjectId.value !== before.project.id) return
+    const now = Date.now()
+    const lastEntry = undoStack.value[undoStack.value.length - 1]
+    if (
+      coalesceKey !== null &&
+      lastEntry &&
+      lastEntry.coalesceKey === coalesceKey &&
+      now - lastEntry.recordedAt <= HISTORY_COALESCE_WINDOW_MS
+    ) {
+      lastEntry.recordedAt = now
+    } else {
+      pushHistoryEntry(undoStack.value, { ...before, coalesceKey, recordedAt: now })
+    }
+    redoStack.value = []
+    historyError.value = null
+  }
+
+  function clearHistory(): void {
+    undoStack.value = []
+    redoStack.value = []
+    historyError.value = null
+    isRestoring.value = false
+  }
+
+  function clearHistoryError(): void {
+    historyError.value = null
   }
 
   function requireActiveProjectId(): string {
@@ -203,61 +287,112 @@ export const useStudioStore = defineStore('studio', () => {
     return projectId
   }
 
-  async function changeTuning(input: TuningChangeInput): Promise<Project> {
+  async function applyProjectMutation<T extends Project>(
+    mutate: (projectId: string) => Promise<T>,
+    coalesceKey: string | null,
+  ): Promise<T> {
     const projectId = requireActiveProjectId()
-    const updated = await updateProjectTuning(apiBase, projectId, input)
+    const before = captureSnapshot(projectId)
+    const updated = await mutate(projectId)
+    if (updated.id !== projectId) {
+      throw new ApiRequestError(
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_ERROR,
+        INVALID_MUTATION_RESPONSE_MESSAGE,
+      )
+    }
+    if (activeProjectId.value === projectId) {
+      recordHistorySnapshot(before, coalesceKey)
+    }
     applyUpdatedProject(updated)
     return updated
+  }
+
+  async function renameProject(projectId: string, title: string): Promise<Project> {
+    const before =
+      activeProjectId.value === projectId ? captureSnapshot(projectId) : null
+    const updated = await updateProjectTitle(apiBase, projectId, title)
+    if (updated.id !== projectId) {
+      throw new ApiRequestError(
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_ERROR,
+        INVALID_MUTATION_RESPONSE_MESSAGE,
+      )
+    }
+    if (activeProjectId.value === projectId) {
+      recordHistorySnapshot(before, 'title')
+    }
+    applyUpdatedProject(updated)
+    return updated
+  }
+
+  async function changeTuning(input: TuningChangeInput): Promise<Project> {
+    return applyProjectMutation(
+      (projectId) => updateProjectTuning(apiBase, projectId, input),
+      'tuning',
+    )
   }
 
   async function changeTempo(bpm: number): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await updateProjectSettings(apiBase, projectId, {
-      tempo: { bpm, source: 'manual' },
-    })
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) =>
+        updateProjectSettings(apiBase, projectId, {
+          tempo: { bpm, source: 'manual' },
+        }),
+      'tempo',
+    )
   }
 
   async function changeTimeSignature(timeSignature: TimeSignature): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await updateProjectSettings(apiBase, projectId, { timeSignature })
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) => updateProjectSettings(apiBase, projectId, { timeSignature }),
+      'time-signature',
+    )
   }
 
   async function changeQuantization(quantization: QuantizationSettings): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await updateProjectSettings(apiBase, projectId, { quantization })
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) => updateProjectSettings(apiBase, projectId, { quantization }),
+      'quantization-settings',
+    )
   }
 
   async function quantizeProject(quantization: QuantizationSettings): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await quantizeProjectRequest(apiBase, projectId, quantization)
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) => quantizeProjectRequest(apiBase, projectId, quantization),
+      'quantization-action',
+    )
   }
 
   async function updateAnalysisSettings(analysis: AnalysisSettingsUpdate): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await updateProjectSettings(apiBase, projectId, { analysis })
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) => updateProjectSettings(apiBase, projectId, { analysis }),
+      'analysis-settings',
+    )
   }
 
   async function rerunAnalysis(input: AnalyzeProjectInput = {}): Promise<Project> {
-    const projectId = requireActiveProjectId()
-    const updated = await analyzeProjectRequest(apiBase, projectId, input)
-    applyUpdatedProject(updated)
-    return updated
+    return applyProjectMutation(
+      (projectId) => analyzeProjectRequest(apiBase, projectId, input),
+      'analysis-rerun',
+    )
   }
 
   async function addNote(input: NoteCreateInput): Promise<void> {
     const projectId = requireActiveProjectId()
+    const before = captureSnapshot(projectId)
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
     const updated = await createNote(apiBase, projectId, input)
+    if (updated.id !== projectId) {
+      throw new ApiRequestError(
+        HTTP_STATUS.INTERNAL_SERVER_ERROR,
+        ERROR_CODES.INTERNAL_ERROR,
+        INVALID_MUTATION_RESPONSE_MESSAGE,
+      )
+    }
+    if (activeProjectId.value === projectId) {
+      recordHistorySnapshot(before, null)
+    }
     applyUpdatedProject(updated)
     if (activeProjectId.value !== projectId) return
     const created = updated.notes.find((note) => !previousIds.has(note.id))
@@ -265,18 +400,93 @@ export const useStudioStore = defineStore('studio', () => {
   }
 
   async function updateNote(noteId: string, input: NoteUpdateInput): Promise<void> {
-    const projectId = requireActiveProjectId()
-    const updated = await updateNoteRequest(apiBase, projectId, noteId, input)
-    applyUpdatedProject(updated)
+    await applyProjectMutation(
+      (projectId) => updateNoteRequest(apiBase, projectId, noteId, input),
+      `note:${noteId}`,
+    )
   }
 
   async function deleteNote(noteId: string): Promise<void> {
-    const projectId = requireActiveProjectId()
-    const updated = await deleteNoteRequest(apiBase, projectId, noteId)
-    applyUpdatedProject(updated)
+    await applyProjectMutation(
+      (projectId) => deleteNoteRequest(apiBase, projectId, noteId),
+      `delete-note:${noteId}`,
+    )
+  }
+
+  async function restoreFromHistory(direction: 'undo' | 'redo'): Promise<void> {
+    if (isRestoring.value) return
+    const currentProject = activeProject.value
+    if (!currentProject) return
+    const sourceStack = direction === 'undo' ? undoStack.value : redoStack.value
+    const destinationStack = direction === 'undo' ? redoStack.value : undoStack.value
+    const target = sourceStack[sourceStack.length - 1]
+    if (!target) return
+    if (
+      target.project.id !== currentProject.id ||
+      target.project.id !== activeProjectId.value
+    ) {
+      historyError.value = new ApiRequestError(
+        HTTP_STATUS.UNPROCESSABLE_ENTITY,
+        ERROR_CODES.VALIDATION_ERROR,
+        HISTORY_PROJECT_MISMATCH_MESSAGE,
+      )
+      throw historyError.value
+    }
+    const currentSnapshot = captureSnapshot(currentProject.id)
+    if (!currentSnapshot) return
+
+    isRestoring.value = true
+    historyError.value = null
+    try {
+      const restored = await restoreProjectRequest(
+        apiBase,
+        currentProject.id,
+        target.project,
+      )
+      if (
+        activeProjectId.value !== currentProject.id ||
+        activeProject.value?.id !== currentProject.id
+      ) {
+        return
+      }
+      if (restored.id !== currentProject.id || restored.id !== target.project.id) {
+        throw new ApiRequestError(
+          HTTP_STATUS.INTERNAL_SERVER_ERROR,
+          ERROR_CODES.INTERNAL_ERROR,
+          INVALID_RESTORE_MESSAGE,
+        )
+      }
+      sourceStack.pop()
+      pushHistoryEntry(destinationStack, {
+        ...currentSnapshot,
+        coalesceKey: null,
+        recordedAt: Date.now(),
+      })
+      const lastUndo = undoStack.value[undoStack.value.length - 1]
+      if (lastUndo) lastUndo.coalesceKey = null
+      applyUpdatedProject(restored)
+      selectedNoteId.value = hasActiveNote(target.selectedNoteId)
+        ? target.selectedNoteId
+        : null
+    } catch (error) {
+      const apiError = toApiError(error)
+      historyError.value = apiError
+      throw apiError
+    } finally {
+      isRestoring.value = false
+    }
+  }
+
+  async function undo(): Promise<void> {
+    await restoreFromHistory('undo')
+  }
+
+  async function redo(): Promise<void> {
+    await restoreFromHistory('redo')
   }
 
   function clearActiveProject(): void {
+    clearHistory()
     activeProjectId.value = null
     activeProject.value = null
     activeStatus.value = LOAD_STATUS.IDLE
@@ -329,6 +539,7 @@ export const useStudioStore = defineStore('studio', () => {
       })
       uploadStatus.value = UPLOAD_STATUS.IDLE
       uploadProgress.value = UPLOAD_PROGRESS_COMPLETE_PERCENT
+      clearHistory()
       activeProjectId.value = project.id
       activeProject.value = project
       activeStatus.value = LOAD_STATUS.READY
@@ -364,6 +575,12 @@ export const useStudioStore = defineStore('studio', () => {
     uploadFileName,
     uploadError,
     isUploading,
+    undoStack,
+    redoStack,
+    isRestoring,
+    historyError,
+    canUndo,
+    canRedo,
     initTheme,
     toggleTheme,
     loadProjects,
@@ -381,6 +598,9 @@ export const useStudioStore = defineStore('studio', () => {
     addNote,
     updateNote,
     deleteNote,
+    undo,
+    redo,
+    clearHistoryError,
     deleteProject,
     goToLibrary,
     uploadFile,

@@ -22,7 +22,7 @@ function event(overrides: Partial<ShortcutEventLike> = {}): ShortcutEventLike {
 }
 
 describe('shortcut definitions and resolver', () => {
-  it('exposes one shared definition list covering every transport shortcut', () => {
+  it('exposes one shared definition list covering every editor shortcut', () => {
     expect(SHORTCUT_DEFINITIONS.map((definition) => definition.action)).toEqual([
       SHORTCUT_ACTIONS.PLAY_PAUSE,
       SHORTCUT_ACTIONS.PREVIOUS_BEAT,
@@ -31,6 +31,8 @@ describe('shortcut definitions and resolver', () => {
       SHORTCUT_ACTIONS.TOGGLE_LOOP,
       SHORTCUT_ACTIONS.NEXT_FLAGGED_NOTE,
       SHORTCUT_ACTIONS.PREVIOUS_FLAGGED_NOTE,
+      SHORTCUT_ACTIONS.UNDO,
+      SHORTCUT_ACTIONS.REDO,
     ])
   })
 
@@ -46,6 +48,20 @@ describe('shortcut definitions and resolver', () => {
     expect(matchShortcut(event({ key: 'Z' }))).toBeNull()
   })
 
+  it('matches Undo and Redo modifier combinations', () => {
+    expect(matchShortcut(event({ key: 'z', metaKey: true }))).toBe(SHORTCUT_ACTIONS.UNDO)
+    expect(matchShortcut(event({ key: 'Z', ctrlKey: true }))).toBe(SHORTCUT_ACTIONS.UNDO)
+    expect(matchShortcut(event({ key: 'z', metaKey: true, shiftKey: true }))).toBe(
+      SHORTCUT_ACTIONS.REDO,
+    )
+    expect(matchShortcut(event({ key: 'Z', ctrlKey: true, shiftKey: true }))).toBe(
+      SHORTCUT_ACTIONS.REDO,
+    )
+    expect(matchShortcut(event({ key: 'y', ctrlKey: true }))).toBe(SHORTCUT_ACTIONS.REDO)
+    expect(matchShortcut(event({ key: 'y', metaKey: true }))).toBeNull()
+    expect(matchShortcut(event({ key: 'z', ctrlKey: true, altKey: true }))).toBeNull()
+  })
+
   it('ignores modifier combinations, composition, and already-handled events', () => {
     expect(matchShortcut(event({ key: ' ', metaKey: true }))).toBeNull()
     expect(matchShortcut(event({ key: 'l', ctrlKey: true }))).toBeNull()
@@ -53,6 +69,9 @@ describe('shortcut definitions and resolver', () => {
     expect(resolveShortcut(event({ key: ' ', defaultPrevented: true }), EMPTY_DOCUMENT)).toBeNull()
     expect(
       resolveShortcut(event({ key: ' ', isComposing: true }), EMPTY_DOCUMENT),
+    ).toBeNull()
+    expect(
+      resolveShortcut(event({ key: 'z', metaKey: true, defaultPrevented: true }), EMPTY_DOCUMENT),
     ).toBeNull()
   })
 

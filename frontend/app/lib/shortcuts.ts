@@ -6,6 +6,8 @@ export const SHORTCUT_ACTIONS = {
   TOGGLE_LOOP: 'toggle-loop',
   NEXT_FLAGGED_NOTE: 'next-flagged-note',
   PREVIOUS_FLAGGED_NOTE: 'previous-flagged-note',
+  UNDO: 'undo',
+  REDO: 'redo',
 } as const
 
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[keyof typeof SHORTCUT_ACTIONS]
@@ -35,6 +37,12 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     label: 'Previous flagged note',
     hasFlaggedNotesRequirement: true,
   },
+  { action: SHORTCUT_ACTIONS.UNDO, keys: ['Cmd/Ctrl+Z'], label: 'Undo' },
+  {
+    action: SHORTCUT_ACTIONS.REDO,
+    keys: ['Shift+Cmd/Ctrl+Z', 'Ctrl+Y'],
+    label: 'Redo',
+  },
 ] as const
 
 export interface ShortcutEventLike {
@@ -42,6 +50,7 @@ export interface ShortcutEventLike {
   metaKey: boolean
   ctrlKey: boolean
   altKey: boolean
+  shiftKey?: boolean
   defaultPrevented: boolean
   isComposing?: boolean
   target?: EventTarget | null
@@ -100,13 +109,23 @@ export function hasOpenShortcutOverlay(root: Document = document): boolean {
 }
 
 export function matchShortcut(event: ShortcutEventLike): ShortcutAction | null {
-  if (event.metaKey || event.ctrlKey || event.altKey) return null
   const key = event.key
+  const normalized = key.length === 1 ? key.toLowerCase() : key
+  if (event.metaKey || event.ctrlKey) {
+    if (event.altKey) return null
+    if (normalized === 'z') {
+      return event.shiftKey ? SHORTCUT_ACTIONS.REDO : SHORTCUT_ACTIONS.UNDO
+    }
+    if (normalized === 'y' && event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      return SHORTCUT_ACTIONS.REDO
+    }
+    return null
+  }
+  if (event.altKey) return null
   if (key === ' ' || key === 'Spacebar') return SHORTCUT_ACTIONS.PLAY_PAUSE
   if (key === 'ArrowLeft') return SHORTCUT_ACTIONS.PREVIOUS_BEAT
   if (key === 'ArrowRight') return SHORTCUT_ACTIONS.NEXT_BEAT
   if (key === 'Home') return SHORTCUT_ACTIONS.SKIP_START
-  const normalized = key.length === 1 ? key.toLowerCase() : key
   if (normalized === 'l') return SHORTCUT_ACTIONS.TOGGLE_LOOP
   if (normalized === 'j') return SHORTCUT_ACTIONS.NEXT_FLAGGED_NOTE
   if (normalized === 'k') return SHORTCUT_ACTIONS.PREVIOUS_FLAGGED_NOTE
