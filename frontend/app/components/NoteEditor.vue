@@ -4,10 +4,12 @@ import { computed, ref, watch } from 'vue'
 import type { NoteUpdateInput } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
 import {
+  confidencePercent as toConfidencePercent,
   findOverlapPartners,
   flagRationale,
   formatConfidence,
   formatOverlapPartnerLabel,
+  isDetectedBelowThreshold,
   noteOriginLabel,
   noteReviewLabel,
 } from '~/lib/notes'
@@ -80,19 +82,13 @@ const pitchName = computed(() => midiToNoteName(props.note.pitch))
 const reviewLabel = computed(() => noteReviewLabel(props.note))
 const originLabel = computed(() => noteOriginLabel(props.note))
 const confidenceLabel = computed(() => formatConfidence(props.note.confidence))
-const isBelowThreshold = computed(
-  () =>
-    props.note.source === 'detected' &&
-    props.note.confidence !== null &&
-    props.note.confidence < props.lowConfidenceThreshold,
+const isBelowThreshold = computed(() =>
+  isDetectedBelowThreshold(props.note, props.lowConfidenceThreshold),
 )
-const confidencePercent = computed(() => {
-  if (props.note.confidence === null) return 0
-  const clamped = Math.max(0, Math.min(1, props.note.confidence))
-  return Math.round(clamped * 100)
-})
+const confidencePercent = computed(() => toConfidencePercent(props.note.confidence) ?? 0)
+const hasLowConfidenceFlag = computed(() => props.note.flags.includes('low-confidence'))
 const confidenceBarClass = computed(() =>
-  isBelowThreshold.value ? 'bg-flag-low-base' : 'bg-accent',
+  hasLowConfidenceFlag.value ? 'bg-flag-low-base' : 'bg-accent',
 )
 const thresholdLabel = computed(() => formatConfidence(props.lowConfidenceThreshold))
 const confidenceDetail = computed(() => {
@@ -290,7 +286,7 @@ function submit(): void {
                 v-for="partner in overlapPartners"
                 :key="partner.id"
                 type="button"
-                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-text-primary transition-colors duration-[var(--rt-motion-fast)] hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45"
+                class="inline-flex min-h-6 items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-[var(--rt-motion-fast)] hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-45"
                 :disabled="props.isBusy"
                 :data-testid="`overlap-partner-${partner.id}`"
                 @click="emit('select-note', partner.id)"

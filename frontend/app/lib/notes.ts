@@ -1,5 +1,6 @@
 import { Layers, OctagonX, TriangleAlert } from 'lucide-vue-next'
 import type { Component } from 'vue'
+import { midiToNoteName } from '~/lib/format'
 import type { Flag, Note, Position } from '~/lib/schemas'
 
 export const FLAG_ORDER = [
@@ -28,9 +29,15 @@ export const FLAG_ICONS = {
   'string-overlap': Layers,
 } as const satisfies Record<Flag, Component>
 
+export function confidencePercent(confidence: number | null): number | null {
+  if (confidence === null) return null
+  const clamped = Math.max(0, Math.min(1, confidence))
+  return Math.round(clamped * 100)
+}
+
 export function formatConfidence(confidence: number | null): string {
-  if (confidence === null) return '—'
-  return `${Math.round(confidence * 100)}%`
+  const percent = confidencePercent(confidence)
+  return percent === null ? '—' : `${percent}%`
 }
 
 export function formatBeat(value: number): string {
@@ -67,46 +74,40 @@ export function noteReviewLabel(note: Note): string {
   return note.reviewStatus === 'confirmed' ? 'Confirmed' : 'Unreviewed'
 }
 
+export function hasActiveFlags(note: Note): boolean {
+  return note.flags.length > 0
+}
+
+export function countFlaggedNotes(notes: Note[]): number {
+  return notes.filter((note) => hasActiveFlags(note)).length
+}
+
 export function countOutOfRangeNotes(notes: Note[]): number {
   return notes.filter((note) => note.flags.includes('out-of-range')).length
 }
 
 export function getFlagCounts(notes: Note[]): Record<Flag, number> {
-  const counts: Record<Flag, number> = {
-    'low-confidence': 0,
-    'out-of-range': 0,
-    'string-overlap': 0,
-  }
+  const counts = Object.fromEntries(FLAG_ORDER.map((flag) => [flag, 0])) as Record<Flag, number>
   for (const note of notes) {
     for (const flag of note.flags) counts[flag] += 1
   }
   return counts
 }
 
-const PITCH_CLASS_NAMES = [
-  'C',
-  'C#',
-  'D',
-  'D#',
-  'E',
-  'F',
-  'F#',
-  'G',
-  'G#',
-  'A',
-  'A#',
-  'B',
-] as const
-
-export function formatPitchName(pitch: number): string {
-  const rounded = Math.round(pitch)
-  const pitchClass = ((rounded % 12) + 12) % 12
-  const octave = Math.floor(rounded / 12) - 1
-  return `${PITCH_CLASS_NAMES[pitchClass]}${octave}`
+/**
+ * Mirrors the server solver's low-confidence condition (docs/data-model.md §4.7/§5)
+ * so the confidence panel can still explain a confirmed note whose Flag is suppressed.
+ */
+export function isDetectedBelowThreshold(note: Note, lowConfidenceThreshold: number): boolean {
+  return (
+    note.source === 'detected' &&
+    note.confidence !== null &&
+    note.confidence < lowConfidenceThreshold
+  )
 }
 
 export function formatOverlapPartnerLabel(note: Note): string {
-  return `${formatPitchName(note.pitch)} · beat ${formatBeat(note.startBeat)}`
+  return `${midiToNoteName(note.pitch)} · beat ${formatBeat(note.startBeat)}`
 }
 
 export function findOverlapPartners(note: Note, notes: Note[]): Note[] {
@@ -136,8 +137,14 @@ export function flagRationale(
   lowConfidenceThreshold: number,
 ): string {
   switch (flag) {
-    case 'low-confidence':
-      return `Detected with ${formatConfidence(note.confidence)} confidence, below the ${formatConfidence(lowConfidenceThreshold)} review threshold.`
+    case 'low-confidence': {
+      const confidenceLabel = formatConfidence(note.confidence)
+      const thresholdLabel = formatConfidence(lowConfidenceThreshold)
+      if (confidenceLabel === thresholdLabel) {
+        return `Detected confidence is just below the ${thresholdLabel} review threshold.`
+      }
+      return `Detected with ${confidenceLabel} confidence, below the ${thresholdLabel} review threshold.`
+    }
     case 'out-of-range':
       return 'No string and fret in the current tuning can play this pitch, so it has no position.'
     case 'string-overlap': {

@@ -80,7 +80,7 @@ Rules:
 |---|---|---|
 | App shell | `AppShell`, `CommandBar` | Persistent chrome and top actions |
 | Project landing | `ProjectList`, `ProjectCard`, `UploadDropzone` | Separate landing view |
-| Editor | `WaveformPlayer`, `TablatureViewport`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge` | `WaveformPlayer` wraps wavesurfer.js; `TablatureViewport` renders alphaTab |
+| Editor | `WaveformPlayer`, `TablatureViewport`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer` wraps wavesurfer.js; `TablatureViewport` renders alphaTab; `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar |
 | Musical controls | `TuningPicker`, `CustomTuningDialog`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `CommandBarMusical`, `AnalysisSettingsPanel` | Reka UI primitives where one fits |
 | Export | `ExportMenu` | Six export formats |
 | Feedback | `ConfirmDialog`, `Toast` / `ErrorBanner`, `Tooltip`, `Popover` | |

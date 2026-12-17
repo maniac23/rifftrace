@@ -8,6 +8,11 @@ const store = useStudioStore()
 const themeLabel = computed(() =>
   store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
 )
+const editorNotes = computed(() =>
+  store.view === 'editor' && store.activeProject && store.activeProject.notes.length > 0
+    ? store.activeProject.notes
+    : null,
+)
 </script>
 
 <template>
@@ -66,15 +71,11 @@ const themeLabel = computed(() =>
 
     <div class="flex shrink-0 items-center gap-1">
       <div
-        v-if="
-          store.view === 'editor' &&
-          store.activeProject &&
-          store.activeProject.notes.length > 0
-        "
-        class="hidden max-w-[440px] min-w-0 items-center 2xl:flex"
+        v-if="editorNotes"
+        class="hidden max-w-md min-w-0 items-center 2xl:flex"
         data-testid="command-bar-flag-summary"
       >
-        <FlagSummary :notes="store.activeProject.notes" />
+        <FlagSummary :notes="editorNotes" />
       </div>
       <Tooltip :content="themeLabel" side="bottom">
         <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">

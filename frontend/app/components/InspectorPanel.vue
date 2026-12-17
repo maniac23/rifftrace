@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, ListMusic, Plus } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useActionError } from '~/composables/useActionError'
 import type { NotePositionInput, NoteUpdateInput } from '~/lib/api'
-import { countOutOfRangeNotes, formatNoteCountLabel } from '~/lib/notes'
+import { countFlaggedNotes, countOutOfRangeNotes, formatNoteCountLabel } from '~/lib/notes'
 import type { Note } from '~/lib/schemas'
 import { useStudioStore } from '~/stores/studio'
 
@@ -26,9 +26,7 @@ const errorTitle = ref("Couldn't update the note")
 
 const hasNotes = computed(() => props.notes.length > 0)
 const outOfRangeCount = computed(() => countOutOfRangeNotes(props.notes))
-const flaggedNoteCount = computed(
-  () => props.notes.filter((note) => note.flags.length > 0).length,
-)
+const flaggedNoteCount = computed(() => countFlaggedNotes(props.notes))
 const flaggedSummaryLabel = computed(() =>
   flaggedNoteCount.value > 0
     ? `${formatNoteCountLabel(flaggedNoteCount.value)} flagged`

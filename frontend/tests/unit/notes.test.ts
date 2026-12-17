@@ -4,6 +4,8 @@ import {
   FLAG_ICONS,
   FLAG_LABELS,
   FLAG_ORDER,
+  confidencePercent,
+  countFlaggedNotes,
   countOutOfRangeNotes,
   findOverlapPartners,
   flagRationale,
@@ -15,6 +17,8 @@ import {
   formatOverlapPartnerLabel,
   formatPosition,
   getFlagCounts,
+  hasActiveFlags,
+  isDetectedBelowThreshold,
   noteOriginLabel,
   noteReviewLabel,
 } from '../../app/lib/notes'
@@ -66,6 +70,10 @@ describe('note presentation helpers', () => {
     expect(formatConfidence(0)).toBe('0%')
     expect(formatConfidence(0.876)).toBe('88%')
     expect(formatConfidence(1)).toBe('100%')
+    expect(confidencePercent(null)).toBeNull()
+    expect(confidencePercent(0.876)).toBe(88)
+    expect(confidencePercent(1.5)).toBe(100)
+    expect(confidencePercent(-0.5)).toBe(0)
 
     expect(formatBeat(0)).toBe('0')
     expect(formatBeat(0.25)).toBe('0.25')
@@ -88,6 +96,13 @@ describe('note presentation helpers', () => {
     expect(noteOriginLabel(makeNote({ editedByUser: true }))).toBe('Edited by you')
     expect(noteReviewLabel(makeNote())).toBe('Unreviewed')
     expect(noteReviewLabel(makeNote({ reviewStatus: 'confirmed' }))).toBe('Confirmed')
+
+    expect(isDetectedBelowThreshold(makeNote({ confidence: 0.2 }), 0.5)).toBe(true)
+    expect(isDetectedBelowThreshold(makeNote({ confidence: 0.5 }), 0.5)).toBe(false)
+    expect(isDetectedBelowThreshold(makeNote(), 0.5)).toBe(false)
+    expect(
+      isDetectedBelowThreshold(makeNote({ source: 'user', confidence: null }), 0.5),
+    ).toBe(false)
   })
 
   it('formats singular and plural counts consistently', () => {
@@ -115,6 +130,9 @@ describe('note presentation helpers', () => {
     ]
 
     expect(countOutOfRangeNotes(notes)).toBe(1)
+    expect(countFlaggedNotes(notes)).toBe(2)
+    expect(hasActiveFlags(notes[0]!)).toBe(true)
+    expect(hasActiveFlags(notes[2]!)).toBe(false)
     expect(notes).toHaveLength(3)
   })
 
@@ -195,6 +213,9 @@ describe('note presentation helpers', () => {
     expect(flagRationale('low-confidence', low, 0.5)).toBe(
       'Detected with 20% confidence, below the 50% review threshold.',
     )
+    expect(
+      flagRationale('low-confidence', makeNote({ confidence: 0.496 }), 0.5),
+    ).toBe('Detected confidence is just below the 50% review threshold.')
     expect(flagRationale('out-of-range', out, 0.5)).toBe(
       'No string and fret in the current tuning can play this pitch, so it has no position.',
     )

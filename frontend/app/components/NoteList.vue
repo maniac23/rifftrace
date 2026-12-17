@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { formatNoteCountLabel } from '~/lib/notes'
+import type { ComponentPublicInstance } from 'vue'
+import {
+  countFlaggedNotes,
+  formatNoteCountLabel,
+  hasActiveFlags,
+} from '~/lib/notes'
 import type { Note } from '~/lib/schemas'
-
-type NoteFilter = 'all' | 'flagged'
 
 const NOTE_FILTER_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'flagged', label: 'Flagged' },
-] as const satisfies readonly { value: NoteFilter; label: string }[]
+] as const
+
+type NoteFilter = (typeof NOTE_FILTER_OPTIONS)[number]['value']
+const ALL_FILTER: NoteFilter = 'all'
+const FLAGGED_FILTER: NoteFilter = 'flagged'
 
 const props = withDefaults(
   defineProps<{
@@ -20,7 +27,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'select-note': [noteId: string] }>()
 
-const listRef = ref<HTMLElement | null>(null)
+const rowElements = new Map<string, HTMLElement>()
 const orderedNotes = computed(() =>
   [...props.notes].sort(
     (first, second) =>
@@ -29,28 +36,32 @@ const orderedNotes = computed(() =>
       first.id.localeCompare(second.id),
   ),
 )
-const flaggedNotesCount = computed(
-  () => props.notes.filter((note) => note.flags.length > 0).length,
-)
+const flaggedNotesCount = computed(() => countFlaggedNotes(props.notes))
 const hasFlaggedNotes = computed(() => flaggedNotesCount.value > 0)
-const activeFilter = ref<NoteFilter>(hasFlaggedNotes.value ? 'flagged' : 'all')
+const activeFilter = ref<NoteFilter>(hasFlaggedNotes.value ? FLAGGED_FILTER : ALL_FILTER)
 const visibleNotes = computed(() =>
-  activeFilter.value === 'flagged'
-    ? orderedNotes.value.filter((note) => note.flags.length > 0)
+  activeFilter.value === FLAGGED_FILTER
+    ? orderedNotes.value.filter((note) => hasActiveFlags(note))
     : orderedNotes.value,
 )
 const selectedNote = computed(
   () => props.notes.find((note) => note.id === props.selectedNoteId) ?? null,
 )
+const filterOptions = computed(() =>
+  NOTE_FILTER_OPTIONS.map((option) => ({
+    ...option,
+    count: option.value === FLAGGED_FILTER ? flaggedNotesCount.value : props.notes.length,
+  })),
+)
 const filterCount = computed(() =>
-  activeFilter.value === 'flagged' ? flaggedNotesCount.value : props.notes.length,
+  activeFilter.value === FLAGGED_FILTER ? flaggedNotesCount.value : props.notes.length,
 )
 
 watch(
   () => props.notes.length,
   (length, previousLength) => {
     if (previousLength === 0 && length > 0) {
-      activeFilter.value = hasFlaggedNotes.value ? 'flagged' : 'all'
+      activeFilter.value = hasFlaggedNotes.value ? FLAGGED_FILTER : ALL_FILTER
     }
   },
 )
@@ -58,21 +69,25 @@ watch(
 watch(
   selectedNote,
   (note) => {
-    if (note && note.flags.length === 0 && activeFilter.value === 'flagged') {
-      activeFilter.value = 'all'
+    if (note && !hasActiveFlags(note) && activeFilter.value === FLAGGED_FILTER) {
+      activeFilter.value = ALL_FILTER
     }
   },
   { immediate: true },
 )
 
+function setRowElement(
+  noteId: string,
+  element: Element | ComponentPublicInstance | null,
+): void {
+  if (element instanceof HTMLElement) rowElements.set(noteId, element)
+  else rowElements.delete(noteId)
+}
+
 function scrollSelectedIntoView(noteId: string): void {
-  const rows = listRef.value?.querySelectorAll<HTMLElement>('[data-testid="note-row"]') ?? []
-  const row = Array.from(rows).find((candidate) => candidate.dataset.noteId === noteId)
-  if (!row || typeof row.scrollIntoView !== 'function') return
-  const shouldReduceMotion =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const row = rowElements.get(noteId)
+  if (!row) return
+  const shouldReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   row.scrollIntoView({
     block: 'nearest',
     behavior: shouldReduceMotion ? 'auto' : 'smooth',
@@ -99,7 +114,7 @@ watch(
         aria-label="Filter notes"
       >
         <button
-          v-for="option in NOTE_FILTER_OPTIONS"
+          v-for="option in filterOptions"
           :key="option.value"
           type="button"
           class="inline-flex h-7 items-center gap-1 rounded-[var(--rt-radius-sm)] px-2 text-[11px] font-medium transition-colors duration-[var(--rt-motion-fast)]"
@@ -113,9 +128,7 @@ watch(
           @click="activeFilter = option.value"
         >
           {{ option.label }}
-          <span class="rt-numeric text-text-muted">
-            {{ option.value === 'flagged' ? flaggedNotesCount : props.notes.length }}
-          </span>
+          <span class="rt-numeric text-text-muted">{{ option.count }}</span>
         </button>
       </div>
       <span class="text-[11px] text-text-muted" data-testid="note-filter-count">
@@ -133,18 +146,22 @@ watch(
 
     <ul
       v-else
-      ref="listRef"
-      class="rt-scrollbar flex max-h-[26rem] min-w-0 flex-col gap-2 overflow-y-auto pr-1"
+      class="rt-scrollbar flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto pr-1"
       aria-label="Project notes"
       data-testid="note-list"
     >
-      <NoteRow
+      <li
         v-for="note in visibleNotes"
         :key="note.id"
-        :note="note"
-        :is-selected="note.id === props.selectedNoteId"
-        @select-note="emit('select-note', note.id)"
-      />
+        :ref="(element) => setRowElement(note.id, element)"
+        class="min-w-0"
+      >
+        <NoteRow
+          :note="note"
+          :is-selected="note.id === props.selectedNoteId"
+          @select-note="emit('select-note', note.id)"
+        />
+      </li>
     </ul>
   </div>
 </template>
