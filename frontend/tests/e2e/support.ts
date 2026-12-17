@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { resolve } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { BACKEND_PORT } from '../../playwright.config'
-import type { Flag, Project } from '../../app/lib/schemas'
+import type { Flag, Note, Project } from '../../app/lib/schemas'
 
 export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 export const SCORE_SURFACE_SELECTOR = '.at-surface'
@@ -90,6 +90,38 @@ export async function stopBackend(child: ChildProcess): Promise<void> {
     child.kill('SIGKILL')
     await once(child, 'exit')
   }
+}
+
+export type ProjectNoteSeed = Pick<Note, 'pitch' | 'startBeat' | 'durationBeats'> & {
+  position?: Pick<NonNullable<Note['position']>, 'string' | 'fret'> & { locked?: boolean }
+}
+
+export async function replaceProjectNotes(
+  page: Page,
+  projectId: string,
+  notes: ProjectNoteSeed[],
+): Promise<Project> {
+  const initialResponse = await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+  expect(initialResponse.ok()).toBe(true)
+  const initialProject = (await initialResponse.json()) as Project
+  for (const existingNote of initialProject.notes) {
+    const deleteResponse = await page.request.delete(
+      `${BACKEND_URL}/api/projects/${projectId}/notes/${existingNote.id}`,
+    )
+    expect(deleteResponse.ok()).toBe(true)
+  }
+
+  for (const note of notes) {
+    const createResponse = await page.request.post(
+      `${BACKEND_URL}/api/projects/${projectId}/notes`,
+      { data: note },
+    )
+    expect(createResponse.ok()).toBe(true)
+  }
+
+  const updatedResponse = await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+  expect(updatedResponse.ok()).toBe(true)
+  return (await updatedResponse.json()) as Project
 }
 
 export async function openProjectInEditorWithPatch(

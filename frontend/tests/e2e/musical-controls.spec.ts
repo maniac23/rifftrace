@@ -8,6 +8,7 @@ import {
   expectMinimumPointerTargets,
   expectScoreRefreshed,
   makeWavBuffer,
+  replaceProjectNotes,
   scoreMarkup,
   startBackend,
   stopBackend,
@@ -41,27 +42,10 @@ test('overrides tempo and time signature with validation, note preservation, and
     const projectId = summaries[0]?.id
     expect(projectId).toBeTruthy()
 
-    const initialProject = (await (
-      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
-    ).json()) as Project
-    for (const existingNote of initialProject.notes) {
-      const deleteResponse = await page.request.delete(
-        `${BACKEND_URL}/api/projects/${projectId}/notes/${existingNote.id}`,
-      )
-      expect(deleteResponse.ok()).toBe(true)
-    }
-
-    const firstNoteResponse = await page.request.post(
-      `${BACKEND_URL}/api/projects/${projectId}/notes`,
-      { data: { pitch: 64, startBeat: 0, durationBeats: 1 } },
-    )
-    expect(firstNoteResponse.ok()).toBe(true)
-    const secondNoteResponse = await page.request.post(
-      `${BACKEND_URL}/api/projects/${projectId}/notes`,
-      { data: { pitch: 60, startBeat: 6, durationBeats: 1 } },
-    )
-    expect(secondNoteResponse.ok()).toBe(true)
-    const baselineProject = (await secondNoteResponse.json()) as Project
+    const baselineProject = await replaceProjectNotes(page, projectId, [
+      { pitch: 64, startBeat: 0, durationBeats: 1 },
+      { pitch: 60, startBeat: 6, durationBeats: 1 },
+    ])
     expect(baselineProject.notes).toHaveLength(2)
     const notesBefore = baselineProject.notes
 

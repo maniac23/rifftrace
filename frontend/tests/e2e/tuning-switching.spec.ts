@@ -7,6 +7,7 @@ import {
   SCORE_SVG_SELECTOR,
   expectScoreRefreshed,
   makeWavBuffer,
+  replaceProjectNotes,
   scoreMarkup,
   startBackend,
   stopBackend,
@@ -36,52 +37,18 @@ test('switches built-in tunings and creates a custom tuning with score and Inspe
     const projectId = summaries[0]?.id
     expect(projectId).toBeTruthy()
 
-    const initialProjectResponse = await page.request.get(
-      `${BACKEND_URL}/api/projects/${projectId}`,
-    )
-    const initialProject = (await initialProjectResponse.json()) as {
-      notes: Array<{ id: string }>
-    }
-    for (const existingNote of initialProject.notes) {
-      const deleteResponse = await page.request.delete(
-        `${BACKEND_URL}/api/projects/${projectId}/notes/${existingNote.id}`,
-      )
-      expect(deleteResponse.ok()).toBe(true)
-    }
-
-    const lockedHighResponse = await page.request.post(
-      `${BACKEND_URL}/api/projects/${projectId}/notes`,
+    const seededProject = await replaceProjectNotes(page, projectId, [
       {
-        data: {
-          pitch: 64,
-          startBeat: 0,
-          durationBeats: 1,
-          position: { string: 6, fret: 24 },
-        },
+        pitch: 64,
+        startBeat: 0,
+        durationBeats: 1,
+        position: { string: 6, fret: 24 },
       },
-    )
-    expect(lockedHighResponse.ok()).toBe(true)
-    const lockedHighProject = (await lockedHighResponse.json()) as {
-      notes: Array<{ id: string; pitch: number }>
-    }
-    const highNoteId = lockedHighProject.notes.find((note) => note.pitch === 64)?.id
+      { pitch: 38, startBeat: 2, durationBeats: 1 },
+    ])
+    const highNoteId = seededProject.notes.find((note) => note.pitch === 64)?.id
     expect(highNoteId).toBeTruthy()
-
-    const lowNoteResponse = await page.request.post(
-      `${BACKEND_URL}/api/projects/${projectId}/notes`,
-      {
-        data: {
-          pitch: 38,
-          startBeat: 2,
-          durationBeats: 1,
-        },
-      },
-    )
-    expect(lowNoteResponse.ok()).toBe(true)
-    const lowNoteProject = (await lowNoteResponse.json()) as {
-      notes: Array<{ id: string; pitch: number }>
-    }
-    const lowNoteId = lowNoteProject.notes.find((note) => note.pitch === 38)?.id
+    const lowNoteId = seededProject.notes.find((note) => note.pitch === 38)?.id
     expect(lowNoteId).toBeTruthy()
 
     await page.reload()

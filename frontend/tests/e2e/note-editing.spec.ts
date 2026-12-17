@@ -7,6 +7,7 @@ import {
   expectMinimumPointerTargets,
   expectScoreRefreshed,
   makeWavBuffer,
+  replaceProjectNotes,
   scoreMarkup,
   startBackend,
   stopBackend,
@@ -40,18 +41,7 @@ test('adds, edits, positions, locks, unlocks, and deletes notes with score refre
     const projectId = summaries[0]?.id
     expect(projectId).toBeTruthy()
 
-    const initialProjectResponse = await page.request.get(
-      `${BACKEND_URL}/api/projects/${projectId}`,
-    )
-    const initialProject = (await initialProjectResponse.json()) as {
-      notes: Array<{ id: string }>
-    }
-    for (const existingNote of initialProject.notes) {
-      const deleteResponse = await page.request.delete(
-        `${BACKEND_URL}/api/projects/${projectId}/notes/${existingNote.id}`,
-      )
-      expect(deleteResponse.ok()).toBe(true)
-    }
+    await replaceProjectNotes(page, projectId, [])
 
     await page.getByTestId('add-note-button').click()
     const row = page.getByTestId('note-row').first()
