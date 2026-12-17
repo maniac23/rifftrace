@@ -6,7 +6,7 @@ RiffTrace converts a short recorded guitar riff into editable guitar tablature a
 
 - **Stage 1, 2 & 3 (complete):** tech stack confirmed, technical documentation and MVP spec written; design system and clickable UI prototype built, validated, refined, and reviewed for the desktop Command Bar ([prototype notes](docs/prototype-notes.md)).
 - **Planning finalized (issue [#9](https://github.com/maniac23/rifftrace/issues/9), complete):** remaining UX and contract edge cases resolved; product spec, data model, API, architecture, ADRs, glossary, and design docs updated and ready for Stage 4 MVP implementation.
-- **Stage 4 (in progress):** MVP implementation with the real audio and MIDI pipeline.
+- **Stage 4 (complete):** MVP implemented with the real audio and MIDI pipeline; all Stage 4 work (#12–#27) is complete and verified with `./scripts/check` and `./scripts/check-e2e`, including cross-browser PDF print validation.
 
 ## Frontend
 
