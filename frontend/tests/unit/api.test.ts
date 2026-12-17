@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  analyzeProject,
   ApiRequestError,
   createNote,
   deleteNote,
@@ -116,6 +117,59 @@ describe('typed API client', () => {
         method: 'PATCH',
         headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ title: 'Renamed riff' }),
+      }),
+    )
+  })
+
+  it('PATCHes analysis thresholds without sending a transcription payload', async () => {
+    const analysis = {
+      onsetThreshold: 0.45,
+      frameThreshold: 0.25,
+      minimumNoteLengthMs: 100,
+      lowConfidenceThreshold: 0.75,
+    }
+    const updatedAnalysis = { ...project.analysis, ...analysis }
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ ...project, analysis: updatedAnalysis }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const updated = await updateProjectSettings('http://api.test', 'proj_1', { analysis })
+
+    expect(updated.analysis).toEqual(updatedAnalysis)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/projects/proj_1',
+      expect.objectContaining({
+        method: 'PATCH',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ analysis }),
+      }),
+    )
+  })
+
+  it('POSTs confirmed analysis re-runs with optional threshold and tempo overrides', async () => {
+    const analysis = {
+      onsetThreshold: 0.4,
+      frameThreshold: 0.2,
+      minimumNoteLengthMs: 90,
+      lowConfidenceThreshold: 0.8,
+    }
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(project), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await analyzeProject('http://api.test', 'proj_1', {
+      analysis,
+      tempo: { bpm: 104, source: 'manual' },
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/projects/proj_1/analyze',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ analysis, tempo: { bpm: 104, source: 'manual' } }),
       }),
     )
   })

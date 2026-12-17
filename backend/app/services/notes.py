@@ -4,6 +4,7 @@ import uuid
 
 from app.errors import ApiError
 from app.models.project import (
+    FlagType,
     Note,
     Position,
     PositionInput,
@@ -76,6 +77,23 @@ def clear_invalid_tuning_locks(notes: list[Note], tuning: Tuning) -> list[Note]:
         else:
             prepared.append(note)
     return prepared
+
+
+def reevaluate_low_confidence_flags(notes: list[Note], threshold: float) -> list[Note]:
+    updated: list[Note] = []
+    for note in notes:
+        other_flags = [flag for flag in note.flags if flag != "low-confidence"]
+        flags: list[FlagType] = []
+        if (
+            note.source == "detected"
+            and note.reviewStatus != "confirmed"
+            and note.confidence is not None
+            and note.confidence < threshold
+        ):
+            flags.append("low-confidence")
+        flags.extend(other_flags)
+        updated.append(note.model_copy(update={"flags": flags}))
+    return updated
 
 
 def rebuild_project_notes(

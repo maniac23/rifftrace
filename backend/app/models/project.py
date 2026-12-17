@@ -273,6 +273,7 @@ class ProjectUpdate(ApiModel):
     tempo: JsonValue = None
     timeSignature: JsonValue = None
     quantization: JsonValue = None
+    analysis: JsonValue = None
 
 
 class ProjectSummary(ApiModel):

@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import {
+  analyzeProject as analyzeProjectRequest,
   ApiRequestError,
   createNote,
   createProject,
@@ -13,6 +14,8 @@ import {
   updateProjectSettings,
   updateProjectTitle,
   updateProjectTuning,
+  type AnalysisSettingsUpdate,
+  type AnalyzeProjectInput,
   type NoteCreateInput,
   type NoteUpdateInput,
   type TuningChangeInput,
@@ -235,6 +238,20 @@ export const useStudioStore = defineStore('studio', () => {
     return updated
   }
 
+  async function updateAnalysisSettings(analysis: AnalysisSettingsUpdate): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await updateProjectSettings(apiBase, projectId, { analysis })
+    applyUpdatedProject(updated)
+    return updated
+  }
+
+  async function rerunAnalysis(input: AnalyzeProjectInput = {}): Promise<Project> {
+    const projectId = requireActiveProjectId()
+    const updated = await analyzeProjectRequest(apiBase, projectId, input)
+    applyUpdatedProject(updated)
+    return updated
+  }
+
   async function addNote(input: NoteCreateInput): Promise<void> {
     const projectId = requireActiveProjectId()
     const previousIds = new Set(activeProject.value?.notes.map((note) => note.id) ?? [])
@@ -354,6 +371,8 @@ export const useStudioStore = defineStore('studio', () => {
     changeTimeSignature,
     changeQuantization,
     quantizeProject,
+    updateAnalysisSettings,
+    rerunAnalysis,
     addNote,
     updateNote,
     deleteNote,

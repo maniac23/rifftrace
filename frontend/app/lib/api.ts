@@ -3,6 +3,7 @@ import {
   errorEnvelopeSchema,
   projectListSchema,
   projectSchema,
+  type AnalysisSettings,
   type Note,
   type Position,
   type Project,
@@ -120,11 +121,22 @@ export async function fetchProject(baseUrl: string, projectId: string): Promise<
   return readProjectResponse(response)
 }
 
+export type AnalysisSettingsUpdate = Pick<
+  AnalysisSettings,
+  'onsetThreshold' | 'frameThreshold' | 'minimumNoteLengthMs' | 'lowConfidenceThreshold'
+>
+
+export type AnalyzeProjectInput = {
+  analysis?: AnalysisSettingsUpdate
+  tempo?: Pick<Tempo, 'bpm'> & { source: 'manual' }
+}
+
 export type ProjectSettingsUpdate = {
   title?: string
   tempo?: Pick<Tempo, 'bpm'> & { source: 'manual' }
   timeSignature?: TimeSignature
   quantization?: QuantizationSettings
+  analysis?: AnalysisSettingsUpdate
 }
 
 export async function updateProjectSettings(
@@ -151,6 +163,22 @@ export async function quantizeProject(
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify(quantization),
+    },
+  )
+  return readProjectResponse(response)
+}
+
+export async function analyzeProject(
+  baseUrl: string,
+  projectId: string,
+  input: AnalyzeProjectInput = {},
+): Promise<Project> {
+  const response = await request(
+    `${baseUrl}/api/projects/${encodeURIComponent(projectId)}/analyze`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
     },
   )
   return readProjectResponse(response)

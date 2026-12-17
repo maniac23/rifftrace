@@ -59,9 +59,9 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
 - `≥1280px`: full layout with the Inspector docked and a single-row 48px Command Bar (`≥1536px` also shows the full FlagSummary in the bar; `1280–1359px` hides the brand wordmark so all controls fit).
 - `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
-- `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Transcription settings panel. There is no blocking desktop-viewport gate.
+- `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Analysis settings panel. There is no blocking desktop-viewport gate.
 
-**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TempoControl`, `TimeSignatureControl`, `QuantizationMenu`, `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the collapsible Analysis/Transcription settings panel are planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19 and the quantization menu in #20 defer the responsive shell behavior.
+**Current implementation status:** the MVP shell currently renders a simplified single-row Command Bar with project identity, the compact `TempoControl`, `TimeSignatureControl`, `QuantizationMenu`, `TuningPicker`, `FlagSummary`, and theme toggle at all widths. The collapsible `AnalysisSettingsPanel` below the score is implemented. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the WaveformPlayer/transport strip, and the responsive Inspector drawer remain planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19, the quantization menu in #20, and the analysis settings panel in #21 defer the responsive shell behavior.
 
 ## 6. Token architecture
 
@@ -83,7 +83,7 @@ Rules:
 | App shell | `AppShell`, `CommandBar` | |
 | Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `UploadDropzone`, `EmptyState` | |
 | Editor | `TablatureViewport`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | `WaveformPlayer`, `TransportControls` |
-| Musical controls | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `TuningPicker`, `CustomTuningDialog` | `CommandBarMusical`, `AnalysisSettingsPanel` |
+| Musical controls | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel` | `CommandBarMusical` |
 | Export | | `ExportMenu` |
 | Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |

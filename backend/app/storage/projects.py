@@ -86,6 +86,9 @@ class ProjectStore:
             raise ApiError("PROJECT_NOT_FOUND")
         return self.projects_dir / project_id
 
+    def audio_path(self, project_id: str, stored_file: str) -> Path:
+        return self._project_dir(project_id) / stored_file
+
     def load_project(self, project_id: str) -> Project:
         project_file = self._project_dir(project_id) / "project.json"
         if not project_file.is_file():

@@ -47,6 +47,7 @@ from app.services.notes import (
     change_project_tuning,
     new_note_id,
     rebuild_project_notes,
+    reevaluate_low_confidence_flags,
     resolve_requested_position,
     snap_edit_timing,
 )
@@ -273,6 +274,47 @@ def _resolve_analysis(raw: str | None) -> AnalysisSettings:
     return _validate_model(AnalysisSettings, merged, "analysis")
 
 
+ANALYSIS_FIELDS = (
+    "onsetThreshold",
+    "frameThreshold",
+    "minimumNoteLengthMs",
+    "lowConfidenceThreshold",
+)
+
+
+def _validate_analysis_update(parsed: Any, current: AnalysisSettings) -> AnalysisSettings:
+    if not isinstance(parsed, dict):
+        raise _validation_error(["analysis: must be an object."])
+    if set(parsed) - set(ANALYSIS_FIELDS):
+        raise _validation_error(["analysis: contains unknown fields."])
+    merged = current.model_dump(exclude={"modelVersion"})
+    merged.update(parsed)
+    return _validate_model(AnalysisSettings, merged, "analysis")
+
+
+def _validate_analyze_payload(
+    payload: Any,
+    current_analysis: AnalysisSettings,
+) -> tuple[AnalysisSettings, Tempo | None]:
+    if payload is None:
+        return current_analysis, None
+    if not isinstance(payload, dict):
+        raise _validation_error(["body: must be a JSON object."])
+    if set(payload) - {"analysis", "tempo"}:
+        raise _validation_error(["body: contains unknown fields."])
+
+    analysis = current_analysis
+    if "analysis" in payload:
+        analysis = _validate_analysis_update(payload["analysis"], current_analysis)
+
+    tempo: Tempo | None = None
+    if "tempo" in payload:
+        if payload["tempo"] is None:
+            raise _validation_error(["tempo: must not be null."])
+        tempo = _validate_tempo_value(payload["tempo"])
+    return analysis, tempo
+
+
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse(
@@ -322,9 +364,69 @@ def update_project(project_id: str, payload: ProjectUpdate, request: Request) ->
         if payload.quantization is None:
             raise _validation_error(["quantization: must not be null."])
         updates["quantization"] = _validate_quantization_value(payload.quantization)
+    if "analysis" in provided:
+        if payload.analysis is None:
+            raise _validation_error(["analysis: must be an object."])
+        resolved_analysis = _validate_analysis_update(payload.analysis, project.analysis)
+        updates["analysis"] = resolved_analysis
 
-    updates["updatedAt"] = _next_updated_at(project.updatedAt)
+    updated_at = _next_updated_at(project.updatedAt)
+    updates["updatedAt"] = updated_at
+    if (
+        "analysis" in provided
+        and resolved_analysis.lowConfidenceThreshold != project.analysis.lowConfidenceThreshold
+    ):
+        updates["notes"] = reevaluate_low_confidence_flags(
+            project.notes,
+            resolved_analysis.lowConfidenceThreshold,
+        )
     updated = project.model_copy(update=updates)
+    store.save_project(updated)
+    return updated
+
+
+@router.post("/projects/{project_id}/analyze", response_model=Project)
+async def analyze_project(
+    project_id: str,
+    request: Request,
+    payload: Annotated[Any | None, Body()] = None,
+) -> Project:
+    store: ProjectStore = request.app.state.store
+    project = store.load_project(project_id)
+    analysis, tempo_override = _validate_analyze_payload(payload, project.analysis)
+    source_path = store.audio_path(project.id, project.audio.storedFile)
+    tempo_detector: TempoDetector = request.app.state.tempo_detector
+    transcriber: Transcriber = request.app.state.transcriber
+
+    try:
+        if tempo_override is not None:
+            resolved_tempo = tempo_override
+        elif project.tempo.source == "manual":
+            resolved_tempo = project.tempo
+        else:
+            resolved_tempo = await run_in_threadpool(tempo_detector, source_path)
+        notes, measures = await run_in_threadpool(
+            analyze_transcription,
+            source_path,
+            transcriber,
+            analysis,
+            resolved_tempo,
+            project.quantization,
+            project.tuning,
+            project.timeSignature,
+        )
+    except Exception:
+        raise ApiError("ANALYSIS_FAILED") from None
+
+    updated = project.model_copy(
+        update={
+            "analysis": analysis,
+            "tempo": resolved_tempo,
+            "notes": notes,
+            "measures": measures,
+            "updatedAt": _next_updated_at(project.updatedAt),
+        }
+    )
     store.save_project(updated)
     return updated
 
