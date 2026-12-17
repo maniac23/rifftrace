@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   beatsToSeconds,
   clampTimeMs,
+  clampTimeToLoopRegion,
   computeBarBeat,
   DRIFT_CORRECTION_MS,
   flagMarkerPercent,
   formatTransportClock,
+  MIN_LOOP_REGION_MS,
+  normalizeLoopRegion,
   shouldCorrectDrift,
 } from '../../app/lib/transport'
 
@@ -41,6 +44,32 @@ describe('transport helpers', () => {
     expect(flagMarkerPercent(2, 240, 2)).toBe(25)
     expect(flagMarkerPercent(2, 120, 0)).toBe(0)
     expect(flagMarkerPercent(100, 120, 1)).toBe(100)
+  })
+
+  it('normalizes session-only loop regions with clamping, ordering, and a minimum length', () => {
+    expect(normalizeLoopRegion(2000, 1000, 4000)).toEqual({
+      startMs: 1000,
+      endMs: 2000,
+    })
+    expect(normalizeLoopRegion(-500, 8000, 4000)).toEqual({
+      startMs: 0,
+      endMs: 4000,
+    })
+    expect(normalizeLoopRegion(500, 500 + MIN_LOOP_REGION_MS - 1, 4000)).toBeNull()
+    expect(normalizeLoopRegion(500, 500 + MIN_LOOP_REGION_MS, 4000)).toEqual({
+      startMs: 500,
+      endMs: 500 + MIN_LOOP_REGION_MS,
+    })
+    expect(normalizeLoopRegion(Number.NaN, 1000, 4000)).toBeNull()
+  })
+
+  it('clamps outside times to the loop region start while keeping inside times', () => {
+    const region = { startMs: 1000, endMs: 2000 }
+    expect(clampTimeToLoopRegion(1500, region)).toBe(1500)
+    expect(clampTimeToLoopRegion(1000, region)).toBe(1000)
+    expect(clampTimeToLoopRegion(500, region)).toBe(1000)
+    expect(clampTimeToLoopRegion(2000, region)).toBe(1000)
+    expect(clampTimeToLoopRegion(1500, null)).toBe(1500)
   })
 
   it('computes 1-based bar and beat labels for 4/4 and compound meters', () => {

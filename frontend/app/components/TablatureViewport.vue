@@ -16,7 +16,10 @@ import {
 import { formatMeasureCountLabel } from '~/lib/notes'
 import type { Project } from '~/lib/schemas'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
-import { TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER } from '~/lib/transport'
+import {
+  TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER,
+  type LoopRegion,
+} from '~/lib/transport'
 import { useTransportStore } from '~/stores/transport'
 import type { SynthTransportEngine } from '~/stores/transport'
 
@@ -413,6 +416,7 @@ function applyTex(): void {
   if (!api) return
   const savedTime = capturePlaybackTime()
   if (savedTime !== null) pendingPlaybackTime = savedTime
+  transport.expectPausedSynthPosition(savedTime ?? transport.currentTimeMs)
   renderError.value = null
   try {
     api.tex(texResult.value.tex)
@@ -497,12 +501,42 @@ async function initApi(): Promise<void> {
       setLooping: (looping) => {
         instance.isLooping = looping
       },
+      setPlaybackRange: (range: LoopRegion | null) => {
+        if (!range) {
+          instance.playbackRange = null
+          return
+        }
+        const endTime = instance.endTime
+        const endTick = instance.endTick
+        if (
+          !Number.isFinite(endTime) ||
+          endTime <= 0 ||
+          !Number.isFinite(endTick) ||
+          endTick <= 0
+        ) {
+          instance.playbackRange = null
+          return
+        }
+        const startTick = Math.max(
+          0,
+          Math.min(endTick, Math.round((range.startMs / endTime) * endTick)),
+        )
+        const endRangeTick = Math.max(
+          startTick + 1,
+          Math.min(endTick, Math.round((range.endMs / endTime) * endTick)),
+        )
+        instance.playbackRange =
+          startTick < endRangeTick
+            ? { startTick, endTick: endRangeTick }
+            : null
+      },
       setMuted: (muted) => {
         instance.masterVolume = muted ? 0 : 1
       },
     }
     synthAdapter = adapter
     transport.registerSynth(adapter)
+    transport.expectPausedSynthPosition(savedTime ?? 0)
     instance.playerReady.on(() => {
       if (api !== instance) return
       transport.markSynthReady()
@@ -578,10 +612,67 @@ watch(
   },
 )
 
+function revealSelectedNote(): void {
+  const rect = annotations.value.selectedRect
+  const hostElement = host.value
+  if (!rect || !hostElement) return
+  const shouldReduceMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior: ScrollBehavior = shouldReduceMotion ? 'auto' : 'smooth'
+  const horizontalScroller = scrollContainer.value
+  if (horizontalScroller) {
+    const margin = 24
+    const viewportLeft = horizontalScroller.scrollLeft
+    const viewportRight = viewportLeft + horizontalScroller.clientWidth
+    if (
+      rect.left < viewportLeft + margin ||
+      rect.left + rect.width > viewportRight - margin
+    ) {
+      const targetLeft = Math.max(
+        0,
+        Math.min(
+          rect.left - horizontalScroller.clientWidth / 2 + rect.width / 2,
+          Math.max(0, horizontalScroller.scrollWidth - horizontalScroller.clientWidth),
+        ),
+      )
+      horizontalScroller.scrollTo({ left: targetLeft, behavior })
+    }
+  }
+  const verticalScroller = horizontalScroller?.closest<HTMLElement>(
+    '[data-testid="editor-scroll"]',
+  )
+  if (!verticalScroller) return
+  const hostRect = hostElement.getBoundingClientRect()
+  const scrollerRect = verticalScroller.getBoundingClientRect()
+  const hostContentTop = hostRect.top - scrollerRect.top + verticalScroller.scrollTop
+  const selectionTop = hostContentTop + rect.top
+  const selectionBottom = selectionTop + rect.height
+  const viewportTop = verticalScroller.scrollTop
+  const viewportBottom = viewportTop + verticalScroller.clientHeight
+  const margin = 16
+  if (
+    selectionTop >= viewportTop + margin &&
+    selectionBottom <= viewportBottom - margin
+  ) {
+    return
+  }
+  let target = verticalScroller.scrollTop
+  if (selectionTop < viewportTop + margin) {
+    target = selectionTop - margin
+  } else if (selectionBottom > viewportBottom - margin) {
+    target = selectionBottom - verticalScroller.clientHeight + margin
+  }
+  const maxScroll = Math.max(0, verticalScroller.scrollHeight - verticalScroller.clientHeight)
+  verticalScroller.scrollTo({ top: Math.max(0, Math.min(target, maxScroll)), behavior })
+}
+
 watch(
   () => props.selectedNoteId,
   () => {
-    if (isShowingAnnotations.value) updateAnnotations()
+    if (!isShowingAnnotations.value) return
+    updateAnnotations()
+    void nextTick(revealSelectedNote)
   },
 )
 

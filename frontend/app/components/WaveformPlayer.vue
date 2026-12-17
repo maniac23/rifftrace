@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WaveSurfer from 'wavesurfer.js'
-import { Volume2, VolumeX } from 'lucide-vue-next'
+import { Pencil, Repeat, Volume2, VolumeX, X } from 'lucide-vue-next'
 import type { Project } from '~/lib/schemas'
 import { projectAudioUrl } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
 import { FLAG_LABELS, formatBeat, hasActiveFlags } from '~/lib/notes'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
-import { flagMarkerPercent, formatTransportClock } from '~/lib/transport'
+import {
+  flagMarkerPercent,
+  formatTransportClock,
+  MIN_LOOP_REGION_MS,
+  type LoopRegion,
+} from '~/lib/transport'
 import { useTransportStore, type WaveformMirror } from '~/stores/transport'
 
 const props = defineProps<{ project: Project }>()
@@ -18,6 +23,7 @@ const config = useRuntimeConfig()
 const apiBase = String(config.public.apiBase).replace(/\/$/, '')
 
 const container = ref<HTMLDivElement | null>(null)
+const waveformArea = ref<HTMLDivElement | null>(null)
 const isLoading = ref(true)
 const isReady = ref(false)
 const audioError = ref<string | null>(null)
@@ -25,11 +31,22 @@ const waveformDurationSec = ref(0)
 const waveformTimeSec = ref(0)
 const isWaveformPlaying = ref(false)
 const isWaveformMuted = ref(false)
+const isDrawingLoop = ref(false)
+const draftStartMs = ref<number | null>(null)
+const draftEndMs = ref<number | null>(null)
+
+interface LoopDragState {
+  kind: 'draw' | 'start' | 'end'
+  pointerId: number
+  anchorMs: number
+  region: LoopRegion | null
+}
 
 let wavesurfer: WaveSurfer | null = null
 let mirror: WaveformMirror | null = null
 let isMounted = false
 let stopThemeObserver: (() => void) | null = null
+let activeDrag: LoopDragState | null = null
 
 const durationSeconds = computed(() => {
   if (waveformDurationSec.value > 0) return waveformDurationSec.value
@@ -45,6 +62,48 @@ const audioErrorText = computed(() =>
 const muteLabel = computed(() =>
   transport.isSourceMuted ? 'Unmute Source Audio' : 'Mute Source Audio',
 )
+
+const loopRegionStyle = computed(() => {
+  const region = transport.loopRegion
+  const totalMs = durationSeconds.value * 1000
+  if (!region || totalMs <= 0) return null
+  return {
+    left: `${(region.startMs / totalMs) * 100}%`,
+    width: `${((region.endMs - region.startMs) / totalMs) * 100}%`,
+  }
+})
+const loopStartPercent = computed(() => {
+  const region = transport.loopRegion
+  const totalMs = durationSeconds.value * 1000
+  if (!region || totalMs <= 0) return 0
+  return (region.startMs / totalMs) * 100
+})
+const loopEndPercent = computed(() => {
+  const region = transport.loopRegion
+  const totalMs = durationSeconds.value * 1000
+  if (!region || totalMs <= 0) return 100
+  return (region.endMs / totalMs) * 100
+})
+const draftRegionStyle = computed(() => {
+  const totalMs = durationSeconds.value * 1000
+  if (
+    !isDrawingLoop.value ||
+    draftStartMs.value === null ||
+    draftEndMs.value === null ||
+    totalMs <= 0
+  ) {
+    return null
+  }
+  return {
+    left: `${(draftStartMs.value / totalMs) * 100}%`,
+    width: `${((draftEndMs.value - draftStartMs.value) / totalMs) * 100}%`,
+  }
+})
+const loopRegionSummary = computed(() => {
+  const region = transport.loopRegion
+  if (!region) return 'No loop region'
+  return `Loop ${formatTransportClock(region.startMs)}–${formatTransportClock(region.endMs)}`
+})
 
 const markerFlags = computed(() => {
   const bpm = props.project.tempo.bpm
@@ -86,6 +145,171 @@ function seekWaveformTo(seconds: number): void {
   const clamped = Math.max(0, Math.min(seconds, durationSeconds.value))
   waveformTimeSec.value = clamped
   transport.seekFromWaveform(clamped)
+}
+
+function toggleDrawLoop(): void {
+  if (!isReady.value) return
+  isDrawingLoop.value = !isDrawingLoop.value
+  draftStartMs.value = null
+  draftEndMs.value = null
+  activeDrag = null
+}
+
+function positionToMs(clientX: number): number {
+  const rect = waveformArea.value?.getBoundingClientRect()
+  if (!rect || rect.width <= 0) return 0
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+  return ratio * durationSeconds.value * 1000
+}
+
+function capturePointer(event: PointerEvent): void {
+  const target = event.currentTarget
+  if (target instanceof HTMLElement) target.setPointerCapture(event.pointerId)
+}
+
+function handleDrawPointerDown(event: PointerEvent): void {
+  if (!isDrawingLoop.value || !isReady.value || durationSeconds.value <= 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  const startMs = positionToMs(event.clientX)
+  activeDrag = {
+    kind: 'draw',
+    pointerId: event.pointerId,
+    anchorMs: startMs,
+    region: null,
+  }
+  draftStartMs.value = startMs
+  draftEndMs.value = startMs
+  capturePointer(event)
+}
+
+function updateDrawDraft(clientX: number): void {
+  if (!activeDrag || activeDrag.kind !== 'draw') return
+  const currentMs = positionToMs(clientX)
+  draftStartMs.value = Math.min(activeDrag.anchorMs, currentMs)
+  draftEndMs.value = Math.max(activeDrag.anchorMs, currentMs)
+}
+
+function handleDrawPointerMove(event: PointerEvent): void {
+  if (!activeDrag || activeDrag.kind !== 'draw' || activeDrag.pointerId !== event.pointerId) {
+    return
+  }
+  updateDrawDraft(event.clientX)
+}
+
+function handleDrawPointerUp(event: PointerEvent): void {
+  if (!activeDrag || activeDrag.kind !== 'draw' || activeDrag.pointerId !== event.pointerId) {
+    return
+  }
+  updateDrawDraft(event.clientX)
+  const totalMs = durationSeconds.value * 1000
+  let startMs = draftStartMs.value ?? activeDrag.anchorMs
+  let endMs = draftEndMs.value ?? activeDrag.anchorMs
+  if (endMs - startMs < MIN_LOOP_REGION_MS) {
+    const centerMs = activeDrag.anchorMs
+    startMs = Math.max(0, Math.min(centerMs - MIN_LOOP_REGION_MS / 2, totalMs - MIN_LOOP_REGION_MS))
+    endMs = Math.min(totalMs, startMs + MIN_LOOP_REGION_MS)
+  }
+  activeDrag = null
+  draftStartMs.value = null
+  draftEndMs.value = null
+  isDrawingLoop.value = false
+  if (endMs - startMs >= MIN_LOOP_REGION_MS) {
+    transport.setLoopRegion(startMs, endMs)
+  }
+}
+
+function handleDrawPointerCancel(event: PointerEvent): void {
+  if (!activeDrag || activeDrag.kind !== 'draw' || activeDrag.pointerId !== event.pointerId) {
+    return
+  }
+  activeDrag = null
+  draftStartMs.value = null
+  draftEndMs.value = null
+}
+
+function beginRegionResize(side: 'start' | 'end', event: PointerEvent): void {
+  const region = transport.loopRegion
+  if (!region || !isReady.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  activeDrag = {
+    kind: side,
+    pointerId: event.pointerId,
+    anchorMs: positionToMs(event.clientX),
+    region: { ...region },
+  }
+  capturePointer(event)
+}
+
+function updateRegionResize(event: PointerEvent): void {
+  if (!activeDrag || activeDrag.kind === 'draw' || activeDrag.pointerId !== event.pointerId) {
+    return
+  }
+  const region = activeDrag.region
+  if (!region) return
+  const totalMs = durationSeconds.value * 1000
+  const pointerMs = positionToMs(event.clientX)
+  if (activeDrag.kind === 'start') {
+    const nextStart = Math.max(
+      0,
+      Math.min(pointerMs, region.endMs - MIN_LOOP_REGION_MS),
+    )
+    transport.setLoopRegion(nextStart, region.endMs)
+    return
+  }
+  const nextEnd = Math.min(
+    totalMs,
+    Math.max(pointerMs, region.startMs + MIN_LOOP_REGION_MS),
+  )
+  transport.setLoopRegion(region.startMs, nextEnd)
+}
+
+function endRegionResize(event: PointerEvent): void {
+  if (!activeDrag || activeDrag.kind === 'draw' || activeDrag.pointerId !== event.pointerId) {
+    return
+  }
+  updateRegionResize(event)
+  activeDrag = null
+}
+
+function handleRegionKeydown(side: 'start' | 'end', event: KeyboardEvent): void {
+  const region = transport.loopRegion
+  if (!region) return
+  const totalMs = durationSeconds.value * 1000
+  const stepMs = event.shiftKey ? 1000 : 100
+  let nextStart = region.startMs
+  let nextEnd = region.endMs
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      if (side === 'start') nextStart -= stepMs
+      else nextEnd -= stepMs
+      break
+    case 'ArrowRight':
+    case 'ArrowUp':
+      if (side === 'start') nextStart += stepMs
+      else nextEnd += stepMs
+      break
+    case 'Home':
+      if (side === 'start') nextStart = 0
+      else nextEnd = region.startMs + MIN_LOOP_REGION_MS
+      break
+    case 'End':
+      if (side === 'start') nextStart = region.endMs - MIN_LOOP_REGION_MS
+      else nextEnd = totalMs
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  if (side === 'start') {
+    nextStart = Math.max(0, Math.min(nextStart, region.endMs - MIN_LOOP_REGION_MS))
+  } else {
+    nextEnd = Math.min(totalMs, Math.max(nextEnd, region.startMs + MIN_LOOP_REGION_MS))
+  }
+  transport.setLoopRegion(nextStart, nextEnd)
 }
 
 function handleWaveformKeydown(event: KeyboardEvent): void {
@@ -139,6 +363,10 @@ async function initWaveform(): Promise<void> {
   isLoading.value = true
   waveformTimeSec.value = 0
   waveformDurationSec.value = 0
+  isDrawingLoop.value = false
+  draftStartMs.value = null
+  draftEndMs.value = null
+  activeDrag = null
   await nextTick()
   if (!isMounted || !container.value) return
 
@@ -276,6 +504,10 @@ onBeforeUnmount(() => {
     :data-source-muted="transport.isSourceMuted"
     :data-waveform-muted="isWaveformMuted"
     :data-marker-count="markerFlags.length"
+    :data-has-loop-region="transport.loopRegion ? 'true' : 'false'"
+    :data-loop-start-ms="transport.loopRegion ? Math.round(transport.loopRegion.startMs) : ''"
+    :data-loop-end-ms="transport.loopRegion ? Math.round(transport.loopRegion.endMs) : ''"
+    :data-looping="transport.isLooping"
   >
     <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2">
@@ -313,7 +545,7 @@ onBeforeUnmount(() => {
       </Button>
     </ErrorBanner>
 
-    <div v-else class="relative">
+    <div v-else ref="waveformArea" class="relative">
       <div
         ref="container"
         class="rt-waveform relative h-[72px] w-full cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-focus)]"
@@ -327,9 +559,100 @@ onBeforeUnmount(() => {
         :aria-valuetext="formatTransportClock(waveformTimeSec * 1000)"
         @keydown="handleWaveformKeydown"
       />
+
+      <div
+        v-if="loopRegionStyle && transport.loopRegion"
+        class="pointer-events-none absolute inset-y-0 z-10"
+        :style="loopRegionStyle"
+        data-testid="loop-region"
+        :data-enabled="transport.isLooping"
+        :data-start-ms="Math.round(transport.loopRegion.startMs)"
+        :data-end-ms="Math.round(transport.loopRegion.endMs)"
+        aria-hidden="true"
+      >
+        <div
+          class="absolute inset-0 border-x-2 transition-colors duration-[var(--rt-motion-fast)]"
+          :class="
+            transport.isLooping
+              ? 'border-accent bg-accent/20'
+              : 'border-dashed border-border-strong bg-border-strong/15'
+          "
+        />
+        <span
+          class="absolute left-1 top-1 rounded-[var(--rt-radius-xs)] bg-surface-overlay/90 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-secondary"
+        >
+          Loop
+        </span>
+      </div>
+
+      <div
+        v-if="draftRegionStyle"
+        class="pointer-events-none absolute inset-y-0 z-20 border-x-2 border-dashed border-accent bg-accent/10"
+        :style="draftRegionStyle"
+        data-testid="loop-region-draft"
+        aria-hidden="true"
+      />
+
+      <div
+        v-if="transport.loopRegion"
+        class="absolute inset-y-0 z-30 w-6 -translate-x-1/2 cursor-ew-resize touch-none rounded-[var(--rt-radius-sm)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-focus)]"
+        :style="{ left: `${loopStartPercent}%` }"
+        role="slider"
+        tabindex="0"
+        aria-label="Loop Region start"
+        :aria-valuemin="0"
+        :aria-valuemax="durationSeconds"
+        :aria-valuenow="transport.loopRegion.startMs / 1000"
+        :aria-valuetext="formatTransportClock(transport.loopRegion.startMs)"
+        data-testid="loop-region-start"
+        @pointerdown="beginRegionResize('start', $event)"
+        @pointermove="updateRegionResize"
+        @pointerup="endRegionResize"
+        @pointercancel="endRegionResize"
+        @keydown="handleRegionKeydown('start', $event)"
+      >
+        <span
+          class="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent shadow-[0_0_0_1px_var(--rt-surface-raised)]"
+        />
+      </div>
+
+      <div
+        v-if="transport.loopRegion"
+        class="absolute inset-y-0 z-30 w-6 -translate-x-1/2 cursor-ew-resize touch-none rounded-[var(--rt-radius-sm)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-focus)]"
+        :style="{ left: `${loopEndPercent}%` }"
+        role="slider"
+        tabindex="0"
+        aria-label="Loop Region end"
+        :aria-valuemin="0"
+        :aria-valuemax="durationSeconds"
+        :aria-valuenow="transport.loopRegion.endMs / 1000"
+        :aria-valuetext="formatTransportClock(transport.loopRegion.endMs)"
+        data-testid="loop-region-end"
+        @pointerdown="beginRegionResize('end', $event)"
+        @pointermove="updateRegionResize"
+        @pointerup="endRegionResize"
+        @pointercancel="endRegionResize"
+        @keydown="handleRegionKeydown('end', $event)"
+      >
+        <span
+          class="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent shadow-[0_0_0_1px_var(--rt-surface-raised)]"
+        />
+      </div>
+
+      <div
+        v-if="isDrawingLoop"
+        class="absolute inset-0 z-40 cursor-crosshair touch-none"
+        data-testid="loop-region-draw-overlay"
+        aria-label="Drag across the waveform to set a Loop Region"
+        @pointerdown="handleDrawPointerDown"
+        @pointermove="handleDrawPointerMove"
+        @pointerup="handleDrawPointerUp"
+        @pointercancel="handleDrawPointerCancel"
+      />
+
       <div
         v-if="markerFlags.length"
-        class="pointer-events-none absolute inset-0"
+        class="pointer-events-none absolute inset-0 z-30"
         data-testid="waveform-flag-markers"
       >
         <button
@@ -350,14 +673,61 @@ onBeforeUnmount(() => {
       </div>
       <div
         v-if="isLoading"
-        class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-md bg-[var(--rt-surface-sunken)]/60 text-xs text-[var(--rt-text-muted)]"
+        class="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-md bg-[var(--rt-surface-sunken)]/60 text-xs text-[var(--rt-text-muted)]"
         data-testid="waveform-loading"
       >
         Loading waveform…
       </div>
     </div>
+
+    <div
+      v-if="!audioError"
+      class="mt-3 flex flex-wrap items-center gap-2"
+      data-testid="loop-region-controls"
+    >
+      <Button
+        variant="secondary"
+        size="sm"
+        :pressed="isDrawingLoop"
+        :disabled="!isReady || durationSeconds <= 0"
+        data-testid="loop-region-draw-toggle"
+        @click="toggleDrawLoop"
+      >
+        <Icon :icon="isDrawingLoop ? X : Pencil" :size="16" />
+        {{ isDrawingLoop ? 'Cancel loop draw' : 'Draw loop region' }}
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        :pressed="transport.isLooping"
+        :disabled="!transport.isSynthReady"
+        data-testid="waveform-loop-toggle"
+        @click="transport.toggleLooping"
+      >
+        <Icon :icon="Repeat" :size="16" />
+        {{ transport.isLooping ? 'Loop enabled' : 'Loop disabled' }}
+      </Button>
+      <Button
+        v-if="transport.loopRegion"
+        variant="ghost"
+        size="sm"
+        data-testid="loop-region-clear"
+        @click="transport.clearLoopRegion"
+      >
+        <Icon :icon="X" :size="16" />
+        Clear loop region
+      </Button>
+      <span
+        class="rt-numeric text-xs text-[var(--rt-text-muted)]"
+        role="status"
+        aria-live="polite"
+        data-testid="loop-region-summary"
+        :data-has-loop-region="transport.loopRegion ? 'true' : 'false'"
+      >{{ loopRegionSummary }}</span>
+    </div>
     <p v-if="!audioError" class="mt-2 text-xs text-[var(--rt-text-muted)]">
-      Click or drag the waveform to seek. Flag markers follow the project Tempo.
+      Click or drag the waveform to seek. Flag markers follow the project Tempo. Use Draw loop
+      region, then drag across the waveform to set a session-only range.
     </p>
   </section>
 </template>

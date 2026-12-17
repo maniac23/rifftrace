@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import type { LoopRegion } from '~/lib/transport'
 import {
   useTransportStore,
   type SynthTransportEngine,
@@ -11,8 +12,15 @@ function makeSynth(durationMs = 4000): SynthTransportEngine & {
   tick: number
   muted: boolean
   looping: boolean
+  playbackRange: LoopRegion | null
 } {
-  const state = { timeMs: 0, tick: 0, muted: false, looping: false }
+  const state = {
+    timeMs: 0,
+    tick: 0,
+    muted: false,
+    looping: false,
+    playbackRange: null as LoopRegion | null,
+  }
   return {
     get timeMs() {
       return state.timeMs
@@ -38,6 +46,15 @@ function makeSynth(durationMs = 4000): SynthTransportEngine & {
     set looping(value: boolean) {
       state.looping = value
     },
+    get playbackRange() {
+      return state.playbackRange
+    },
+    set playbackRange(value: LoopRegion | null) {
+      state.playbackRange = value
+    },
+    setPlaybackRange: vi.fn((range: LoopRegion | null) => {
+      state.playbackRange = range
+    }),
     play: vi.fn(() => true),
     pause: vi.fn(),
     stop: vi.fn(),
@@ -196,6 +213,139 @@ describe('transport store', () => {
     expect(synth.muted).toBe(false)
     expect(transport.isSourceMuted).toBe(true)
     expect(waveform.muted).toBe(true)
+  })
+
+  it('applies loop regions to the synth, clamps outside seeking, and clears on project switch', () => {
+    const transport = useTransportStore()
+    const synth = makeSynth()
+    const waveform = makeWaveform()
+    transport.registerSynth(synth)
+    transport.registerWaveform(waveform)
+    transport.markSynthReady()
+
+    expect(transport.isLooping).toBe(false)
+    expect(transport.loopRegion).toBeNull()
+    transport.setLoopRegion(1000, 2000)
+    expect(transport.loopRegion).toEqual({ startMs: 1000, endMs: 2000 })
+    expect(synth.playbackRange).toBeNull()
+    expect(synth.looping).toBe(false)
+
+    transport.toggleLooping()
+    expect(transport.isLooping).toBe(true)
+    expect(synth.looping).toBe(true)
+    expect(synth.playbackRange).toEqual({ startMs: 1000, endMs: 2000 })
+    expect(transport.currentTimeMs).toBe(1000)
+    expect(waveform.timeSec).toBe(1)
+
+    transport.seekFromWaveform(1.5)
+    expect(transport.currentTimeMs).toBe(1500)
+    expect(synth.timeMs).toBe(1500)
+    expect(waveform.timeSec).toBe(1.5)
+
+    transport.seekFromWaveform(2.75)
+    expect(transport.currentTimeMs).toBe(1000)
+    expect(synth.timeMs).toBe(1000)
+    expect(waveform.timeSec).toBe(1)
+
+    transport.skipToStart()
+    expect(transport.currentTimeMs).toBe(1000)
+    expect(synth.timeMs).toBe(1000)
+
+    transport.setLoopRegion(2500, 3500)
+    expect(synth.playbackRange).toEqual({ startMs: 2500, endMs: 3500 })
+    expect(transport.currentTimeMs).toBe(2500)
+
+    transport.bindProject('another-project')
+    expect(transport.loopRegion).toBeNull()
+    expect(transport.isLooping).toBe(false)
+    expect(synth.playbackRange).toBeNull()
+    expect(synth.looping).toBe(false)
+
+    transport.setLoopRegion(500, 1500)
+    transport.toggleLooping()
+    transport.clearLoopRegion()
+    expect(transport.loopRegion).toBeNull()
+    expect(transport.isLooping).toBe(false)
+    expect(synth.playbackRange).toBeNull()
+    expect(synth.looping).toBe(false)
+  })
+
+  it('steps one beat per beat from the current tick and resolves loop wraps into waveform sync', () => {
+    const transport = useTransportStore()
+    const synth = makeSynth()
+    const waveform = makeWaveform()
+    transport.registerSynth(synth)
+    transport.registerWaveform(waveform)
+    transport.markSynthReady()
+
+    transport.stepBeat(1, 120)
+    expect(synth.tick).toBe(960)
+    transport.stepBeat(-1, 120)
+    expect(synth.tick).toBe(0)
+
+    transport.setLoopRegion(500, 1500)
+    transport.setLooping(true)
+    transport.setLooping(false)
+    transport.play()
+    waveform.timeSec = 1.4
+    vi.mocked(waveform.setTimeSec).mockClear()
+    transport.handleSynthPosition({
+      currentTimeMs: 500,
+      durationMs: 4000,
+      currentTick: 960,
+    })
+    expect(waveform.setTimeSec).toHaveBeenCalledWith(0.5)
+  })
+
+  it('ignores stale paused seek echoes after an explicit transport seek', () => {
+    const transport = useTransportStore()
+    const synth = makeSynth()
+    transport.registerSynth(synth)
+    transport.markSynthReady()
+
+    transport.skipToStart()
+    transport.handleSynthPosition({
+      currentTimeMs: 500,
+      durationMs: 4000,
+      currentTick: 960,
+      isSeek: true,
+    })
+    expect(transport.currentTimeMs).toBe(0)
+    expect(transport.currentTick).toBe(0)
+
+    transport.seekToMs(1000)
+    transport.handleSynthPosition({
+      currentTimeMs: 0,
+      durationMs: 4000,
+      currentTick: 0,
+      isSeek: true,
+    })
+    expect(transport.currentTimeMs).toBe(1000)
+
+    transport.handleSynthPosition({
+      currentTimeMs: 1000,
+      durationMs: 4000,
+      currentTick: 1920,
+      isSeek: true,
+    })
+    expect(transport.currentTimeMs).toBe(1000)
+    expect(transport.currentTick).toBe(1920)
+
+    transport.handleSynthPosition({
+      currentTimeMs: 200,
+      durationMs: 4000,
+      currentTick: 384,
+      isSeek: true,
+    })
+    expect(transport.currentTimeMs).toBe(1000)
+
+    transport.play()
+    transport.handleSynthPosition({
+      currentTimeMs: 1200,
+      durationMs: 4000,
+      currentTick: 2304,
+    })
+    expect(transport.currentTimeMs).toBe(1200)
   })
 
   it('resets playing state on synth teardown and avoids repeated waveform seeks past audio end', () => {

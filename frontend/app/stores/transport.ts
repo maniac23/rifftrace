@@ -3,10 +3,15 @@ import { defineStore } from 'pinia'
 import type { TimeSignature } from '~/lib/schemas'
 import {
   clampTimeMs,
+  clampTimeToLoopRegion,
   computeBarBeat,
   DRIFT_CORRECTION_MS,
+  normalizeLoopRegion,
+  SEEK_ECHO_TOLERANCE_MS,
+  SEEK_ECHO_TOLERANCE_TICKS,
   shouldCorrectDrift,
   TICKS_PER_QUARTER,
+  type LoopRegion,
 } from '~/lib/transport'
 
 export interface SynthTransportEngine {
@@ -19,6 +24,7 @@ export interface SynthTransportEngine {
   getTick(): number
   setTickPosition(tick: number): void
   setLooping(looping: boolean): void
+  setPlaybackRange?(range: LoopRegion | null): void
   setMuted(muted: boolean): void
 }
 
@@ -42,6 +48,7 @@ export interface SynthPositionUpdate {
 export const useTransportStore = defineStore('transport', () => {
   const isPlaying = ref(false)
   const isLooping = ref(false)
+  const loopRegion = ref<LoopRegion | null>(null)
   const isSynthMuted = ref(false)
   const isSourceMuted = ref(false)
   const isSynthReady = ref(false)
@@ -55,6 +62,7 @@ export const useTransportStore = defineStore('transport', () => {
   let waveform: WaveformMirror | null = null
   let activeProjectId: string | null = null
   let isWaveformPlayPending = false
+  let pendingPausedSeek: { timeMs: number | null; tick: number | null } | null = null
 
   const currentBeat = computed(() => currentTick.value / TICKS_PER_QUARTER)
   const barBeat = computed(() => computeBarBeat(currentBeat.value, timeSignature.value))
@@ -64,11 +72,14 @@ export const useTransportStore = defineStore('transport', () => {
     activeProjectId = projectId
     isPlaying.value = false
     isLooping.value = false
+    loopRegion.value = null
     isSynthMuted.value = false
     isSourceMuted.value = false
     currentTimeMs.value = 0
     durationMs.value = 0
     currentTick.value = 0
+    pendingPausedSeek = null
+    synth?.setPlaybackRange?.(null)
     synth?.setLooping(false)
     synth?.setMuted(false)
     waveform?.setMuted(false)
@@ -130,9 +141,11 @@ export const useTransportStore = defineStore('transport', () => {
 
   function registerSynth(engine: SynthTransportEngine): void {
     synth = engine
+    pendingPausedSeek = null
     isSynthReady.value = false
     const endTime = engine.getDurationMs()
     if (Number.isFinite(endTime) && endTime > 0) durationMs.value = endTime
+    engine.setPlaybackRange?.(isLooping.value ? loopRegion.value : null)
     engine.setLooping(isLooping.value)
     engine.setMuted(isSynthMuted.value)
   }
@@ -140,6 +153,7 @@ export const useTransportStore = defineStore('transport', () => {
   function unregisterSynth(engine: SynthTransportEngine): void {
     if (synth !== engine) return
     synth = null
+    pendingPausedSeek = null
     isSynthReady.value = false
     isPlaying.value = false
     isWaveformPlayPending = false
@@ -148,6 +162,12 @@ export const useTransportStore = defineStore('transport', () => {
 
   function markSynthReady(): void {
     isSynthReady.value = true
+  }
+
+  function expectPausedSynthPosition(timeMs: number): void {
+    if (isPlaying.value) return
+    const safeTime = Number.isFinite(timeMs) ? Math.max(0, timeMs) : 0
+    pendingPausedSeek = { timeMs: safeTime, tick: null }
   }
 
   function registerWaveform(mirror: WaveformMirror): void {
@@ -165,25 +185,55 @@ export const useTransportStore = defineStore('transport', () => {
     isWaveformPlayPending = false
   }
 
+  function matchesPendingPausedSeek(update: SynthPositionUpdate): boolean {
+    if (!pendingPausedSeek) return true
+    const isMatchingTime =
+      pendingPausedSeek.timeMs !== null &&
+      Math.abs(update.currentTimeMs - pendingPausedSeek.timeMs) <= SEEK_ECHO_TOLERANCE_MS
+    const isMatchingTick =
+      pendingPausedSeek.tick !== null &&
+      Math.abs(update.currentTick - pendingPausedSeek.tick) <= SEEK_ECHO_TOLERANCE_TICKS
+    return isMatchingTime || isMatchingTick
+  }
+
   function handleSynthPosition(update: SynthPositionUpdate): void {
+    // alphaTab emits asynchronous seek echoes and snaps to the beat start when pausing.
+    // While paused with an explicit seek pending, only matching updates may win.
+    if (
+      !isPlaying.value &&
+      synth &&
+      isSynthReady.value &&
+      pendingPausedSeek !== null &&
+      !matchesPendingPausedSeek(update)
+    ) {
+      return
+    }
+    const previousTimeMs = currentTimeMs.value
     if (Number.isFinite(update.durationMs) && update.durationMs >= 0) {
       durationMs.value = update.durationMs
     }
     currentTimeMs.value = clampToDuration(update.currentTimeMs)
     if (Number.isFinite(update.currentTick)) currentTick.value = update.currentTick
-    syncWaveformToSynth(Boolean(update.isSeek) || !isPlaying.value)
+    const isLoopWrap =
+      isPlaying.value &&
+      isLooping.value &&
+      loopRegion.value !== null &&
+      previousTimeMs > update.currentTimeMs + DRIFT_CORRECTION_MS
+    syncWaveformToSynth(Boolean(update.isSeek) || isLoopWrap || !isPlaying.value)
   }
 
   function handleSynthStateChanged(playing: boolean, stopped: boolean): void {
     isPlaying.value = playing
     if (playing) {
+      pendingPausedSeek = null
       syncWaveformToSynth(true)
       return
     }
     waveform?.pause()
-    if (stopped) {
+    if (stopped && pendingPausedSeek === null) {
       currentTimeMs.value = 0
       currentTick.value = 0
+      pendingPausedSeek = { timeMs: 0, tick: null }
       waveform?.setTimeSec(0)
     }
   }
@@ -191,6 +241,7 @@ export const useTransportStore = defineStore('transport', () => {
   function play(): boolean {
     if (!synth || !isSynthReady.value) return false
     if (isPlaying.value) return true
+    pendingPausedSeek = null
     const isStarted = synth.play()
     if (isStarted) {
       isPlaying.value = true
@@ -218,38 +269,67 @@ export const useTransportStore = defineStore('transport', () => {
     isPlaying.value = false
     currentTimeMs.value = 0
     currentTick.value = 0
+    pendingPausedSeek = { timeMs: 0, tick: null }
     waveform?.pause()
     waveform?.setTimeSec(0)
   }
 
   function skipToStart(): void {
+    if (isLooping.value && loopRegion.value) {
+      seekToMs(loopRegion.value.startMs)
+      return
+    }
+    if (!isPlaying.value) pendingPausedSeek = { timeMs: 0, tick: null }
     if (synth && isSynthReady.value) synth.setTimeMs(0)
     currentTimeMs.value = 0
     currentTick.value = 0
     syncWaveformToSynth(true)
   }
 
+  function loopConstrainedTime(timeMs: number): number {
+    const durationClamped = clampToDuration(timeMs)
+    if (!isLooping.value || !loopRegion.value) return durationClamped
+    return clampToDuration(clampTimeToLoopRegion(durationClamped, loopRegion.value))
+  }
+
   function seekToMs(timeMs: number): void {
-    const nextTime = clampToDuration(timeMs)
+    const nextTime = loopConstrainedTime(timeMs)
+    if (!isPlaying.value) pendingPausedSeek = { timeMs: nextTime, tick: null }
     if (synth && isSynthReady.value) {
       synth.setTimeMs(nextTime)
       const nextTick = synth.getTick()
       if (Number.isFinite(nextTick)) currentTick.value = nextTick
     }
-    currentTimeMs.value = clampToDuration(synth && isSynthReady.value ? synth.getTimeMs() : nextTime)
+    const actualTime = synth && isSynthReady.value ? synth.getTimeMs() : nextTime
+    currentTimeMs.value = loopConstrainedTime(actualTime)
     syncWaveformToSynth(true)
   }
 
   function seekToTick(tick: number): void {
     if (!synth || !isSynthReady.value) return
     const safeTick = Number.isFinite(tick) ? Math.max(0, tick) : 0
+    if (!isPlaying.value) pendingPausedSeek = { timeMs: null, tick: safeTick }
     synth.setTickPosition(safeTick)
     const nextTime = synth.getTimeMs()
     const nextTick = synth.getTick()
-    currentTimeMs.value = clampToDuration(nextTime)
+    const constrainedTime = loopConstrainedTime(nextTime)
+    if (isLooping.value && loopRegion.value && constrainedTime !== clampToDuration(nextTime)) {
+      seekToMs(constrainedTime)
+      return
+    }
+    currentTimeMs.value = constrainedTime
     if (Number.isFinite(nextTick)) currentTick.value = nextTick
     else currentTick.value = safeTick
     syncWaveformToSynth(true)
+  }
+
+  function stepBeat(direction: 1 | -1, bpm: number): void {
+    if (synth && isSynthReady.value) {
+      seekToTick(currentTick.value + direction * TICKS_PER_QUARTER)
+      return
+    }
+    const stepMs = Number.isFinite(bpm) && bpm > 0 ? (60_000 / bpm) * direction : 0
+    seekToMs(currentTimeMs.value + stepMs)
   }
 
   function seekFromWaveform(seconds: number): void {
@@ -257,13 +337,41 @@ export const useTransportStore = defineStore('transport', () => {
     seekToMs(seconds * 1000)
   }
 
+  function applyLoopState(): void {
+    synth?.setPlaybackRange?.(isLooping.value ? loopRegion.value : null)
+    synth?.setLooping(isLooping.value)
+  }
+
   function setLooping(nextLooping: boolean): void {
     isLooping.value = nextLooping
-    synth?.setLooping(nextLooping)
+    applyLoopState()
+    if (nextLooping && loopRegion.value) {
+      const target = loopConstrainedTime(currentTimeMs.value)
+      if (Math.abs(target - currentTimeMs.value) > 1) seekToMs(target)
+    }
   }
 
   function toggleLooping(): void {
     setLooping(!isLooping.value)
+  }
+
+  function setLoopRegion(startMs: number, endMs: number): void {
+    const normalized = normalizeLoopRegion(startMs, endMs, durationMs.value)
+    if (!normalized) return
+    loopRegion.value = normalized
+    applyLoopState()
+    if (isLooping.value) {
+      const target = loopConstrainedTime(currentTimeMs.value)
+      if (Math.abs(target - currentTimeMs.value) > 1) seekToMs(target)
+    }
+  }
+
+  function clearLoopRegion(): void {
+    loopRegion.value = null
+    if (isLooping.value) {
+      isLooping.value = false
+    }
+    applyLoopState()
   }
 
   function setSynthMuted(muted: boolean): void {
@@ -287,6 +395,7 @@ export const useTransportStore = defineStore('transport', () => {
   return {
     isPlaying,
     isLooping,
+    loopRegion,
     isSynthMuted,
     isSourceMuted,
     isSynthReady,
@@ -302,6 +411,7 @@ export const useTransportStore = defineStore('transport', () => {
     registerSynth,
     unregisterSynth,
     markSynthReady,
+    expectPausedSynthPosition,
     registerWaveform,
     unregisterWaveform,
     handleSynthPosition,
@@ -314,8 +424,11 @@ export const useTransportStore = defineStore('transport', () => {
     seekToMs,
     seekToTick,
     seekFromWaveform,
+    stepBeat,
     setLooping,
     toggleLooping,
+    setLoopRegion,
+    clearLoopRegion,
     setSynthMuted,
     toggleSynthMute,
     setSourceMuted,

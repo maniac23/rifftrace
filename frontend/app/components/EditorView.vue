@@ -1,19 +1,112 @@
 <script setup lang="ts">
 import { ArrowLeft, FileAudio, Flag, RefreshCw } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { formatAnalysisSummary } from '~/lib/analysis'
 import {
   formatDuration,
   formatTempo,
   formatTempoConfidence,
   formatTimestamp,
+  midiToNoteName,
   tuningSequence,
 } from '~/lib/format'
+import { FLAG_LABELS, formatBeat, hasActiveFlags } from '~/lib/notes'
+import {
+  resolveShortcut,
+  SHORTCUT_ACTIONS,
+  type ShortcutAction,
+} from '~/lib/shortcuts'
+import { beatsToSeconds } from '~/lib/transport'
 import { useStudioStore } from '~/stores/studio'
+import { useTransportStore } from '~/stores/transport'
 
 const store = useStudioStore()
+const transport = useTransportStore()
+const announcement = ref('')
 
 const project = computed(() => store.activeProject)
+const flaggedNotes = computed(() => {
+  const value = project.value
+  if (!value) return []
+  return value.notes
+    .filter(hasActiveFlags)
+    .sort(
+      (first, second) =>
+        first.startBeat - second.startBeat ||
+        second.pitch - first.pitch ||
+        first.id.localeCompare(second.id),
+    )
+})
+
+function focusNoteRow(noteId: string): void {
+  const selector = `[data-testid="note-row"][data-note-id="${CSS.escape(noteId)}"]`
+  const row = document.querySelector<HTMLElement>(selector)
+  row?.focus()
+}
+
+function navigateFlaggedNote(direction: 1 | -1): void {
+  const value = project.value
+  const notes = flaggedNotes.value
+  if (!value || notes.length === 0) return
+  const currentIndex = notes.findIndex((note) => note.id === store.selectedNoteId)
+  const nextIndex =
+    currentIndex === -1
+      ? direction === 1
+        ? 0
+        : notes.length - 1
+      : (currentIndex + direction + notes.length) % notes.length
+  const note = notes[nextIndex]!
+  store.selectNote(note.id)
+  transport.seekToMs(beatsToSeconds(note.startBeat, value.tempo.bpm) * 1000)
+  const labels = note.flags.map((flag) => FLAG_LABELS[flag]).join(', ')
+  announcement.value = `Selected flagged note ${midiToNoteName(note.pitch)} at beat ${formatBeat(note.startBeat)}: ${labels}.`
+  void nextTick(() => focusNoteRow(note.id))
+}
+
+function runShortcutAction(action: ShortcutAction): void {
+  const value = project.value
+  if (!value) return
+  switch (action) {
+    case SHORTCUT_ACTIONS.PLAY_PAUSE:
+      transport.togglePlayPause()
+      break
+    case SHORTCUT_ACTIONS.PREVIOUS_BEAT:
+      transport.stepBeat(-1, value.tempo.bpm)
+      break
+    case SHORTCUT_ACTIONS.NEXT_BEAT:
+      transport.stepBeat(1, value.tempo.bpm)
+      break
+    case SHORTCUT_ACTIONS.SKIP_START:
+      transport.skipToStart()
+      break
+    case SHORTCUT_ACTIONS.TOGGLE_LOOP:
+      transport.toggleLooping()
+      break
+    case SHORTCUT_ACTIONS.NEXT_FLAGGED_NOTE:
+      navigateFlaggedNote(1)
+      break
+    case SHORTCUT_ACTIONS.PREVIOUS_FLAGGED_NOTE:
+      navigateFlaggedNote(-1)
+      break
+  }
+}
+
+function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (!project.value || store.activeStatus !== 'ready') return
+  const action = resolveShortcut(event)
+  if (!action) return
+  event.preventDefault()
+  runShortcutAction(action)
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
+  transport.clearLoopRegion()
+})
 
 const sourceFormat = computed(() => {
   const filename = project.value?.audio.originalFilename ?? ''
@@ -198,5 +291,12 @@ const metadata = computed(() => {
         <Button variant="primary" size="sm" @click="store.goToLibrary()">Back to Library</Button>
       </EmptyState>
     </div>
+    <p
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-testid="shortcut-announcer"
+    >{{ announcement }}</p>
   </section>
 </template>

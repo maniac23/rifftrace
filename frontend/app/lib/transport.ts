@@ -1,5 +1,13 @@
 export const DRIFT_CORRECTION_MS = 80
 export const TICKS_PER_QUARTER = 960
+export const MIN_LOOP_REGION_MS = 100
+export const SEEK_ECHO_TOLERANCE_MS = 25
+export const SEEK_ECHO_TOLERANCE_TICKS = 2
+
+export interface LoopRegion {
+  startMs: number
+  endMs: number
+}
 
 export interface BarBeatPosition {
   bar: number
@@ -16,6 +24,29 @@ export function clampTimeMs(timeMs: number, durationMs: number): number {
   const safeTime = Number.isFinite(timeMs) ? timeMs : 0
   const safeDuration = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0
   return Math.max(0, Math.min(safeTime, safeDuration))
+}
+
+export function normalizeLoopRegion(
+  startMs: number,
+  endMs: number,
+  durationMs: number,
+): LoopRegion | null {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null
+  const safeDuration =
+    Number.isFinite(durationMs) && durationMs > 0
+      ? durationMs
+      : Math.max(startMs, endMs, 0)
+  const start = Math.max(0, Math.min(Math.min(startMs, endMs), safeDuration))
+  const end = Math.max(0, Math.min(Math.max(startMs, endMs), safeDuration))
+  if (end - start < MIN_LOOP_REGION_MS) return null
+  return { startMs: start, endMs: end }
+}
+
+export function clampTimeToLoopRegion(timeMs: number, region: LoopRegion | null): number {
+  if (!region) return timeMs
+  const safeTime = Number.isFinite(timeMs) ? timeMs : 0
+  if (safeTime >= region.startMs && safeTime < region.endMs) return safeTime
+  return region.startMs
 }
 
 export function shouldCorrectDrift(

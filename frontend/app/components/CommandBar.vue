@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { AudioWaveform, ChevronLeft, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { AudioWaveform, ChevronLeft, Keyboard, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import {
+  PopoverContent,
+  PopoverPortal,
+  PopoverRoot,
+  PopoverTrigger,
+} from 'reka-ui'
+import { hasActiveFlags } from '~/lib/notes'
+import { SHORTCUT_DEFINITIONS } from '~/lib/shortcuts'
 import { useStudioStore } from '~/stores/studio'
 
 const store = useStudioStore()
+const isHelpOpen = ref(false)
 
 const themeLabel = computed(() =>
   store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
@@ -12,6 +21,21 @@ const editorNotes = computed(() =>
   store.view === 'editor' && store.activeProject && store.activeProject.notes.length > 0
     ? store.activeProject.notes
     : null,
+)
+const hasFlaggedNotes = computed(
+  () => store.activeProject?.notes.some(hasActiveFlags) ?? false,
+)
+const visibleShortcuts = computed(() =>
+  SHORTCUT_DEFINITIONS.filter(
+    (definition) => !definition.requiresFlaggedNotes || hasFlaggedNotes.value,
+  ),
+)
+
+watch(
+  () => [store.view, store.activeProject?.id] as const,
+  () => {
+    isHelpOpen.value = false
+  },
 )
 </script>
 
@@ -76,6 +100,54 @@ const editorNotes = computed(() =>
         <TimeSignatureControl />
         <QuantizationMenu />
         <TuningPicker />
+        <PopoverRoot :open="isHelpOpen" @update:open="isHelpOpen = $event">
+          <PopoverTrigger as-child>
+            <IconButton
+              label="Keyboard shortcuts"
+              variant="secondary"
+              data-testid="shortcuts-help-trigger"
+            >
+              <Icon :icon="Keyboard" :size="16" />
+            </IconButton>
+          </PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent
+              side="bottom"
+              align="end"
+              :side-offset="6"
+              aria-label="Keyboard shortcuts"
+              class="z-50 w-[min(calc(100vw-1rem),22rem)] rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-3 shadow-[var(--rt-shadow-panel)] outline-none"
+              data-testid="shortcuts-help"
+            >
+              <h2 class="mb-2 text-sm font-semibold text-text-primary">Keyboard shortcuts</h2>
+              <ul class="flex flex-col gap-1.5">
+                <li
+                  v-for="definition in visibleShortcuts"
+                  :key="definition.action"
+                  class="flex items-center justify-between gap-4 text-xs text-text-secondary"
+                  :data-shortcut-action="definition.action"
+                >
+                  <span>{{ definition.label }}</span>
+                  <span class="flex shrink-0 items-center gap-1">
+                    <kbd
+                      v-for="key in definition.keys"
+                      :key="key"
+                      class="rt-kbd"
+                    >{{ key }}</kbd>
+                  </span>
+                </li>
+              </ul>
+              <p
+                class="mt-3 border-t border-border-subtle pt-2 text-[11px] leading-4 text-text-muted"
+                data-testid="shortcuts-help-conflicts"
+              >
+                Shortcuts are ignored while typing or when a dialog, menu, or popover is open.
+                Focused buttons keep Space, the waveform keeps its arrow-key seeking, and
+                Cmd/Ctrl+L remains the browser address bar.
+              </p>
+            </PopoverContent>
+          </PopoverPortal>
+        </PopoverRoot>
       </template>
       <div
         v-if="editorNotes"
