@@ -5,7 +5,8 @@ import { Volume2, VolumeX } from 'lucide-vue-next'
 import type { Project } from '~/lib/schemas'
 import { projectAudioUrl } from '~/lib/api'
 import { midiToNoteName } from '~/lib/format'
-import { FLAG_CLASSES, FLAG_ICONS, FLAG_LABELS, formatBeat } from '~/lib/notes'
+import { FLAG_LABELS, formatBeat, hasActiveFlags } from '~/lib/notes'
+import { observeThemeChange, readCssToken } from '~/lib/theme'
 import { flagMarkerPercent, formatTransportClock } from '~/lib/transport'
 import { useTransportStore, type WaveformMirror } from '~/stores/transport'
 
@@ -23,12 +24,12 @@ const audioError = ref<string | null>(null)
 const waveformDurationSec = ref(0)
 const waveformTimeSec = ref(0)
 const isWaveformPlaying = ref(false)
-const isSourceMuted = computed(() => transport.isSourceMuted)
+const isWaveformMuted = ref(false)
 
 let wavesurfer: WaveSurfer | null = null
 let mirror: WaveformMirror | null = null
 let isMounted = false
-let themeObserver: MutationObserver | null = null
+let stopThemeObserver: (() => void) | null = null
 
 const durationSeconds = computed(() => {
   if (waveformDurationSec.value > 0) return waveformDurationSec.value
@@ -42,21 +43,20 @@ const audioErrorText = computed(() =>
     : '',
 )
 const muteLabel = computed(() =>
-  isSourceMuted.value ? 'Unmute Source Audio' : 'Mute Source Audio',
+  transport.isSourceMuted ? 'Unmute Source Audio' : 'Mute Source Audio',
 )
 
 const markerFlags = computed(() => {
   const bpm = props.project.tempo.bpm
   const total = durationSeconds.value
   return props.project.notes
-    .filter((note) => note.flags.length > 0)
+    .filter(hasActiveFlags)
     .map((note) => {
       const flag = note.flags[0]!
       const labels = note.flags.map((item) => FLAG_LABELS[item]).join(', ')
       return {
         noteId: note.id,
         flag,
-        icon: FLAG_ICONS[flag],
         left: flagMarkerPercent(note.startBeat, bpm, total),
         title: `${midiToNoteName(note.pitch)} · beat ${formatBeat(note.startBeat)} · ${labels}`,
         label: `Flagged note ${midiToNoteName(note.pitch)} at beat ${formatBeat(note.startBeat)}: ${labels}`,
@@ -64,13 +64,60 @@ const markerFlags = computed(() => {
     })
 })
 
-function tokenColor(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+function currentWaveformColors(): {
+  waveColor: string
+  progressColor: string
+  cursorColor: string
+} {
+  return {
+    waveColor: readCssToken('--rt-score-line') || readCssToken('--rt-score-ink-muted'),
+    progressColor: readCssToken('--rt-score-cursor'),
+    cursorColor: readCssToken('--rt-score-cursor'),
+  }
 }
 
-function handleFlagClick(noteId: string): void {
-  emit('select-note', noteId)
+function refreshWaveformTheme(): void {
+  if (!wavesurfer) return
+  wavesurfer.setOptions(currentWaveformColors())
+}
+
+function seekWaveformTo(seconds: number): void {
+  if (!isReady.value || durationSeconds.value <= 0) return
+  const clamped = Math.max(0, Math.min(seconds, durationSeconds.value))
+  waveformTimeSec.value = clamped
+  transport.seekFromWaveform(clamped)
+}
+
+function handleWaveformKeydown(event: KeyboardEvent): void {
+  if (!isReady.value || durationSeconds.value <= 0) return
+  const step = Math.max(durationSeconds.value * 0.05, 0.1)
+  let target: number | null = null
+  switch (event.key) {
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      target = waveformTimeSec.value - step
+      break
+    case 'ArrowRight':
+    case 'ArrowUp':
+      target = waveformTimeSec.value + step
+      break
+    case 'PageDown':
+      target = waveformTimeSec.value - durationSeconds.value * 0.1
+      break
+    case 'PageUp':
+      target = waveformTimeSec.value + durationSeconds.value * 0.1
+      break
+    case 'Home':
+      target = 0
+      break
+    case 'End':
+      target = durationSeconds.value
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  seekWaveformTo(target)
 }
 
 function teardownWaveform(): void {
@@ -82,6 +129,7 @@ function teardownWaveform(): void {
   }
   isReady.value = false
   isWaveformPlaying.value = false
+  isWaveformMuted.value = false
 }
 
 async function initWaveform(): Promise<void> {
@@ -94,9 +142,7 @@ async function initWaveform(): Promise<void> {
   await nextTick()
   if (!isMounted || !container.value) return
 
-  const waveColor = tokenColor('--rt-score-line', '#9b9488')
-  const progressColor = tokenColor('--rt-accent', '#c45a33')
-  const cursorColor = tokenColor('--rt-score-cursor', '#1d1a16')
+  const { waveColor, progressColor, cursorColor } = currentWaveformColors()
 
   let instance: WaveSurfer
   try {
@@ -133,14 +179,17 @@ async function initWaveform(): Promise<void> {
     mirror = {
       play: () => instance.play(),
       pause: () => instance.pause(),
-      setTime: (seconds: number) => instance.setTime(seconds),
-      getCurrentTime: () => instance.getCurrentTime(),
-      getDuration: () => {
+      setTimeSec: (seconds: number) => instance.setTime(seconds),
+      getCurrentTimeSec: () => instance.getCurrentTime(),
+      getDurationSec: () => {
         const value = instance.getDuration()
         return Number.isFinite(value) && value > 0 ? value : waveformDurationSec.value
       },
       isPlaying: () => instance.isPlaying(),
-      setMuted: (muted: boolean) => instance.setMuted(muted),
+      setMuted: (muted: boolean) => {
+        instance.setMuted(muted)
+        isWaveformMuted.value = instance.getMuted()
+      },
     }
     transport.registerWaveform(mirror)
   })
@@ -204,19 +253,13 @@ onMounted(() => {
   isMounted = true
   transport.bindProject(props.project.id)
   void initWaveform()
-  themeObserver = new MutationObserver(() => {
-    if (isMounted) void initWaveform()
-  })
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-theme'],
-  })
+  stopThemeObserver = observeThemeChange(refreshWaveformTheme)
 })
 
 onBeforeUnmount(() => {
   isMounted = false
-  themeObserver?.disconnect()
-  themeObserver = null
+  stopThemeObserver?.()
+  stopThemeObserver = null
   teardownWaveform()
 })
 </script>
@@ -230,7 +273,8 @@ onBeforeUnmount(() => {
     :data-playing="isWaveformPlaying"
     :data-current-time-sec="waveformTimeSec.toFixed(3)"
     :data-duration-sec="durationSeconds.toFixed(3)"
-    :data-source-muted="isSourceMuted"
+    :data-source-muted="transport.isSourceMuted"
+    :data-waveform-muted="isWaveformMuted"
     :data-marker-count="markerFlags.length"
   >
     <header class="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -242,23 +286,18 @@ onBeforeUnmount(() => {
         >{{ formatTransportClock(durationSeconds * 1000) }}</span>
       </div>
       <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="inline-flex min-h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors"
-          :class="
-            isSourceMuted
-              ? 'border-[var(--rt-accent)] bg-[var(--rt-accent-subtle)] text-[var(--rt-text-primary)]'
-              : 'border-[var(--rt-border-default)] bg-[var(--rt-surface-default)] text-[var(--rt-text-secondary)] hover:bg-[var(--rt-surface-hover)]'
-          "
-          :aria-pressed="isSourceMuted"
+        <Button
+          variant="secondary"
+          size="sm"
+          :pressed="transport.isSourceMuted"
           :aria-label="muteLabel"
           :title="muteLabel"
           data-testid="source-mute-toggle"
           @click="transport.toggleSourceMute"
         >
-          <Icon :icon="isSourceMuted ? VolumeX : Volume2" :size="16" />
-          <span data-testid="source-mute-label">{{ isSourceMuted ? 'Source muted' : 'Source audio' }}</span>
-        </button>
+          <Icon :icon="transport.isSourceMuted ? VolumeX : Volume2" :size="16" />
+          <span data-testid="source-mute-label">{{ transport.isSourceMuted ? 'Source muted' : 'Source audio' }}</span>
+        </Button>
       </div>
     </header>
 
@@ -277,15 +316,16 @@ onBeforeUnmount(() => {
     <div v-else class="relative">
       <div
         ref="container"
-        class="rt-waveform relative h-[72px] w-full cursor-pointer select-none"
+        class="rt-waveform relative h-[72px] w-full cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-focus)]"
         data-testid="waveform-surface"
         role="slider"
-        tabindex="-1"
+        tabindex="0"
         aria-label="Source Audio waveform seek bar"
         :aria-valuemin="0"
         :aria-valuemax="durationSeconds"
         :aria-valuenow="waveformTimeSec"
         :aria-valuetext="formatTransportClock(waveformTimeSec * 1000)"
+        @keydown="handleWaveformKeydown"
       />
       <div
         v-if="markerFlags.length"
@@ -296,24 +336,16 @@ onBeforeUnmount(() => {
           v-for="marker in markerFlags"
           :key="marker.noteId"
           type="button"
-          class="pointer-events-auto absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 text-[11px] shadow-sm transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-accent)]"
-          :class="[
-            FLAG_CLASSES[marker.flag],
-            marker.flag === 'low-confidence'
-              ? 'border-dashed rounded-full'
-              : marker.flag === 'out-of-range'
-                ? 'border-solid rounded-[3px]'
-                : 'border-dotted rounded-[6px]',
-          ]"
+          class="group pointer-events-auto absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rt-focus)]"
           :style="{ left: `${marker.left}%` }"
           :title="marker.title"
           :aria-label="marker.label"
           data-testid="waveform-flag-marker"
           :data-flag="marker.flag"
           :data-note-id="marker.noteId"
-          @click="handleFlagClick(marker.noteId)"
+          @click="emit('select-note', marker.noteId)"
         >
-          <Icon :icon="marker.icon" :size="16" />
+          <FlagBadge :flag="marker.flag" variant="marker" test-id="waveform-flag-badge" />
         </button>
       </div>
       <div

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 type Variant = 'ghost' | 'secondary' | 'primary' | 'danger'
 
 const props = withDefaults(
@@ -28,6 +30,8 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active',
   danger: 'text-flag-out-text hover:bg-flag-out-subtle',
 }
+
+const isActive = computed(() => (props.pressed === undefined ? props.active : props.pressed))
 </script>
 
 <template>
@@ -41,7 +45,7 @@ const VARIANT_CLASSES: Record<Variant, string> = {
     :class="[
       VARIANT_CLASSES[props.variant],
       props.size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',
-      props.active ? 'bg-surface-overlay text-text-primary' : '',
+      isActive ? 'bg-surface-overlay text-text-primary' : '',
     ]"
   >
     <slot />

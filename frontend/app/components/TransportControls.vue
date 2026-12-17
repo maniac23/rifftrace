@@ -69,7 +69,6 @@ const transportTimeLabel = computed(
     <Tooltip :content="loopLabel">
       <IconButton
         :label="loopLabel"
-        :active="transport.isLooping"
         :pressed="transport.isLooping"
         :disabled="!transport.isSynthReady"
         data-testid="transport-loop"
@@ -103,7 +102,6 @@ const transportTimeLabel = computed(
     <Tooltip :content="synthMuteLabel">
       <IconButton
         :label="synthMuteLabel"
-        :active="transport.isSynthMuted"
         :pressed="transport.isSynthMuted"
         :disabled="!transport.isSynthReady"
         data-testid="synth-mute-toggle"
@@ -115,5 +113,8 @@ const transportTimeLabel = computed(
         />
       </IconButton>
     </Tooltip>
+    <span class="sr-only" role="status" data-testid="synth-mute-state">
+      {{ transport.isSynthMuted ? 'Synthesized Tab muted' : 'Synthesized Tab unmuted' }}
+    </span>
   </div>
 </template>

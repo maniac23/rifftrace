@@ -14,6 +14,8 @@ const MIN_SCORE_SURFACE_WIDTH_PX = 120
 const MIN_SCORE_PATH_COUNT = 10
 const MINIMUM_POINTER_TARGET_PX = 24
 const SCORE_LOADING_TEXT = 'Engraving tablature…'
+const SCORE_STABLE_MARKUP_MIN_LENGTH = 200
+const SCORE_STABLE_SAMPLE_DELAY_MS = 100
 const INTERACTIVE_CONTROL_SELECTOR = [
   'button',
   'a[href]',
@@ -226,16 +228,25 @@ export async function expectScoreRefreshed(
   await expect
     .poll(
       async () => {
+        // Require the rendered markup to be non-trivial and unchanged across two samples
+        // so a half-finished alphaTab re-render is not mistaken for the refreshed score.
         const first = await scoreMarkup(viewport)
-        await new Promise((resolvePromise) => setTimeout(resolvePromise, 100))
+        await new Promise((resolvePromise) =>
+          setTimeout(resolvePromise, SCORE_STABLE_SAMPLE_DELAY_MS),
+        )
         const second = await scoreMarkup(viewport)
-        if (!first || first !== second || first === previous || first.length < 200) {
+        if (
+          !first ||
+          first !== second ||
+          first === previous ||
+          first.length < SCORE_STABLE_MARKUP_MIN_LENGTH
+        ) {
           return false
         }
         stableMarkup = second
         return true
       },
-      { timeout: SCORE_RENDER_TIMEOUT_MS, intervals: [100] },
+      { timeout: SCORE_RENDER_TIMEOUT_MS, intervals: [SCORE_STABLE_SAMPLE_DELAY_MS] },
     )
     .toBe(true)
   await waitForScoreRendered(viewport, minPathCount)

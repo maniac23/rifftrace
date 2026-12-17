@@ -2,10 +2,11 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { computeBarBeat, formatTransportClock } from '../../app/lib/transport'
 import type { Project } from '../../app/lib/schemas'
 import {
   BACKEND_URL,
-  SCORE_SURFACE_SELECTOR,
+  SCORE_SVG_SELECTOR,
   expectMinimumPointerTargets,
   expectScoreRefreshed,
   makeWavBuffer,
@@ -17,9 +18,10 @@ import {
 } from './support'
 
 // Headless Chromium has no physical audio device and may suspend WebAudio until a
-// user gesture. These tests drive real browser clicks (play/pause/seek), verify the
-// alphaTab master clock and wavesurfer mirror stay in sync, and assert the observable
-// state of both engines. Audible output itself is verified manually in a real browser.
+// user gesture. These tests run in Playwright's real Chromium browser and drive real
+// clicks (play/pause/seek), verify the alphaTab master clock and wavesurfer mirror stay
+// in sync, and assert the observable state of both engines. Audible output itself is
+// not asserted in headless CI; run the spec headed in Chromium to listen to both engines.
 test('streams source audio, syncs alphaTab synth master clock with waveform, and supports muted sources', async ({
   page,
 }) => {
@@ -148,6 +150,8 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     await expectMinimumPointerTargets(header)
 
     const transport = page.getByTestId('transport-controls')
+    const readTransportTimeMs = async () =>
+      Number(await transport.getAttribute('data-current-time-ms'))
     const waveformPlayer = page.getByTestId('waveform-player')
     const waveformSurface = page.getByTestId('waveform-surface')
     await expect(waveformPlayer).toHaveAttribute('data-ready', 'true')
@@ -216,6 +220,19 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     await expect(page.getByTestId('transport-current-time')).toHaveText('0:00.0')
     await expect(page.getByTestId('transport-bar-beat')).toHaveText('1.1')
 
+    // Keyboard seeking on the waveform slider moves both surfaces.
+    await waveformSurface.focus()
+    await waveformSurface.press('ArrowRight')
+    await expect.poll(readTransportTimeMs, { timeout: 3_000 }).toBeGreaterThan(100)
+    const afterKeyMs = await readTransportTimeMs()
+    expect(afterKeyMs).toBeLessThan(400)
+    const afterKeyMirror = Number(
+      await waveformPlayer.getAttribute('data-current-time-sec'),
+    )
+    expect(Math.abs(afterKeyMirror * 1000 - afterKeyMs)).toBeLessThan(150)
+    await page.getByTestId('transport-stop').click()
+    await expect(transport).toHaveAttribute('data-current-time-ms', '0')
+
     // Seek from the waveform by click and drag; transport display follows.
     const surfaceBox = await waveformSurface.boundingBox()
     expect(surfaceBox).toBeTruthy()
@@ -234,17 +251,10 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
       await waveformPlayer.getAttribute('data-current-time-sec'),
     )
     expect(Math.abs(afterClickSec * 1000 - afterClickMs)).toBeLessThan(150)
-    const expectedTenths = Math.floor(afterClickMs / 100)
-    const expectedClock = `${Math.floor(expectedTenths / 600)}:${String(
-      Math.floor((expectedTenths % 600) / 10),
-    ).padStart(2, '0')}.${expectedTenths % 10}`
     const clockText = await page.getByTestId('transport-current-time').textContent()
-    expect(clockText).toBe(expectedClock)
-    const expectedBeat = afterClickMs / 500
-    const expectedBar = Math.floor(expectedBeat / 4) + 1
-    const expectedBeatInBar = Math.floor(expectedBeat % 4) + 1
+    expect(clockText).toBe(formatTransportClock(afterClickMs))
     await expect(page.getByTestId('transport-bar-beat')).toHaveText(
-      `${expectedBar}.${expectedBeatInBar}`,
+      computeBarBeat(afterClickMs / (60_000 / 120), { numerator: 4, denominator: 4 }).label,
     )
 
     await page.mouse.move(
@@ -272,7 +282,7 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     if (!scoreBox) throw new Error('Score surface has no bounding box')
     await page.getByTestId('transport-stop').click()
     await expect(transport).toHaveAttribute('data-current-time-ms', '0')
-    const svg = viewport.locator(SCORE_SURFACE_SELECTOR).locator('.at-surface-svg').last()
+    const svg = viewport.locator(SCORE_SVG_SELECTOR).last()
     const svgBox = await svg.boundingBox()
     expect(svgBox).toBeTruthy()
     if (!svgBox) throw new Error('Score SVG has no bounding box')
@@ -301,12 +311,19 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     await expect(sourceMute).toHaveAttribute('aria-pressed', 'false')
     await expect(synthMute).toHaveAttribute('aria-pressed', 'false')
     await expect(waveformPlayer).toHaveAttribute('data-source-muted', 'false')
+    await expect(waveformPlayer).toHaveAttribute('data-waveform-muted', 'false')
     await expect(transport).toHaveAttribute('data-synth-muted', 'false')
+    await expect(page.getByTestId('synth-mute-state')).toHaveText(
+      'Synthesized Tab unmuted',
+    )
 
     await synthMute.click()
     await expect(synthMute).toHaveAttribute('aria-pressed', 'true')
     await expect(synthMute).toHaveAttribute('aria-label', 'Unmute synthesized Tab')
     await expect(transport).toHaveAttribute('data-synth-muted', 'true')
+    await expect(page.getByTestId('synth-mute-state')).toHaveText(
+      'Synthesized Tab muted',
+    )
     await expect(waveformPlayer).toHaveAttribute('data-source-muted', 'false')
 
     await sourceMute.click()
@@ -314,6 +331,7 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     await expect(sourceMute).toHaveAttribute('aria-label', 'Unmute Source Audio')
     await expect(page.getByTestId('source-mute-label')).toHaveText('Source muted')
     await expect(waveformPlayer).toHaveAttribute('data-source-muted', 'true')
+    await expect(waveformPlayer).toHaveAttribute('data-waveform-muted', 'true')
     await expect(transport).toHaveAttribute('data-synth-muted', 'true')
 
     await synthMute.click()
@@ -324,6 +342,7 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
     await sourceMute.click()
     await expect(sourceMute).toHaveAttribute('aria-pressed', 'false')
     await expect(waveformPlayer).toHaveAttribute('data-source-muted', 'false')
+    await expect(waveformPlayer).toHaveAttribute('data-waveform-muted', 'false')
 
     // Loop state toggles through the shared transport.
     const loopButton = page.getByTestId('transport-loop')
@@ -358,6 +377,9 @@ test('streams source audio, syncs alphaTab synth master clock with waveform, and
       .toBeGreaterThan(beforeTempoMs - 250)
     const afterTempoMs = Number(await transport.getAttribute('data-current-time-ms'))
     expect(afterTempoMs).toBeLessThan(beforeTempoMs + 250)
+    await expect(page.getByTestId('transport-bar-beat')).toHaveText(
+      computeBarBeat(afterTempoMs / (60_000 / 60), { numerator: 4, denominator: 4 }).label,
+    )
     await expect
       .poll(async () =>
         Number(await transport.getAttribute('data-duration-ms')),

@@ -15,6 +15,8 @@ import {
 } from '~/lib/alphatex'
 import { formatMeasureCountLabel } from '~/lib/notes'
 import type { Project } from '~/lib/schemas'
+import { observeThemeChange, readCssToken } from '~/lib/theme'
+import { TICKS_PER_QUARTER as ALPHATAB_TICKS_PER_QUARTER } from '~/lib/transport'
 import { useTransportStore } from '~/stores/transport'
 import type { SynthTransportEngine } from '~/stores/transport'
 
@@ -94,7 +96,6 @@ const EMPTY_ANNOTATIONS: AnnotationLayout = {
   selectedRect: null,
 }
 
-const ALPHATAB_TICKS_PER_QUARTER = 960
 const RESIZE_DEBOUNCE_MS = 160
 const TEX_DEBOUNCE_MS = 70
 const NOTE_SELECTION_PADDING = 4
@@ -149,13 +150,8 @@ let synthAdapter: SynthTransportEngine | null = null
 let applyTimer: ReturnType<typeof setTimeout> | null = null
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
-let themeObserver: MutationObserver | null = null
+let stopThemeObserver: (() => void) | null = null
 let lastHostWidth = 0
-
-function readToken(name: string): string {
-  if (typeof document === 'undefined') return ''
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-}
 
 function scoreResources(): AlphaTabScoreResources {
   const resources: AlphaTabScoreResources = {}
@@ -168,7 +164,7 @@ function scoreResources(): AlphaTabScoreResources {
     ['scoreInfoColor', '--rt-score-ink'],
   ] as const
   for (const [resource, token] of entries) {
-    const value = readToken(token)
+    const value = readCssToken(token)
     if (value.length > 0) resources[resource] = value
   }
   return resources
@@ -227,14 +223,23 @@ function restorePlaybackTime(): void {
   }
 }
 
+function publishSynthTiming(
+  currentTimeMs: number,
+  durationMs: number,
+  currentTick: number,
+  isSeek = false,
+): void {
+  transport.handleSynthPosition({ currentTimeMs, durationMs, currentTick, isSeek })
+}
+
 function publishSynthPosition(instance: AlphaTabApiInstance, isSeek = false): void {
   try {
-    transport.handleSynthPosition({
-      currentTimeMs: instance.timePosition,
-      durationMs: instance.endTime,
-      currentTick: instance.tickPosition,
+    publishSynthTiming(
+      instance.timePosition,
+      instance.endTime,
+      instance.tickPosition,
       isSeek,
-    })
+    )
   } catch {
     // Position reads racing with a render/teardown are non-fatal.
   }
@@ -328,6 +333,7 @@ function setRenderError(error: unknown): void {
   const message =
     error instanceof Error ? error.message : objectMessage || String(error || 'Unknown alphaTab error')
   renderError.value = message || 'alphaTab could not render this score.'
+  pendingPlaybackTime = null
   isLoading.value = false
   isRendering.value = false
   annotations.value = EMPTY_ANNOTATIONS
@@ -436,12 +442,12 @@ async function initApi(): Promise<void> {
     })
     instance.playerPositionChanged.on((args) => {
       if (api !== instance) return
-      transport.handleSynthPosition({
-        currentTimeMs: args.currentTime,
-        durationMs: args.endTime,
-        currentTick: args.currentTick,
-        isSeek: args.isSeek,
-      })
+      publishSynthTiming(
+        args.currentTime,
+        args.endTime,
+        args.currentTick,
+        args.isSeek,
+      )
     })
     instance.beatMouseDown.on((beat) => {
       if (api !== instance || !isShowingAnnotations.value) return
@@ -509,12 +515,8 @@ onMounted(() => {
   }
   if (typeof MutationObserver !== 'undefined') {
     // Theme switches change root data-theme tokens, so rebuild alphaTab with fresh resources.
-    themeObserver = new MutationObserver(() => {
+    stopThemeObserver = observeThemeChange(() => {
       void initApi()
-    })
-    themeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
     })
   }
 })
@@ -523,8 +525,8 @@ onBeforeUnmount(() => {
   isDisposed = true
   resizeObserver?.disconnect()
   resizeObserver = null
-  themeObserver?.disconnect()
-  themeObserver = null
+  stopThemeObserver?.()
+  stopThemeObserver = null
   if (resizeTimer) clearTimeout(resizeTimer)
   resizeTimer = null
   teardownApi()

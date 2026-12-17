@@ -377,6 +377,29 @@ def _stream_audio_range(path: Path, start: int, end: int):
             yield chunk
 
 
+def _audio_response(
+    path: Path,
+    file_name: str,
+    file_size: int,
+    byte_range: tuple[int, int] | None,
+) -> StreamingResponse:
+    start, end = byte_range if byte_range is not None else (0, file_size - 1)
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(max(end - start + 1, 0)),
+        "Content-Disposition": f'inline; filename="{file_name}"',
+    }
+    if byte_range is not None:
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+    body = _stream_audio_range(path, start, end) if file_size > 0 else iter(())
+    return StreamingResponse(
+        body,
+        status_code=206 if byte_range is not None else 200,
+        media_type="audio/wav",
+        headers=headers,
+    )
+
+
 @router.get("/projects/{project_id}/audio")
 def get_project_audio(project_id: str, request: Request) -> Response:
     store: ProjectStore = request.app.state.store
@@ -387,36 +410,14 @@ def get_project_audio(project_id: str, request: Request) -> Response:
     file_size = audio_path.stat().st_size
     range_header = request.headers.get("range")
     if range_header is None:
-        headers = {
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(file_size),
-            "Content-Disposition": f'inline; filename="{project.audio.storedFile}"',
-        }
-        return StreamingResponse(
-            _stream_audio_range(audio_path, 0, file_size - 1) if file_size > 0 else iter(()),
-            status_code=200,
-            media_type="audio/wav",
-            headers=headers,
-        )
+        return _audio_response(audio_path, project.audio.storedFile, file_size, None)
     byte_range = _parse_byte_range(range_header, file_size)
     if byte_range is None:
         return Response(
             status_code=416,
             headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"},
         )
-    start, end = byte_range
-    headers = {
-        "Accept-Ranges": "bytes",
-        "Content-Length": str(end - start + 1),
-        "Content-Range": f"bytes {start}-{end}/{file_size}",
-        "Content-Disposition": f'inline; filename="{project.audio.storedFile}"',
-    }
-    return StreamingResponse(
-        _stream_audio_range(audio_path, start, end),
-        status_code=206,
-        media_type="audio/wav",
-        headers=headers,
-    )
+    return _audio_response(audio_path, project.audio.storedFile, file_size, byte_range)
 
 
 @router.patch("/projects/{project_id}", response_model=Project)

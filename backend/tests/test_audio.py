@@ -7,6 +7,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 
+def _stored_audio_path(data_dir: Path, project_id: str) -> Path:
+    return data_dir / "projects" / project_id / "source.wav"
+
+
 def test_audio_route_streams_normalized_wav(
     client: TestClient, upload_wav: Callable[..., Any], data_dir: Path
 ) -> None:
@@ -19,7 +23,7 @@ def test_audio_route_streams_normalized_wav(
     assert audio_response.status_code == 200
     assert audio_response.headers["content-type"] == "audio/wav"
     assert audio_response.headers["accept-ranges"] == "bytes"
-    stored = data_dir / "projects" / project_id / "source.wav"
+    stored = _stored_audio_path(data_dir, project_id)
     assert stored.is_file()
     raw = stored.read_bytes()
     assert audio_response.content == raw
@@ -34,7 +38,7 @@ def test_audio_route_supports_byte_ranges(
     response = upload_wav()
     assert response.status_code == 201
     project_id = response.json()["id"]
-    stored = data_dir / "projects" / project_id / "source.wav"
+    stored = _stored_audio_path(data_dir, project_id)
     raw = stored.read_bytes()
     total = len(raw)
 
@@ -78,7 +82,7 @@ def test_audio_route_returns_not_found_for_unknown_or_missing_audio(
     response = upload_wav()
     assert response.status_code == 201
     project_id = response.json()["id"]
-    (data_dir / "projects" / project_id / "source.wav").unlink()
+    _stored_audio_path(data_dir, project_id).unlink()
 
     missing = client.get(f"/api/projects/{project_id}/audio")
     assert missing.status_code == 404

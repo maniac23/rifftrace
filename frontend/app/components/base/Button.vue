@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'accent-outline'
 type Size = 'sm' | 'md' | 'lg'
 
@@ -38,6 +40,8 @@ const SIZE_CLASSES: Record<Size, string> = {
   md: 'h-8 px-3 text-[13px] rounded-[var(--rt-radius-md)]',
   lg: 'h-9 px-4 text-sm rounded-[var(--rt-radius-md)]',
 }
+
+const isActive = computed(() => (props.pressed === undefined ? props.active : props.pressed))
 </script>
 
 <template>
@@ -52,7 +56,7 @@ const SIZE_CLASSES: Record<Size, string> = {
     :class="[
       VARIANT_CLASSES[props.variant],
       SIZE_CLASSES[props.size],
-      props.active ? 'bg-surface-overlay text-text-primary border-border-strong' : '',
+      isActive ? 'bg-surface-overlay text-text-primary border-border-strong' : '',
     ]"
   >
     <slot />

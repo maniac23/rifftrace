@@ -4,6 +4,7 @@ import type { TimeSignature } from '~/lib/schemas'
 import {
   clampTimeMs,
   computeBarBeat,
+  DRIFT_CORRECTION_MS,
   shouldCorrectDrift,
   TICKS_PER_QUARTER,
 } from '~/lib/transport'
@@ -24,9 +25,9 @@ export interface SynthTransportEngine {
 export interface WaveformMirror {
   play(): Promise<void> | void
   pause(): void
-  setTime(seconds: number): void
-  getCurrentTime(): number
-  getDuration(): number
+  setTimeSec(seconds: number): void
+  getCurrentTimeSec(): number
+  getDurationSec(): number
   isPlaying(): boolean
   setMuted(muted: boolean): void
 }
@@ -72,7 +73,7 @@ export const useTransportStore = defineStore('transport', () => {
     synth?.setMuted(false)
     waveform?.setMuted(false)
     waveform?.pause()
-    waveform?.setTime(0)
+    waveform?.setTimeSec(0)
   }
 
   function setTimeSignature(next: TimeSignature): void {
@@ -86,15 +87,20 @@ export const useTransportStore = defineStore('transport', () => {
 
   function syncWaveformToSynth(force = false): void {
     if (!waveform) return
-    const durationSeconds = waveform.getDuration()
+    const durationSeconds = waveform.getDurationSec()
     if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return
-    const targetSeconds = Math.min(
-      Math.max(currentTimeMs.value / 1000, 0),
-      durationSeconds,
-    )
-    const mirrorMs = waveform.getCurrentTime() * 1000
-    if (force || shouldCorrectDrift(currentTimeMs.value, mirrorMs)) {
-      waveform.setTime(targetSeconds)
+    const durationMs = durationSeconds * 1000
+    const masterMs = Math.max(currentTimeMs.value, 0)
+    const mirrorMs = waveform.getCurrentTimeSec() * 1000
+    if (masterMs >= durationMs) {
+      if (force && mirrorMs < durationMs - DRIFT_CORRECTION_MS / 2) {
+        waveform.setTimeSec(durationSeconds)
+      }
+      return
+    }
+    const targetSeconds = masterMs / 1000
+    if (force || shouldCorrectDrift(masterMs, mirrorMs)) {
+      waveform.setTimeSec(targetSeconds)
     }
     if (isPlaying.value) ensureWaveformPlaying()
   }
@@ -102,7 +108,7 @@ export const useTransportStore = defineStore('transport', () => {
   function ensureWaveformPlaying(): void {
     if (!isPlaying.value || !waveform || isWaveformPlayPending) return
     if (waveform.isPlaying()) return
-    const durationSeconds = waveform.getDuration()
+    const durationSeconds = waveform.getDurationSec()
     const targetSeconds = currentTimeMs.value / 1000
     if (durationSeconds > 0 && targetSeconds >= durationSeconds - 0.02) return
     isWaveformPlayPending = true
@@ -135,6 +141,9 @@ export const useTransportStore = defineStore('transport', () => {
     if (synth !== engine) return
     synth = null
     isSynthReady.value = false
+    isPlaying.value = false
+    isWaveformPlayPending = false
+    waveform?.pause()
   }
 
   function markSynthReady(): void {
@@ -169,14 +178,13 @@ export const useTransportStore = defineStore('transport', () => {
     isPlaying.value = playing
     if (playing) {
       syncWaveformToSynth(true)
-      ensureWaveformPlaying()
       return
     }
     waveform?.pause()
     if (stopped) {
       currentTimeMs.value = 0
       currentTick.value = 0
-      waveform?.setTime(0)
+      waveform?.setTimeSec(0)
     }
   }
 
@@ -187,7 +195,6 @@ export const useTransportStore = defineStore('transport', () => {
     if (isStarted) {
       isPlaying.value = true
       syncWaveformToSynth(true)
-      ensureWaveformPlaying()
     }
     return isStarted
   }
@@ -212,7 +219,7 @@ export const useTransportStore = defineStore('transport', () => {
     currentTimeMs.value = 0
     currentTick.value = 0
     waveform?.pause()
-    waveform?.setTime(0)
+    waveform?.setTimeSec(0)
   }
 
   function skipToStart(): void {
@@ -220,19 +227,17 @@ export const useTransportStore = defineStore('transport', () => {
     currentTimeMs.value = 0
     currentTick.value = 0
     syncWaveformToSynth(true)
-    if (isPlaying.value) ensureWaveformPlaying()
   }
 
   function seekToMs(timeMs: number): void {
     const nextTime = clampToDuration(timeMs)
-    currentTimeMs.value = nextTime
     if (synth && isSynthReady.value) {
       synth.setTimeMs(nextTime)
       const nextTick = synth.getTick()
       if (Number.isFinite(nextTick)) currentTick.value = nextTick
     }
+    currentTimeMs.value = clampToDuration(synth && isSynthReady.value ? synth.getTimeMs() : nextTime)
     syncWaveformToSynth(true)
-    if (isPlaying.value) ensureWaveformPlaying()
   }
 
   function seekToTick(tick: number): void {
@@ -245,7 +250,6 @@ export const useTransportStore = defineStore('transport', () => {
     if (Number.isFinite(nextTick)) currentTick.value = nextTick
     else currentTick.value = safeTick
     syncWaveformToSynth(true)
-    if (isPlaying.value) ensureWaveformPlaying()
   }
 
   function seekFromWaveform(seconds: number): void {
