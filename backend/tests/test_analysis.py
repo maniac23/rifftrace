@@ -290,7 +290,7 @@ def test_empty_project_has_one_contiguous_full_bar_measure(data_dir: Path):
     assert project["measures"] == [{"index": 0, "startBeat": 0.0, "durationBeats": 4.0}]
 
 
-def test_overlapping_same_pitch_detections_are_deduplicated_without_touching_other_pitches(
+def test_overlapping_same_pitch_detections_merge_without_touching_other_pitches(
     data_dir: Path,
 ):
     events = [
@@ -309,8 +309,8 @@ def test_overlapping_same_pitch_detections_are_deduplicated_without_touching_oth
         (note["pitch"], note["startBeat"], note["durationBeats"], note["confidence"])
         for note in notes
     ] == [
+        (64, 0.0, 1.5, 0.8),
         (40, 0.0, 1.0, 0.5),
-        (64, 0.5, 1.0, 0.8),
         (64, 2.0, 0.5, 0.7),
     ]
     assert notes[0]["flags"] == []

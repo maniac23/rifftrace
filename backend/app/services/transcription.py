@@ -17,6 +17,8 @@ from app.services.analysis_pipeline import (
     AnalysisPipelineConfig,
     ConfidenceGateConfig,
     HarmonicSuppressionConfig,
+    MergingConfig,
+    OnsetRefinementConfig,
 )
 from app.services.note_order import note_order_key
 from app.services.quantization import convert_seconds_to_beats
@@ -36,20 +38,32 @@ class TranscribedNote:
     confidence: float
 
 
+@dataclass(frozen=True)
+class ConditionedAudio:
+    harmonic: Any
+    percussive: Any
+
+
+@dataclass(frozen=True)
+class TranscriptionResult:
+    notes: list[TranscribedNote]
+    onset_peaks: tuple[float, ...] = ()
+
+
 class Transcriber(Protocol):
     def __call__(
         self,
         wav_path: Path,
         analysis: AnalysisSettings,
         pipeline_config: AnalysisPipelineConfig = ...,
-    ) -> list[TranscribedNote]: ...
+    ) -> list[TranscribedNote] | TranscriptionResult: ...
 
 
-def condition_audio(
+def condition_audio_components(
     wav_path: Path,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
-) -> Any:
-    """Bandpass-filter source audio and return the harmonic component for Basic Pitch."""
+) -> ConditionedAudio:
+    """Bandpass-filter source audio and separate harmonic and percussive components."""
     import librosa
     from scipy.signal import butter, sosfiltfilt
 
@@ -59,7 +73,7 @@ def condition_audio(
         mono=True,
     )
     if samples.size == 0:
-        return samples
+        return ConditionedAudio(harmonic=samples, percussive=samples)
 
     nyquist = sample_rate / 2.0
     normalized_low = pipeline_config.filter.lowHz / nyquist
@@ -82,12 +96,43 @@ def condition_audio(
         padded = np.pad(samples, (pad_left, pad_right))
         filtered = sosfiltfilt(sos, padded)[pad_left : pad_left + samples.size]
 
-    harmonic, _percussive = librosa.effects.hpss(
+    harmonic, percussive = librosa.effects.hpss(
         filtered,
         margin=pipeline_config.hpss.margin,
         kernel_size=pipeline_config.hpss.kernelSize,
     )
-    return harmonic
+    return ConditionedAudio(harmonic=harmonic, percussive=percussive)
+
+
+def condition_audio(  # noqa
+    wav_path: Path,
+    pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
+) -> Any:
+    """Bandpass-filter source audio and return the harmonic component for Basic Pitch."""
+    return condition_audio_components(wav_path, pipeline_config).harmonic
+
+
+def detect_percussive_onsets(
+    percussive_audio: Any,
+    sample_rate: int = BASIC_PITCH_SAMPLE_RATE,
+) -> list[float]:
+    import librosa
+    import numpy as np
+
+    audio = np.asarray(percussive_audio, dtype=np.float32)
+    if audio.size == 0 or not np.any(audio):
+        return []
+    onset_envelope = librosa.onset.onset_strength(y=audio, sr=sample_rate)
+    if onset_envelope.size == 0 or not np.any(onset_envelope > 0):
+        return []
+    frames = librosa.onset.onset_detect(
+        onset_envelope=onset_envelope,
+        sr=sample_rate,
+        units="frames",
+        backtrack=False,
+    )
+    hop_length = 512
+    return sorted(float(frame) * hop_length / sample_rate for frame in frames)
 
 
 def _write_harmonic_wav(wav_path: Path, harmonic: Any) -> None:
@@ -118,15 +163,15 @@ class BasicPitchTranscriber:
         wav_path: Path,
         analysis: AnalysisSettings,
         pipeline_config: AnalysisPipelineConfig | None = None,
-    ) -> list[TranscribedNote]:
+    ) -> TranscriptionResult:
         from basic_pitch.inference import predict
 
         config = pipeline_config or self._pipeline_config
-        harmonic_audio = condition_audio(wav_path, config)
+        components = condition_audio_components(wav_path, config)
         model = self._get_model()
         with tempfile.TemporaryDirectory() as temp_dir:
             harmonic_path = Path(temp_dir) / "harmonic.wav"
-            _write_harmonic_wav(harmonic_path, harmonic_audio)
+            _write_harmonic_wav(harmonic_path, components.harmonic)
             with contextlib.redirect_stdout(io.StringIO()):
                 _model_output, _midi_data, note_events = predict(
                     harmonic_path,
@@ -148,7 +193,8 @@ class BasicPitchTranscriber:
                     confidence=max(0.0, min(1.0, float(amplitude))),
                 )
             )
-        return notes
+        onset_peaks = tuple(detect_percussive_onsets(components.percussive))
+        return TranscriptionResult(notes=notes, onset_peaks=onset_peaks)
 
 
 def _cluster_winner(cluster: list[tuple[int, TranscribedNote]]) -> tuple[int, TranscribedNote]:
@@ -253,6 +299,172 @@ def limit_simultaneous_notes(
                 )
             )
     return limited
+
+
+def _resolve_onset_refinement_config(
+    config: AnalysisPipelineConfig | OnsetRefinementConfig | None,
+) -> OnsetRefinementConfig:
+    if config is None:
+        return DEFAULT_PIPELINE_CONFIG.onsetRefinement
+    if isinstance(config, AnalysisPipelineConfig):
+        return config.onsetRefinement
+    return config
+
+
+def refine_onsets(
+    notes: Sequence[TranscribedNote],
+    onset_peaks: Sequence[float],
+    config: AnalysisPipelineConfig | OnsetRefinementConfig | None = None,
+    *,
+    tolerance_ms: float | None = None,
+) -> list[TranscribedNote]:
+    refinement = _resolve_onset_refinement_config(config)
+    tolerance_seconds = (refinement.toleranceMs if tolerance_ms is None else tolerance_ms) / 1000.0
+    peaks = sorted(float(peak) for peak in onset_peaks)
+    refined: list[TranscribedNote] = []
+    for note in notes:
+        candidates = [
+            max(0.0, peak)
+            for peak in peaks
+            if abs(peak - note.start_seconds) <= tolerance_seconds + _BOUNDARY_EPSILON
+        ]
+        if not candidates:
+            refined.append(note)
+            continue
+        new_start = min(
+            candidates,
+            key=lambda peak: (abs(peak - note.start_seconds), peak),
+        )
+        duration = note.end_seconds - note.start_seconds
+        refined.append(
+            TranscribedNote(
+                pitch=note.pitch,
+                start_seconds=new_start,
+                end_seconds=new_start + duration,
+                confidence=note.confidence,
+            )
+        )
+    return refined
+
+
+def _resolve_merging_config(
+    config: AnalysisPipelineConfig | MergingConfig | None,
+) -> MergingConfig:
+    if config is None:
+        return DEFAULT_PIPELINE_CONFIG.merging
+    if isinstance(config, AnalysisPipelineConfig):
+        return config.merging
+    return config
+
+
+def _intervals_within_merge_gap(
+    first: TranscribedNote,
+    second: TranscribedNote,
+    gap_seconds: float,
+) -> bool:
+    if first.start_seconds > second.start_seconds:
+        first, second = second, first
+    gap = second.start_seconds - first.end_seconds
+    return gap < gap_seconds - _BOUNDARY_EPSILON
+
+
+def _has_intervening_onset(
+    first: TranscribedNote,
+    second: TranscribedNote,
+    onset_peaks: Sequence[float],
+) -> bool:
+    earlier_start = min(first.start_seconds, second.start_seconds)
+    later_start = max(first.start_seconds, second.start_seconds)
+    return any(
+        peak > earlier_start + _BOUNDARY_EPSILON and peak <= later_start + _BOUNDARY_EPSILON
+        for peak in onset_peaks
+    )
+
+
+def merge_legato_vibrato(
+    notes: Sequence[TranscribedNote],
+    config: AnalysisPipelineConfig | MergingConfig | None = None,
+    *,
+    onset_peaks: Sequence[float] = (),
+    gap_ms: float | None = None,
+    semitone_window: int | None = None,
+) -> list[TranscribedNote]:
+    merging = _resolve_merging_config(config)
+    gap_seconds = (merging.gapMs if gap_ms is None else gap_ms) / 1000.0
+    window = merging.semitoneWindow if semitone_window is None else semitone_window
+    ordered_notes = list(notes)
+    if not ordered_notes:
+        return []
+
+    parent = list(range(len(ordered_notes)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(first: int, second: int) -> None:
+        first_root = find(first)
+        second_root = find(second)
+        if first_root != second_root:
+            parent[second_root] = first_root
+
+    peaks = tuple(float(peak) for peak in onset_peaks)
+    for first_index in range(len(ordered_notes)):
+        first = ordered_notes[first_index]
+        for second_index in range(first_index + 1, len(ordered_notes)):
+            second = ordered_notes[second_index]
+            if not _intervals_within_merge_gap(first, second, gap_seconds):
+                continue
+            pitch_difference = abs(first.pitch - second.pitch)
+            if pitch_difference == 0:
+                union(first_index, second_index)
+                continue
+            if not 1 <= pitch_difference <= window:
+                continue
+            if abs(first.start_seconds - second.start_seconds) <= _BOUNDARY_EPSILON:
+                continue
+            if _has_intervening_onset(first, second, peaks):
+                continue
+            union(first_index, second_index)
+
+    groups: dict[int, list[int]] = defaultdict(list)
+    for index in range(len(ordered_notes)):
+        groups[find(index)].append(index)
+
+    merged: list[TranscribedNote] = []
+    for indices in groups.values():
+        members = [ordered_notes[index] for index in indices]
+        target = min(
+            zip(indices, members, strict=True),
+            key=lambda item: (
+                -(item[1].end_seconds - item[1].start_seconds),
+                -item[1].confidence,
+                item[1].pitch,
+                item[1].start_seconds,
+                item[1].end_seconds,
+                item[0],
+            ),
+        )[1]
+        merged.append(
+            TranscribedNote(
+                pitch=target.pitch,
+                start_seconds=min(note.start_seconds for note in members),
+                end_seconds=max(note.end_seconds for note in members),
+                confidence=max(note.confidence for note in members),
+            )
+        )
+
+    merged.sort(
+        key=lambda note: (
+            note.start_seconds,
+            -note.pitch,
+            note.end_seconds,
+            -note.confidence,
+        )
+    )
+    return merged
 
 
 def _resolve_harmonic_config(

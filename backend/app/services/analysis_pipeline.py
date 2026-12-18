@@ -35,10 +35,19 @@ class BasicPitchConfig(PipelineModel):
         return self
 
 
+class OnsetRefinementConfig(PipelineModel):
+    toleranceMs: float = Field(default=40.0, ge=0)
+
+
 class HarmonicSuppressionConfig(PipelineModel):
     windowMs: float = Field(default=25.0, ge=0)
     intervalSemitones: list[int] = Field(default_factory=lambda: [12, 19], min_length=1)
     maxConfidenceRatio: float = Field(default=0.45, ge=0, le=1)
+
+
+class MergingConfig(PipelineModel):
+    gapMs: float = Field(default=30.0, ge=0)
+    semitoneWindow: int = Field(default=1, ge=0)
 
 
 class ConfidenceGateConfig(PipelineModel):
@@ -50,9 +59,11 @@ class AnalysisPipelineConfig(PipelineModel):
     filter: FilterConfig = Field(default_factory=FilterConfig)
     hpss: HpssConfig = Field(default_factory=HpssConfig)
     basicPitch: BasicPitchConfig = Field(default_factory=BasicPitchConfig)
+    onsetRefinement: OnsetRefinementConfig = Field(default_factory=OnsetRefinementConfig)
     harmonicSuppression: HarmonicSuppressionConfig = Field(
         default_factory=HarmonicSuppressionConfig
     )
+    merging: MergingConfig = Field(default_factory=MergingConfig)
     confidenceGate: ConfidenceGateConfig = Field(default_factory=ConfidenceGateConfig)
 
 

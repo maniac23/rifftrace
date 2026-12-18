@@ -18,8 +18,11 @@ from app.services.quantization import apply_grid_selection
 from app.services.transcription import (
     TranscribedNote,
     Transcriber,
+    TranscriptionResult,
     apply_confidence_gate,
+    merge_legato_vibrato,
     notes_from_events,
+    refine_onsets,
     suppress_harmonic_phantoms,
 )
 
@@ -29,7 +32,7 @@ def _call_transcriber(
     wav_path: Path,
     analysis: AnalysisSettings,
     pipeline_config: AnalysisPipelineConfig,
-) -> list[TranscribedNote]:
+) -> list[TranscribedNote] | TranscriptionResult:
     try:
         signature = inspect.signature(transcriber)
     except (TypeError, ValueError):
@@ -63,8 +66,20 @@ def analyze_transcription(
     quantization: QuantizationSettings,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
 ) -> tuple[list[Note], list[Measure], QuantizationSettings]:
-    events = _call_transcriber(transcriber, wav_path, analysis, pipeline_config)
+    transcription = _call_transcriber(transcriber, wav_path, analysis, pipeline_config)
+    if isinstance(transcription, TranscriptionResult):
+        events = list(transcription.notes)
+        onset_peaks = transcription.onset_peaks
+    else:
+        events = list(transcription)
+        onset_peaks = ()
+    events = refine_onsets(events, onset_peaks, pipeline_config.onsetRefinement)
     events = suppress_harmonic_phantoms(events, pipeline_config.harmonicSuppression)
+    events = merge_legato_vibrato(
+        events,
+        pipeline_config.merging,
+        onset_peaks=onset_peaks,
+    )
     events = apply_confidence_gate(events, pipeline_config.confidenceGate)
     notes = notes_from_events(events, tempo_bpm=tempo.bpm)
     selected_quantization = apply_grid_selection(

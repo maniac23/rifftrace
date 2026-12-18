@@ -24,14 +24,22 @@ from app.services.analysis_pipeline import (
     FilterConfig,
     HarmonicSuppressionConfig,
     HpssConfig,
+    MergingConfig,
+    OnsetRefinementConfig,
 )
 from app.services.transcription import (
     BasicPitchTranscriber,
+    ConditionedAudio,
     TranscribedNote,
+    TranscriptionResult,
     apply_confidence_gate,
     condition_audio,
+    condition_audio_components,
     confidence_gate_threshold,
+    detect_percussive_onsets,
+    merge_legato_vibrato,
     notes_from_events,
+    refine_onsets,
     suppress_harmonic_phantoms,
 )
 from tests.conftest import transcribed_note
@@ -51,11 +59,13 @@ def test_default_analysis_settings_and_pipeline_config() -> None:
     assert config.filter == FilterConfig(lowHz=75, highHz=5000, order=4)
     assert config.hpss == HpssConfig(margin=1.0, kernelSize=31)
     assert config.basicPitch == BasicPitchConfig(minimumFrequency=75, maximumFrequency=5000)
+    assert config.onsetRefinement == OnsetRefinementConfig(toleranceMs=40)
     assert config.harmonicSuppression == HarmonicSuppressionConfig(
         windowMs=25,
         intervalSemitones=[12, 19],
         maxConfidenceRatio=0.45,
     )
+    assert config.merging == MergingConfig(gapMs=30, semitoneWindow=1)
     assert config.confidenceGate == ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.1)
 
 
@@ -178,6 +188,49 @@ def test_condition_audio_pads_short_audio_before_zero_phase_filtering(
     assert result is captured["hpss_samples"]
 
 
+def test_condition_audio_components_returns_harmonic_and_percussive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import librosa
+    import scipy.signal
+
+    source = np.ones(4096, dtype=np.float32)
+    harmonic = np.full_like(source, 0.2)
+    percussive = np.full_like(source, 0.7)
+
+    monkeypatch.setattr(
+        librosa,
+        "load",
+        lambda _path, *, sr, mono: (source, sr),
+    )
+    monkeypatch.setattr(scipy.signal, "butter", lambda *args, **kwargs: [])
+    monkeypatch.setattr(scipy.signal, "sosfiltfilt", lambda _sos, samples: samples)
+    monkeypatch.setattr(
+        librosa.effects,
+        "hpss",
+        lambda _samples, *, margin, kernel_size: (harmonic, percussive),
+    )
+
+    result = condition_audio_components(tmp_path / "source.wav")
+
+    assert result == ConditionedAudio(harmonic=harmonic, percussive=percussive)
+
+
+def test_detect_percussive_onsets_finds_click_times_and_handles_silence() -> None:
+    sample_rate = 22050
+    audio = np.zeros(sample_rate * 2, dtype=np.float32)
+    for time_seconds in (0.2, 0.7, 1.3):
+        start = int(time_seconds * sample_rate)
+        audio[start : start + 200] = np.hanning(200) * 0.9
+
+    peaks = detect_percussive_onsets(audio, sample_rate)
+
+    assert len(peaks) == 3
+    assert peaks == pytest.approx([0.2, 0.7, 1.3], abs=0.03)
+    assert detect_percussive_onsets(np.zeros(4096, dtype=np.float32), sample_rate) == []
+
+
 def test_condition_audio_silence_succeeds(tmp_path: Path) -> None:
     import soundfile
 
@@ -196,12 +249,24 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
 
     from app.services import transcription
 
+    harmonic_audio = np.sin(np.linspace(0, 2 * np.pi, 256)).astype(np.float32)
+    percussive_audio = np.linspace(0, 1, 256, dtype=np.float32)
+    observed: dict[str, Any] = {}
+
     monkeypatch.setattr(
         transcription,
-        "condition_audio",
-        lambda _path, _config: np.sin(np.linspace(0, 2 * np.pi, 256)).astype(np.float32),
+        "condition_audio_components",
+        lambda _path, _config: ConditionedAudio(
+            harmonic=harmonic_audio,
+            percussive=percussive_audio,
+        ),
     )
-    observed: dict[str, Any] = {}
+
+    def fake_detect_onsets(audio: np.ndarray) -> list[float]:
+        observed["percussive_audio"] = audio
+        return [0.05, 0.2]
+
+    monkeypatch.setattr(transcription, "detect_percussive_onsets", fake_detect_onsets)
 
     class FakeModel:
         pass
@@ -220,7 +285,7 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
     config = AnalysisPipelineConfig(
         basicPitch=BasicPitchConfig(minimumFrequency=82, maximumFrequency=880),
     )
-    notes = transcriber(
+    result = transcriber(
         tmp_path / "source.wav",
         AnalysisSettings(onsetThreshold=0.6, frameThreshold=0.4, minimumNoteLengthMs=90),
         config,
@@ -235,7 +300,153 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
         "minimum_frequency": 82,
         "maximum_frequency": 880,
     }
-    assert notes == [TranscribedNote(pitch=64, start_seconds=0.1, end_seconds=0.4, confidence=0.8)]
+    assert observed["percussive_audio"] is percussive_audio
+    assert result == TranscriptionResult(
+        notes=[TranscribedNote(pitch=64, start_seconds=0.1, end_seconds=0.4, confidence=0.8)],
+        onset_peaks=(0.05, 0.2),
+    )
+
+
+def test_onset_refinement_snaps_start_to_nearest_peak_preserving_duration() -> None:
+    matched = transcribed_note(60, 1.0, 1.4, confidence=0.8)
+    unmatched = transcribed_note(67, 2.0, 2.3, confidence=0.7)
+
+    refined = refine_onsets([matched, unmatched], [0.9, 1.02, 1.2, 2.5], tolerance_ms=40)
+
+    assert refined == [
+        transcribed_note(60, 1.02, 1.42, confidence=0.8),
+        unmatched,
+    ]
+
+
+def test_onset_refinement_tolerance_bounds_and_non_negative_start() -> None:
+    on_boundary = transcribed_note(60, 1.2, 1.4, confidence=0.8)
+    just_outside = transcribed_note(62, 2.0401, 2.2, confidence=0.8)
+    near_zero = transcribed_note(64, 0.02, 0.2, confidence=0.8)
+    tied = transcribed_note(65, 3.5, 3.6, confidence=0.8)
+
+    refined = refine_onsets(
+        [on_boundary, just_outside, near_zero, tied],
+        [1.16, 2.0, 0.0, 3.47, 3.53],
+    )
+
+    assert refined[0].pitch == 60
+    assert refined[0].start_seconds == pytest.approx(1.16)
+    assert refined[0].end_seconds == pytest.approx(1.36)
+    assert refined[1] == just_outside
+    assert refined[2].pitch == 64
+    assert refined[2].start_seconds == pytest.approx(0.0)
+    assert refined[2].end_seconds == pytest.approx(0.18)
+    assert refined[3].pitch == 65
+    assert refined[3].start_seconds == pytest.approx(3.47)
+    assert refined[3].end_seconds == pytest.approx(3.57)
+
+
+def test_merge_legato_vibrato_merges_same_pitch_overlap_and_short_gap() -> None:
+    overlapping = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.7),
+        transcribed_note(60, 1.49, 1.8, confidence=0.9),
+    ]
+    short_gap = [
+        transcribed_note(64, 2.0, 2.4, confidence=0.6),
+        transcribed_note(64, 2.4299, 2.8, confidence=0.5),
+    ]
+
+    assert merge_legato_vibrato(overlapping) == [
+        TranscribedNote(pitch=60, start_seconds=1.0, end_seconds=1.8, confidence=0.9)
+    ]
+    assert merge_legato_vibrato(short_gap) == [
+        TranscribedNote(pitch=64, start_seconds=2.0, end_seconds=2.8, confidence=0.6)
+    ]
+
+
+def test_merge_legato_vibrato_semitone_window_rules() -> None:
+    merged = merge_legato_vibrato(
+        [
+            transcribed_note(60, 1.0, 1.5, confidence=0.8),
+            transcribed_note(61, 1.48, 1.8, confidence=0.6),
+        ]
+    )
+    assert merged == [TranscribedNote(pitch=60, start_seconds=1.0, end_seconds=1.8, confidence=0.8)]
+
+    same_start = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.8),
+        transcribed_note(61, 1.0, 1.4, confidence=0.7),
+    ]
+    assert set(merge_legato_vibrato(same_start)) == set(same_start)
+
+    far_pitch = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.8),
+        transcribed_note(62, 1.48, 1.8, confidence=0.6),
+    ]
+    assert set(merge_legato_vibrato(far_pitch)) == set(far_pitch)
+
+    at_gap_limit = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.8),
+        transcribed_note(61, 1.53, 1.8, confidence=0.6),
+    ]
+    assert set(merge_legato_vibrato(at_gap_limit)) == set(at_gap_limit)
+
+
+def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:
+    between = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.8),
+        transcribed_note(61, 1.48, 1.8, confidence=0.6),
+    ]
+    assert set(merge_legato_vibrato(between, onset_peaks=[1.2])) == set(between)
+    assert set(merge_legato_vibrato(between, onset_peaks=[1.48])) == set(between)
+
+    legato = [
+        transcribed_note(60, 1.0, 1.5, confidence=0.8),
+        transcribed_note(61, 1.48, 1.8, confidence=0.6),
+    ]
+    assert merge_legato_vibrato(legato, onset_peaks=[1.0]) == [
+        TranscribedNote(pitch=60, start_seconds=1.0, end_seconds=1.8, confidence=0.8)
+    ]
+
+
+def test_merge_legato_vibrato_target_selection_and_deterministic_order() -> None:
+    longer_second = merge_legato_vibrato(
+        [
+            transcribed_note(60, 1.0, 1.3, confidence=0.9),
+            transcribed_note(61, 1.28, 1.68, confidence=0.5),
+        ]
+    )
+    assert longer_second == [
+        TranscribedNote(pitch=61, start_seconds=1.0, end_seconds=1.68, confidence=0.9)
+    ]
+
+    confidence_break = merge_legato_vibrato(
+        [
+            transcribed_note(60, 1.0, 1.4, confidence=0.4),
+            transcribed_note(61, 1.39, 1.79, confidence=0.8),
+        ]
+    )
+    assert confidence_break == [
+        TranscribedNote(pitch=61, start_seconds=1.0, end_seconds=1.79, confidence=0.8)
+    ]
+
+    pitch_break = merge_legato_vibrato(
+        [
+            transcribed_note(62, 1.0, 1.4, confidence=0.7),
+            transcribed_note(61, 1.39, 1.79, confidence=0.7),
+        ]
+    )
+    assert pitch_break == [
+        TranscribedNote(pitch=61, start_seconds=1.0, end_seconds=1.79, confidence=0.7)
+    ]
+
+    events = [
+        transcribed_note(72, 2.0, 2.4, confidence=0.5),
+        transcribed_note(64, 0.5, 0.7, confidence=0.6),
+        transcribed_note(72, 2.39, 2.8, confidence=0.9),
+    ]
+    expected = [
+        TranscribedNote(pitch=64, start_seconds=0.5, end_seconds=0.7, confidence=0.6),
+        TranscribedNote(pitch=72, start_seconds=2.0, end_seconds=2.8, confidence=0.9),
+    ]
+    assert merge_legato_vibrato(events) == expected
+    assert merge_legato_vibrato(list(reversed(events))) == expected
 
 
 def test_harmonic_phantom_suppression_boundaries() -> None:
@@ -475,6 +686,102 @@ def test_analyze_transcription_injects_pipeline_cleanup_and_converts_beats() -> 
     assert [(note.pitch, note.startBeat, note.durationBeats) for note in notes] == [(60, 0.0, 1.0)]
     assert quantization == QuantizationSettings(enabled=False, grid="1/16")
     assert measures
+
+
+def _analyze_events(
+    transcriber: Any,
+    config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
+) -> list[Note]:
+    notes, _measures, _quantization = analyze_transcription(
+        Path("source.wav"),
+        transcriber,
+        AnalysisSettings(),
+        Tempo(bpm=120, source="manual", confidence=None),
+        Tuning(
+            id="standard",
+            name="Standard E",
+            strings=[
+                {"string": 6, "openPitch": 40},
+                {"string": 5, "openPitch": 45},
+                {"string": 4, "openPitch": 50},
+                {"string": 3, "openPitch": 55},
+                {"string": 2, "openPitch": 59},
+                {"string": 1, "openPitch": 64},
+            ],
+        ),
+        TimeSignature(numerator=4, denominator=4),
+        QuantizationSettings(enabled=False, grid="1/16"),
+        config,
+    )
+    return notes
+
+
+def test_analyze_transcription_refines_onsets_before_phantom_suppression() -> None:
+    def transcriber(
+        _wav_path: Path,
+        _analysis: AnalysisSettings,
+    ) -> TranscriptionResult:
+        return TranscriptionResult(
+            notes=[
+                transcribed_note(57, 0.0, 0.6, confidence=0.9),
+                transcribed_note(69, 0.04, 0.4, confidence=0.4),
+            ],
+            onset_peaks=(0.02,),
+        )
+
+    notes = _analyze_events(transcriber)
+
+    assert [(note.pitch, note.startBeat, note.durationBeats) for note in notes] == [
+        (57, pytest.approx(0.04), pytest.approx(1.2))
+    ]
+
+
+def test_analyze_transcription_suppresses_phantoms_before_merging() -> None:
+    def transcriber(_wav_path: Path, _analysis: AnalysisSettings) -> list[TranscribedNote]:
+        return [
+            transcribed_note(48, 0.0, 0.8, confidence=0.9),
+            transcribed_note(60, 0.01, 0.5, confidence=0.2),
+            transcribed_note(61, 0.5, 0.9, confidence=0.8),
+        ]
+
+    notes = _analyze_events(transcriber)
+
+    assert [note.pitch for note in notes] == [48, 61]
+
+
+def test_analyze_transcription_merges_before_confidence_gate() -> None:
+    def transcriber(_wav_path: Path, _analysis: AnalysisSettings) -> list[TranscribedNote]:
+        return [
+            transcribed_note(60, 0.0, 0.5, confidence=0.95),
+            transcribed_note(60, 0.48, 0.8, confidence=0.05),
+            transcribed_note(72, 0.0, 0.5, confidence=0.9),
+        ]
+
+    notes = _analyze_events(transcriber)
+
+    by_pitch = {note.pitch: note for note in notes}
+    assert set(by_pitch) == {60, 72}
+    assert by_pitch[60].startBeat == pytest.approx(0.0)
+    assert by_pitch[60].durationBeats == pytest.approx(1.6)
+    assert by_pitch[72].durationBeats == pytest.approx(1.0)
+
+
+def test_analyze_transcription_passes_onset_peaks_to_merging() -> None:
+    def transcriber(
+        _wav_path: Path,
+        _analysis: AnalysisSettings,
+    ) -> TranscriptionResult:
+        return TranscriptionResult(
+            notes=[
+                transcribed_note(60, 0.0, 0.5, confidence=0.8),
+                transcribed_note(61, 0.48, 0.8, confidence=0.6),
+            ],
+            onset_peaks=(0.3,),
+        )
+
+    notes = _analyze_events(transcriber)
+
+    assert [note.pitch for note in notes] == [60, 61]
 
 
 def test_analyze_transcription_empty_events_succeeds() -> None:
