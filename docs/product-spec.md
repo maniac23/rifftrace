@@ -12,7 +12,7 @@ The MVP is a local-first, single-user web application.
 
 - Audio input via file upload only: WAV, MP3, M4A, OGG, FLAC.
 - Maximum input size: 60 seconds / 25 MB. Accepted audio is normalized by FFmpeg to PCM signed 16-bit little-endian, mono, 44.1 kHz WAV (`source.wav`).
-- Polyphonic transcription with Basic Pitch (chords and double-stops allowed, up to 6 simultaneous notes; more than 6 are trimmed to the 6 highest-confidence notes).
+- Polyphonic transcription with signal conditioning, Basic Pitch transcription on the harmonic component, percussive onset refinement, harmonic-phantom suppression, legato/vibrato merging, adaptive confidence gating, and pitch-bend capture (chords and double-stops allowed, up to 6 simultaneous notes; more than 6 are trimmed to the 6 highest-confidence notes).
 - 6-string guitar only; string `1` is the highest-pitched/thinnest string, string `6` is the lowest/thickest; frets `0–24`.
 - Built-in tunings:
   - Standard E (`E2 A2 D3 G3 B3 E4`)
@@ -22,9 +22,9 @@ The MVP is a local-first, single-user web application.
   - Open G (`D2 G2 D3 G3 B3 D4`)
 - Custom 6-string tuning editor (six unique strings `1–6`; `openPitch` `0–127`; trimmed name `1–80` characters).
 - Auto-detected tempo with manual BPM override; default time signature `4/4` with manual override. One beat is a quarter note.
-- Quantization to `1/8` (`0.5` beat) or `1/16` (`0.25` beat) grid (default `1/16`), enabled by default; settings can be changed without moving notes and re-applied to all notes with confirmation.
-- Editable notes: pitch, start, duration, velocity, position `(string, fret)`, canonical position lock (`position.locked`), add, delete, and **Confirm note** review.
-- Per-note confidence, `reviewStatus` (`unreviewed`/`confirmed`), `editedByUser`, and flags `low-confidence`, `out-of-range`, `string-overlap`.
+- Quantization grids `1/8` (`0.5` beat), `1/16` (`0.25` beat), `1/8T` (`1/3` beat), and `1/16T` (`1/6` beat), default `1/16`, enabled by default. When quantization is enabled, analysis auto-selects the grid with the best penalized onset alignment and persists it in `quantization.grid`; changing settings via `PATCH` does not move notes; explicitly re-applying quantization with confirmation snaps stored note timing, while notation projection applies the active grid to otherwise unsnapped stored timing.
+- Editable notes: pitch, start, duration, velocity, position `(string, fret)`, canonical position lock (`position.locked`), add, delete, and **Confirm note** review. Detected pitch-bend curves are stored on notes as read-only metadata and preserved through merges, solving, Undo/Redo, and exports.
+- Per-note confidence, `reviewStatus` (`unreviewed`/`confirmed`), `editedByUser`, and flags `low-confidence`, `out-of-range`, `string-overlap`. Analysis keeps `low-confidence` notes, while weak bleed below the confidence gate is removed before solving.
 - Source audio playback through wavesurfer.js (mirrored slave); tablature rendering, cursor, and synthesized playback through alphaTab (master transport clock). Source audio and synthesized tab have independent mute controls.
 - Session-only bounded Undo/Redo backed by a validated full-project restore endpoint; loop regions are session-only.
 - Six export formats:
@@ -39,7 +39,8 @@ The MVP is a local-first, single-user web application.
 ### Out of scope (possible future expansion)
 
 - 7-string guitar, bass, ukulele, and capo support.
-- Triplet and tuplet quantization.
+- Tuplets other than `1/8T` and `1/16T` (for example quintuplets or sextuplets).
+- Manual pitch-bend editing in the Inspector or note PATCH API; pitch bends are detector-derived, read-only metadata in this scope.
 - Microphone recording.
 - Monophonic-only transcription mode.
 - Source-audio time-stretch or tempo-following playback speed changes.
@@ -54,8 +55,8 @@ The MVP is a local-first, single-user web application.
 
 1. User opens the app and selects a supported audio file (or drops it on the upload area).
 2. Client validates size/type and posts it to `POST /api/projects`.
-3. Backend validates size/duration, normalizes audio with FFmpeg to PCM s16le mono 44.1 kHz WAV, detects tempo with librosa, transcribes with Basic Pitch, quantizes notes, assigns fretboard positions, builds measures, and persists the project atomically.
-4. New detected notes start with `source: "detected"`, `confidence` from Basic Pitch, `reviewStatus: "unreviewed"`, and `editedByUser: false`.
+3. Backend validates size/duration, normalizes audio with FFmpeg to PCM s16le mono 44.1 kHz WAV, detects tempo with librosa, transcribes on the bandpass/HPSS harmonic component with percussive onset refinement and cleanup (harmonic-phantom suppression, legato/vibrato merging, adaptive confidence gating), auto-selects a rhythmic grid when quantization is enabled, solves fretboard positions with the Viterbi solver and canonical same-string **Note Trimming**, builds measures, writes an analysis diagnostics sidecar, and persists the project atomically.
+4. New detected notes start with `source: "detected"`, `confidence` from Basic Pitch, `reviewStatus: "unreviewed"`, `editedByUser: false`, and optional read-only `bend` curve.
 5. User lands in the editor showing waveform, tablature, measures, notes, and Command Bar transport controls. A missing title defaults to the original filename without extension, trimmed to `1–80` characters.
 
 ### J2 — Review and edit notes
@@ -63,16 +64,16 @@ The MVP is a local-first, single-user web application.
 1. User sees notes rendered on the tablature and in the note inspector; unplayable notes (`position: null`) are omitted from the tablature with a visible warning but remain listed and editable.
 2. Low-confidence notes and unplayable/overlap conditions are visibly flagged.
 3. User selects a note and edits pitch, start, duration, velocity, or position. Pitch edits invalidate the prior position/lock unless a new position is supplied; position edits to a different pitch update pitch and position; position edits sounding the same pitch update only position. User edits mark `editedByUser: true`.
-4. User can add or delete notes; edits are persisted immediately and positions are recalculated per the rules in `docs/data-model.md`.
+4. User can add or delete notes; edits are persisted immediately and positions are recalculated with the Viterbi solver per the rules in `docs/data-model.md`. If a later attack lands on a string shared with an earlier note, that earlier note's duration is canonically trimmed without marking it `editedByUser`.
 5. User can **Confirm note** on a detected note: `reviewStatus` becomes `confirmed`, suppressing derived `low-confidence` without changing pitch, timing, or position. Playability flags remain. Confirmation is not an edit and does not set `editedByUser`.
-6. User can undo/redo edits within the editing session; history is bounded, in-memory, cleared on reload/project switch, and restored through validated `PUT /api/projects/{id}`.
+6. User can undo/redo edits within the editing session; history is bounded, in-memory, cleared on reload/project switch, and restored through validated `PUT /api/projects/{id}`. Stored bend curves travel with the restored Project.
 
 ### J3 — Adjust analysis and tuning
 
-1. User can edit the four canonical analysis thresholds (`onsetThreshold`, `frameThreshold`, `minimumNoteLengthMs`, `lowConfidenceThreshold`) via `PATCH /api/projects/{id}`. Changing `lowConfidenceThreshold` re-evaluates derived low-confidence flags immediately; the other thresholds take effect on the next analysis run.
-2. User can re-run analysis (`POST /api/projects/{id}/analyze`) with confirmation that existing notes and measures (including manual edits) will be replaced. Re-analysis resets `reviewStatus` to `unreviewed` and `editedByUser` to `false` for new notes, preserves the project title, tuning, quantization settings, analysis settings, time signature, and manual tempo override, and is atomic: on failure the previous project state remains unchanged (`500 ANALYSIS_FAILED`).
-3. User can change BPM, time signature, quantization settings/grid, and tuning from the Command Bar. Changing quantization settings alone does not move notes; re-applying quantization requires confirmation and snaps note starts/durations to the grid with a minimum one-grid-step duration.
-4. Changing tuning keeps every note's ID, MIDI pitch, timing, source, confidence, review status, and edited flag; recalculates unlocked positions, clears locks that no longer sound the note's pitch, and flags notes that become unplayable (`out-of-range`, `position: null`).
+1. User can edit the four canonical analysis thresholds (`onsetThreshold`, `frameThreshold`, `minimumNoteLengthMs`, `lowConfidenceThreshold`) via `PATCH /api/projects/{id}`. Changing `lowConfidenceThreshold` re-evaluates derived low-confidence flags immediately; the other thresholds take effect on the next analysis run. Signal-conditioning, cleanup, grid-selection, weight, and tie-break parameters are server-side configuration reported in analysis diagnostics, not Project/API fields.
+2. User can re-run analysis (`POST /api/projects/{id}/analyze`) with confirmation that existing notes and measures (including manual edits) will be replaced. Re-analysis resets `reviewStatus` to `unreviewed`, `editedByUser` to `false`, and `bend` to fresh detector output for new notes, preserves the project title, tuning, quantization `enabled` flag, analysis settings, time signature, and manual tempo override, re-selects `quantization.grid` when quantization is enabled (leaving it unchanged when disabled), replaces diagnostics, and is atomic: on failure the previous project state and diagnostics remain unchanged (`500 ANALYSIS_FAILED`).
+3. User can change BPM, time signature, quantization settings/grid, and tuning from the Command Bar. Changing quantization settings alone does not move notes; explicitly re-applying quantization requires confirmation and snaps note starts/durations to the requested grid with a minimum one-grid-step duration. Explicit grid changes stand until the next analysis run re-selects when enabled.
+4. Changing tuning keeps every note's ID, MIDI pitch, source, confidence, review status, edited flag, and bend curve; recalculates positions with the Viterbi solver, which may canonically trim earlier same-string note durations; clears locks that no longer sound the note's pitch; and flags notes that become unplayable (`out-of-range`, `position: null`).
 
 ### J4 — Play back and inspect
 
@@ -87,7 +88,7 @@ The MVP is a local-first, single-user web application.
 2. Server-side formats (MIDI, MusicXML, ASCII tab, Project JSON) are downloaded from the export endpoint.
 3. Client-side formats: PDF is produced via `AlphaTabApi.print()` from a direct user click with the label **Print / Save as PDF** (the browser print dialog saves the PDF); Guitar Pro 7 is generated in the browser with `alphaTab.exporter.Gp7Exporter`. Both operate on the same single-voice, tie-split notation projection of the current project.
 4. Out-of-range notes (`position: null`) are omitted from tablature rendering, PDF, and GP7 with a visible warning. They remain in the Note List, Inspector, Project JSON, MIDI, MusicXML (pitch without `<technical>`), and an unpositioned-notes footer in ASCII tab.
-5. Notation exports round starts/durations to the nearest `1/16` beat for engraving; Project JSON preserves stored fractional beats and MIDI preserves them via 480 PPQN tick rounding.
+5. Notation exports apply the active `quantization.grid` (straight or triplet) as true tuplets when quantization is enabled, and round to the nearest `1/16` beat when disabled; Project JSON preserves stored fractional performance beats and MIDI preserves them via 480 PPQN tick rounding. Pitch-bend curves are exported to compatible alphaTab/GP7/MusicXML notation and, when present, to MIDI via channel-per-string pitch bend.
 
 ## 4. Functional requirements
 
@@ -96,30 +97,38 @@ The MVP is a local-first, single-user web application.
 - Uploads accept WAV, MP3, M4A, OGG, FLAC up to 60 seconds and 25 MB. Unsupported/corrupt/undecodable audio returns `400 INVALID_AUDIO`; >25 MB returns `413 AUDIO_TOO_LARGE`; >60 seconds returns `413 AUDIO_TOO_LONG`.
 - Normalized audio is always PCM signed 16-bit little-endian, mono, 44.1 kHz WAV (`source.wav`).
 - Tempo is auto-estimated; manual override sets `tempo.source = "manual"` and is preserved by re-analysis unless explicitly overridden in the re-analysis request.
-- Analysis thresholds are the canonical Basic Pitch fields: `onsetThreshold` (0–1, default 0.5), `frameThreshold` (0–1, default 0.3), `minimumNoteLengthMs` (>0, default 125), `lowConfidenceThreshold` (0–1, default 0.5), and `modelVersion` (`"basic-pitch-0.4.0"`). The prototype's placeholder noise-gate, minimum-note, confidence-percent, and open-string-preference fields are not part of the MVP contract.
-- Onsets are converted from seconds to beats using the project tempo, then snapped to the quantization grid when enabled.
-- Same-pitch detections that overlap are de-duplicated.
-- More than 6 simultaneous notes are trimmed to the 6 highest-confidence notes.
-- A note is flagged `low-confidence` when `source = "detected"`, `confidence < analysis.lowConfidenceThreshold`, and `reviewStatus != "confirmed"`. Low-confidence notes remain in the project and are never silently dropped.
-- Re-analysis via `POST /api/projects/{id}/analyze` requires UI confirmation, replaces all notes and derives measures atomically, resets new-note review metadata, and preserves project identity, audio, title, tuning, quantization, analysis settings, time signature, and manual tempo.
+- Analysis thresholds are the canonical Basic Pitch fields: `onsetThreshold` (0–1, default 0.5), `frameThreshold` (0–1, default 0.3), `minimumNoteLengthMs` (>0, default 75), `lowConfidenceThreshold` (0–1, default 0.5), and `modelVersion` (`"basic-pitch-0.4.0"`). The prototype's placeholder noise-gate, minimum-note, confidence-percent, and open-string-preference fields are not part of the MVP contract.
+- Analysis pipeline order: zero-phase 4th-order Butterworth bandpass (`sosfiltfilt`, default 75–5000 Hz) → `librosa.effects.hpss` on the filtered audio → Basic Pitch on the harmonic component (frequency bounds 75–5000 Hz) → percussive onset refinement → harmonic-phantom suppression → same-pitch/±1-semitone merging → adaptive confidence gating → residual safety cleanup (`deduplicate_same_pitch`, cap 6 highest-confidence simultaneous notes) → seconds-to-beats conversion → grid selection when quantization is enabled → Viterbi position solving with Note Trimming → measures.
+- Onset refinement snaps each detected note start (duration preserved) to the nearest percussive onset peak within a configurable default ±40 ms; unmatched notes stay unchanged.
+- Harmonic-phantom suppression removes a detected note when it starts within ±25 ms of a stronger detected note `12` or `19` semitones below and its confidence ratio is below `0.45`; strongest-first processing prevents chains from deleting a real parent, and dyads meeting the ratio survive.
+- Merging combines same-pitch events that overlap or have a gap under 30 ms, and ±1-semitone events with different starts that overlap or have a gap under 30 ms with no intervening onset, preserving the longer event's target pitch (ties: higher confidence, then lower pitch), maximum confidence, and rebased/combined pitch-bend curves.
+- Adaptive confidence gating drops detected unreviewed notes whose confidence is below `max(0.10, 0.25 × median detected confidence)`; if no notes exist or the median is zero, only the 0.10 absolute floor applies. User-added and confirmed notes are never cleaned up; cleanup runs only during analysis.
+- Analysis Grid Selection evaluates `1/8`, `1/16`, `1/8T`, and `1/16T` over unique Onset Groups with `meanResidualBeats + 0.04 × log2(1 / stepBeats) + 0.015 × isTriplet`, ties broken straight before triplet then coarser step. When no Onset Groups survive, selection is skipped and the stored grid is kept. When quantization is disabled, selection is skipped and the stored grid is unchanged.
+- Same-pitch detections that overlap are de-duplicated as a residual safety step; more than 6 simultaneous notes are trimmed to the 6 highest-confidence notes.
+- A note is flagged `low-confidence` when `source = "detected"`, `confidence < analysis.lowConfidenceThreshold`, and `reviewStatus != "confirmed"`. Surviving low-confidence notes remain in the project and are never silently dropped by threshold flagging; only confidence-gate cleanup removes weak detected notes during analysis.
+- Re-analysis via `POST /api/projects/{id}/analyze` requires UI confirmation, replaces all notes, measures, and diagnostics atomically, resets new-note review metadata, and preserves project identity, audio, title, tuning, quantization `enabled`, analysis settings, time signature, and manual tempo. When quantization is enabled it re-selects `quantization.grid`; when disabled it leaves the stored grid unchanged.
+- `GET /api/projects/{id}/analysis-diagnostics` returns the latest analysis run's effective pipeline/solver/grid config, stage counts, flags, and per-grid candidate scores from a sidecar artifact; later edits, Undo/Redo, `PUT`, and tuning changes do not rewrite it.
 
 ### 4.2 Fretboard assignment
 
-- Positions are derived automatically from MIDI pitch, tuning, and frets `0–24` using candidate `fret = pitch - openPitch(string)` when `0 <= fret <= 24`.
-- Assignment is deterministic and ordered by `(startBeat asc, pitch desc, id asc)` for unlocked notes after locked notes are placed. Candidate cost is the lexicographic tuple `(overlapCount, fret, handSpan, string)`: prefer no same-string overlap with time-overlapping assigned notes, then open strings/lower frets, then smaller hand span across fretted notes overlapping in time, then lower string number.
-- Locked notes keep their positions; a conflicting later note is flagged `string-overlap` rather than moving the lock.
-- Notes that cannot be placed are flagged `out-of-range` with `position: null` and are never deleted automatically.
-- Unavoidable conflicts are flagged `string-overlap` on the later-assigned note and remain editable.
-- Flags are derived and recomputed after edits; they are not user-settable.
+- Positions are derived automatically from MIDI pitch, tuning, and candidate frets `0–24` (server-configurable solver cap, default `24`) under the current tuning. A note with no valid candidate is flagged `out-of-range` with `position: null` and is never deleted automatically.
+- Notes are grouped into **Onset Groups** by performed start times within a short strum window (default 30 ms at project tempo). All position derivation — initial analysis, note edits, tuning switches, and `PUT` restore — uses one deterministic Viterbi/shortest-path solver over Onset Groups.
+- Solver state at each group tracks assigned positions of all still-sounding notes (at most one note per string), the persistent hand anchor, and previous fretted motion direction. Locked notes are fixed anchors; ended notes leave the state.
+- Costs include fret movement from the hand anchor (open strings cost zero and leave the anchor unchanged), string jumps, preferred-zone bias (frets 1–9 neutral; frets 10–24 cost `0.25` per fret above 9; fret 0 is neutral), a heavy linear soft Hand Span penalty of `12.0` per fret beyond four fretted frets, and zig-zag reversal penalty (`0.5` per direction reversal). Exact weights are server-side configuration and provisional until fixture tuning.
+- Hand Span beyond four frets is never infeasible; it is strongly penalized rather than a hard constraint, and no new flag is added. Existing flags remain `low-confidence`, `out-of-range`, and `string-overlap`.
+- During solving, **Note Trimming** canonically shortens any earlier note (including locked or user-edited notes) whose position shares the string of a later attack when `later.startBeat > earlier.startBeat`, setting its duration to the exact beat delta. Successful trims remove `string-overlap`; zero/non-positive trims (same-onset attacks) cannot be trimmed and leave the later-assigned note flagged `string-overlap`. Trimming never sets `editedByUser` and is idempotent.
+- Locked notes keep their locked positions; simultaneous conflicting locked/assigned notes on one string remain locked and flagged `string-overlap` on the later note. Flags are derived and recomputed after every solve; they are not user-settable.
+- Deterministic tie-breaking uses lowest `(total_cost, canonical position tuple)` in note order `(startBeat asc, pitch desc, id asc)`, with `(string, fret)` ascending.
 
 ### 4.3 Timing, meter, and quantization
 
-- One beat is a quarter note. Grids are `1/8` = `0.5` beat and `1/16` = `0.25` beat; default grid is `1/16`, enabled by default.
+- One beat is a quarter note. Grids are `1/8` = `0.5` beat, `1/16` = `0.25` beat, `1/8T` = `1/3` beat, and `1/16T` = `1/6` beat; default grid is `1/16`, enabled by default.
+- Analysis stores detected **Performance Timing** as unsnapped beats converted from seconds using project tempo. Grid Selection runs during initial analysis and re-analysis when quantization is enabled, scoring unique Onset Groups against candidate grids with `meanResidualBeats + 0.04 × log2(1 / stepBeats) + 0.015 × isTriplet`, tie-breaking straight before triplet then coarser step, and persisting the chosen grid in `quantization.grid`. Disabled quantization skips selection and leaves the stored grid unchanged.
 - Manual note additions/edits snap starts and durations to the active quantization grid when enabled, or to `1/16` (`0.25` beat) when quantization is off; minimum duration is one grid step.
-- `PATCH /api/projects/{id}` changing `quantization` updates settings only and never moves notes. `POST /api/projects/{id}/quantize` re-applies snapping to all notes (minimum duration one grid step) when `enabled: true`; the UI confirms before calling. Setting `enabled: false` turns quantization off without changing note timing.
+- `PATCH /api/projects/{id}` changing `quantization` updates settings only and never moves notes. `POST /api/projects/{id}/quantize` re-applies snapping to all notes (minimum duration one grid step) when `enabled: true`; the UI confirms before calling. Setting `enabled: false` turns quantization off without changing note timing. Explicit user grid changes stand until the next analysis run when quantization is enabled.
 - Measure duration in beats is `timeSignature.numerator * 4 / timeSignature.denominator`. Measures are full bars starting at beat `0`, indexed from `0`; count is `max(1, ceil(lastNoteEnd / measureBeats))`, where `lastNoteEnd` is the latest `startBeat + durationBeats` (or `0` when empty).
 - Changing time signature rebuilds measures from beat `0` and preserves note beats. Changing tempo changes the beat/second mapping without moving note beats.
-- Fractional unquantized beats are preserved in Project JSON and, via tick rounding, in MIDI. Notation exports (editor alphaTex/score, MusicXML, PDF, GP7, ASCII) round each note's start/duration to the nearest `1/16` beat with a minimum one-step duration.
+- Stored fractional/unsnapped Performance Timing is preserved in Project JSON and, via 480-PPQN tick rounding, in MIDI. Notation projection applies the active grid when quantization is enabled (true tuplets for `1/8T`/`1/16T`) and otherwise rounds starts/durations to the nearest `1/16` beat with minimum one `1/16` beat. Note Trimming uses exact beat deltas without grid rounding.
 
 ### 4.4 Playback, review loop, and project management
 
@@ -131,8 +140,11 @@ The MVP is a local-first, single-user web application.
 ### 4.5 Exports and validation
 
 - Server exports are pure deterministic functions of Project JSON: MIDI (SMF Type 1, 480 PPQN, mido), MusicXML 4.0 (XML), ASCII tab (six string lines with measure lanes and out-of-range footer), and Project JSON.
-- Score/notation exports use a single-voice tie-split projection: omit `position: null` notes with a visible warning, round timing to nearest `1/16` beat, split at note and measure boundaries, and tie sustained notes. This applies to editor alphaTex/score, PDF, GP7, and MusicXML, avoiding multi-voice packing and alphaTab/GPIF's 4-voice limit. ASCII remains column-formatted and lists unpositioned notes in a footer.
-- Explicit error contracts: `400 INVALID_AUDIO`, `413 AUDIO_TOO_LARGE`, `413 AUDIO_TOO_LONG`, `404 PROJECT_NOT_FOUND` / `NOTE_NOT_FOUND`, `422 VALIDATION_ERROR` (with field details), `500 ANALYSIS_FAILED` (atomic rollback, previous project intact).
+- Score/notation exports use a single-voice, tuplet-aware tie-split projection: omit `position: null` notes with a visible warning, snap starts/durations to the active `quantization.grid` (nearest line, minimum one grid step) when quantization is enabled or to `1/16` when disabled, split at note and measure boundaries, tie sustained notes, and emit true tuplets for `1/8T`/`1/16T` across editor alphaTex/score, PDF, GP7, MusicXML, and tuplet-aware ASCII spacing. This applies to both server exports and client-side PDF/GP7 generation, avoiding multi-voice packing and alphaTab/GPIF's 4-voice limit. ASCII remains column-formatted and lists unpositioned notes in a footer.
+- MIDI preserves stored Performance Timing, includes all notes including `position: null`, and exports pitch bends via per-string channels (string `1` → channel `0` … string `6` → channel `5`, unpositioned notes → channel `6`, ±12-semitone RPN bend range on used channels) when any note has a bend; bend-free projects keep the existing single-channel layout. MusicXML/alphaTab/GP7 render bends and tuplets from the projection.
+- Pitch-bend curves are compact beat-relative control points (`offsetBeats`, `semitones`) stored on detected notes, deadband-filtered at ±0.5 semitone, simplified with 0.25-semitone tolerance and max 16 points, preserved through merges/trimming/Undo/PUT, and never user-edited via PATCH.
+- Analysis diagnostics are exposed at `GET /api/projects/{id}/analysis-diagnostics` as the latest run's sidecar artifact; metrics include raw/filtered/removed/merged/gated counts, trimmed/unpositioned counts, flags, effective config, and per-candidate grid residuals/penalties/scores.
+- Explicit error contracts: `400 INVALID_AUDIO`, `413 AUDIO_TOO_LARGE`, `413 AUDIO_TOO_LONG`, `404 PROJECT_NOT_FOUND` / `NOTE_NOT_FOUND` / `DIAGNOSTICS_NOT_FOUND`, `422 VALIDATION_ERROR` (with field details), `500 ANALYSIS_FAILED` (atomic rollback, previous project intact).
 
 ## 5. Non-functional requirements
 
@@ -142,7 +154,8 @@ The MVP is a local-first, single-user web application.
 - Analysis runs without blocking the FastAPI event loop (worker thread), synchronously within the create/analyze request.
 - API contracts are typed in backend Pydantic models and mirrored on the frontend with Zod.
 - Design system meets WCAG 2.2 AA, dark default + light, color + icon + label flags.
-- Backend tests use small audio fixtures; export tests validate each generated format and the single-voice projection.
+- Backend tests use small synthetic audio fixtures plus a small checked-in set of short permissively/user-licensed real clean and high-gain distorted guitar riffs with ground-truth note JSON (pitch/start/end and optional string/fret), and an eval script reporting precision/recall/F1, grid accuracy, and fingering accuracy; export tests validate each generated format, tuplets, bends, and the single-voice projection.
+- Diagnostics and evaluation must make accuracy changes objectively measurable; checked-in real clips are user-provided with attribution/license notes under `backend/tests/fixtures/guitar/`.
 
 ## 6. Acceptance criteria
 
@@ -151,11 +164,13 @@ The MVP is a local-first, single-user web application.
 3. Changing tuning preserves note IDs, pitches, beats, source, confidence, reviewStatus, and editedByUser; unlocked positions recalculate; invalid locks clear; unplayable notes remain with `position: null` and `out-of-range`.
 4. Editing a same-pitch `(string, fret)` position updates only position and locks it by default; editing to a different pitch updates pitch and position and locks it by default; unlocking re-derives; editing pitch without a new position clears position and lock and re-derives; edits set `editedByUser`.
 5. **Confirm note** sets `reviewStatus = "confirmed"`, suppresses `low-confidence`; editing thresholds or re-analysis resets/updates correctly; re-analysis on failure leaves the previous project unchanged and returns `500 ANALYSIS_FAILED`.
-6. `PATCH quantization` does not move notes; `POST /quantize` with confirmation snaps all notes to the requested grid with minimum one-step duration; measure count is `max(1, ceil(lastNoteEnd/measureBeats))` with index `0`; JSON/MIDI preserve fractional beats while notation rounds to `1/16`.
-7. All six exports produce usable output: MIDI is parseable by mido, MusicXML is well-formed XML and omits `<technical>` for unpositioned notes, JSON matches the documented schema, ASCII includes all measures and notes with an unpositioned footer, PDF opens alphaTab's print-optimized view for browser save-as-PDF, and `.gp` is generated by `Gp7Exporter` and round-trips custom tunings/notes.
-8. Single-voice tie-split projection renders chords and sustained notes deterministically across editor/PDF/GP7/MusicXML; out-of-range notes are omitted from those score surfaces with a visible warning but retained in MIDI/MusicXML/JSON/ASCII footer and the Note List/Inspector.
+6. `PATCH quantization` does not move notes; `POST /quantize` with confirmation snaps all notes to the requested straight or triplet grid with minimum one-step duration; analysis auto-selects the penalized best grid when quantization is enabled and leaves the stored grid unchanged when disabled; measure count is `max(1, ceil(lastNoteEnd/measureBeats))` with index `0`; JSON/MIDI preserve fractional beats while notation projection uses the active grid or the `1/16` fallback and emits true tuplets.
+7. All six exports produce usable output: MIDI is parseable by mido and reflects stored Performance Timing, includes pitch bends on per-string channels when present, MusicXML is well-formed XML with tuplets/bends and omits `<technical>` for unpositioned notes, JSON matches the documented schema including read-only `bend`, ASCII includes all measures and notes with a tuplet-aware layout and unpositioned footer, PDF opens alphaTab's print-optimized view for browser save-as-PDF, and `.gp` is generated by `Gp7Exporter` and round-trips custom tunings/notes/tuplets/bends.
+8. Single-voice tuplet-aware tie-split projection renders chords, sustained notes, and triplets deterministically across editor/PDF/GP7/MusicXML; out-of-range notes are omitted from those score surfaces with a visible warning but retained in MIDI/MusicXML/JSON/ASCII footer and the Note List/Inspector.
 9. Playback uses alphaTab synth as master clock, mirrors wavesurfer at 1× with ~80 ms drift correction, supports independent mute, and keeps loop regions session-only.
-10. Session Undo/Redo restores via `PUT /api/projects/{id}`; projects survive restart; library search matches title/original filename/tuning name/format; delete is permanent after confirmation.
+10. Session Undo/Redo restores via `PUT /api/projects/{id}` including bend metadata; projects survive restart; library search matches title/original filename/tuning name/format; delete is permanent after confirmation.
+11. Analysis cleanup removes harmonic phantoms, merges legato/vibrato fragments preserving bend curves, gates weak bleed relative to riff median confidence without touching user notes, Viterbi solving chooses playable paths with soft Hand Span and canonical same-string trimming, and `GET /analysis-diagnostics` reports counts, flags, effective config, and grid candidate scores from the latest run without changing on later edits.
+12. An accuracy evaluation script over synthetic fixtures and the checked-in real clean/high-gain fixtured riffs reports note precision/recall/F1 (pitch exact, onset ±50 ms), grid-selection accuracy, and `(string, fret)` fingering accuracy; tests cover suppression, merging, gating, Viterbi/trimming, grid selection, tuplets, bends, diagnostics atomicity, and eval metrics.
 
 ## 7. Validation record (closed)
 

@@ -26,6 +26,10 @@ _Avoid_: song, file, session
 The result of analyzing a **Project**'s **Source Audio**, consisting of timed **Notes** arranged into **Measures**.
 _Avoid_: detection, result
 
+**Analysis Diagnostics**:
+Structured metrics and effective configuration from the latest transcription run, attached to a **Project** for debugging and evaluation but outside its editable state.
+_Avoid_: logs, debug output
+
 ### Musical structure
 
 **Beat**:
@@ -52,13 +56,49 @@ _Avoid_: tone, pitch event
 A group of **Notes** sharing the same onset beat.
 _Avoid_: stack, polyphony
 
+**Onset Group**:
+A set of **Notes** whose performed start times fall within a short strum window and represent one physical attack.
+_Avoid_: chord cluster, beat group
+
+**Onset Refinement**:
+The analysis step that moves a detected **Note**'s start onto a nearby percussive onset peak while preserving its duration.
+_Avoid_: onset snapping, peak lock
+
+**Harmonic Phantom**:
+A false detected **Note** at a harmonic interval above a stronger detected **Note** whose **Confidence** is too low relative to it; removed during analysis.
+_Avoid_: ghost note, harmonic artifact
+
+**Confidence Gate**:
+The analysis cleanup that drops detected **Notes** whose **Confidence** falls below an absolute floor or a fraction of the riff's median **Confidence**, leaving user **Notes** untouched.
+_Avoid_: noise gate, threshold
+
 **Quantization**:
-Snapping **Notes** to a rhythmic grid of `1/8` or `1/16` notes (default `1/16`) when enabled.
+The alignment of **Notes** to a **Rhythmic Grid** for notation. Quantization is applied when producing notated output; baking it into a **Note**'s **Performance Timing** is an explicit user action.
 _Avoid_: grid snap, timing fix
 
+**Rhythmic Grid**:
+The timing division used by **Quantization**: straight (`1/8`, `1/16`) or triplet (`1/8T`, `1/16T`).
+_Avoid_: grid, snap grid
+
+**Grid Selection**:
+The choice by analysis of the **Rhythmic Grid** with the lowest alignment error for a **Riff**, stored as the **Project**'s quantization grid until the user overrides it or analysis runs again.
+_Avoid_: tempo guess, best grid
+
+**Tuplet**:
+A rhythmic grouping that notates three equal subdivisions in the time of two, used to write triplet **Rhythmic Grids** in notation projection and exports.
+_Avoid_: triplet flag, shuffle feel
+
+**Performance Timing**:
+A **Note**'s stored start and duration in beats as detected from the **Source Audio** or edited by the user; MIDI export follows it directly.
+_Avoid_: raw timing, actual timing, unquantized time
+
 **Confidence**:
-The per-note strength reported by transcription, used to flag a **Note** as low-confidence.
-_Avoid_: velocity, amplitude
+The per-note strength reported by transcription, used to rank **Notes**, gate weak detections, and flag a **Note** as low-confidence.
+_Avoid_: velocity, amplitude, energy
+
+**Pitch Bend**:
+A continuous deviation from a **Note**'s nominal pitch, stored as a compact beat-relative curve and preserved through merging, position solving, and exports.
+_Avoid_: vibrato label, slide, whammy
 
 **Review Status**:
 Whether a detected **Note** is still awaiting review or has been confirmed by the user; confirming suppresses a `low-confidence` **Flag** without changing the **Note**'s pitch, timing, or **Position**, and leaves playability **Flags** intact.
@@ -90,8 +130,16 @@ _Avoid_: pin, fixed position
 A **Note** whose pitch cannot be sounded by any **Position** under the current **Tuning** and fret range; it keeps `position: null` and is flagged rather than dropped.
 _Avoid_: dropped note, bad note
 
+**Hand Span**:
+The fret distance between the lowest and highest fretted **Positions** sounded together or sustained across overlapping **Notes**; open strings are excluded.
+_Avoid_: stretch, reach, finger spread
+
+**Note Trimming**:
+Shortening an earlier **Note** so a later attack on the same **Position** string ends it cleanly; only a strictly positive earlier-to-later span can be trimmed, and the change to stored **Performance Timing** does not mark the note user-edited.
+_Avoid_: overlap cut, duration clamp
+
 **String Overlap**:
-Two time-overlapping **Notes** whose **Positions** share a string; it is flagged rather than dropped when unavoidable.
+Two time-overlapping **Notes** whose **Positions** share a string and cannot be resolved by **Note Trimming**, such as simultaneous attacks; flagged rather than dropped.
 
 **Pitch-Authoritative**:
 The rule that a **Note**'s MIDI pitch and timing are canonical, while its **Position** is derived unless locked.
