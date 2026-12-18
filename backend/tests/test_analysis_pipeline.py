@@ -297,6 +297,12 @@ def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
     assert confidence_gate_threshold(user_notes) == pytest.approx(0.10)
     assert apply_confidence_gate(user_notes) == user_notes
 
+    confirmed_notes = [
+        SimpleNamespace(source="detected", reviewStatus="confirmed", confidence=0.02),
+    ]
+    assert confidence_gate_threshold(confirmed_notes) == pytest.approx(0.10)
+    assert apply_confidence_gate(confirmed_notes) == confirmed_notes
+
     detected = [
         SimpleNamespace(source="detected", confidence=0.8),
         SimpleNamespace(source="detected", confidence=0.8),
@@ -304,10 +310,15 @@ def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
         SimpleNamespace(source="detected", confidence=0.2),
         SimpleNamespace(source="detected", confidence=0.15),
     ]
-    all_notes = [*user_notes, *detected]
-    # User Notes are excluded from the median (0.8 -> 0.20); the 0.15 detection drops.
+    all_notes = [*user_notes, *confirmed_notes, *detected]
+    # User and confirmed Notes are excluded from the median (0.8 -> 0.20);
+    # the 0.15 detection drops.
     assert confidence_gate_threshold(all_notes) == pytest.approx(0.20)
-    assert apply_confidence_gate(all_notes) == [*user_notes, *detected[:4]]
+    assert apply_confidence_gate(all_notes) == [
+        *user_notes,
+        *confirmed_notes,
+        *detected[:4],
+    ]
 
 
 def test_confidence_gate_never_gates_user_note_objects_and_supports_config() -> None:

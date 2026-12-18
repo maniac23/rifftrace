@@ -312,8 +312,11 @@ def _resolve_gate_config(
     return config
 
 
-def _is_user_note(note: object) -> bool:
-    return getattr(note, "source", "detected") == "user"
+def _is_protected_note(note: object) -> bool:
+    return (
+        getattr(note, "source", "detected") == "user"
+        or getattr(note, "reviewStatus", "unreviewed") == "confirmed"
+    )
 
 
 def confidence_gate_threshold(
@@ -329,7 +332,8 @@ def confidence_gate_threshold(
     confidences = [
         float(confidence)
         for note in notes
-        if not _is_user_note(note) and (confidence := getattr(note, "confidence", None)) is not None
+        if not _is_protected_note(note)
+        and (confidence := getattr(note, "confidence", None)) is not None
     ]
     if not confidences:
         return floor
@@ -354,7 +358,7 @@ def apply_confidence_gate(
     )
     kept: list[_NoteLike] = []
     for note in notes:
-        if _is_user_note(note):
+        if _is_protected_note(note):
             kept.append(note)
             continue
         confidence = getattr(note, "confidence", None)
