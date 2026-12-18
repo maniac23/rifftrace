@@ -35,6 +35,10 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 
 - When a settings control submits a value plus derived metadata (for example Tempo `source`/confidence), an explicit edit that leaves the visible value unchanged still submits when the metadata changes. Do not short-circuit solely on visible-value equality; cover the unchanged-value case in tests.
 
+## Scoped static-analysis suppressions
+
+- Backend `# noqa` comments must name the rule code they suppress (for example `# noqa: V103`); bare `# noqa` is rejected by `./scripts/check`. Explain non-obvious suppressions in a nearby comment.
+
 ## Live design contract sync
 
 - When implementing a component listed under Planned in `docs/design-system.md` §7 or changing Command Bar shell behavior, update §7 (move it to Implemented) and §5 current implementation status/responsive behavior in the same change. `scripts/check-design-contract` (run by `scripts/check`) enforces the mechanical slice: Command Bar components are named in §5, §7 Implemented entries have component files, and §7 Planned entries do not.

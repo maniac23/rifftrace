@@ -2,6 +2,13 @@
 
 Key code and test locations for implementation and review work.
 
+## Contract map
+
+- Pipeline order and stage rules → `docs/data-model.md` §4.10
+- Product-facing analysis behavior → `docs/product-spec.md` §4.1
+- Server pipeline configuration and diagnostics → `docs/api.md`
+- Analysis architecture and storage flow → `docs/architecture.md` §5–§6
+
 ## Backend
 
 - `backend/app/models/project.py` — canonical Project, Note, Flag, and review models.
@@ -41,6 +48,8 @@ Key code and test locations for implementation and review work.
 
 ## Tests and fixtures
 
+- `backend/tests/test_analysis_pipeline.py` — component and pipeline-stage contracts.
+- `backend/tests/test_analysis.py` — end-to-end note timing and cleanup expectations; update when analysis-stage semantics change.
 - `frontend/tests/unit/` — helper, API, schema, and validation unit tests.
 - `frontend/tests/fixtures/projects.ts` — canonical Project/Note test factories.
 - `frontend/tests/e2e/support.ts` — backend launch/preflight, shared e2e project fixturing (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`), locator helpers, and shared score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`, `expectScoreUnchanged`); specs should import these rather than copying setup or markup polling and hard-coding `.at-surface`. `startBackend(dataDir)` checks the backend port is free and passes `dataDir` as `RIFFTRACE_DATA_DIR`.
@@ -48,5 +57,5 @@ Key code and test locations for implementation and review work.
 
 ## Change-area pointers
 
-- **Audio analysis / cleanup**: start with `docs/architecture.md` §5 and §6, `docs/product-spec.md` §4.1, `docs/data-model.md` §4.10, and the analysis-diagnostics sections of `docs/api.md`. Cross-stack path: backend `transcription.py` → `analysis_pipeline.py` → `analysis.py` → `quantization.py` → `derivation.py`. Related tests: `backend/tests/test_analysis*.py`. Contract rules for cleanup (protected Notes, median/floor gating, no-median and missing-confidence edges) are authoritative over shorter issue paraphrases.
+- **Audio analysis / cleanup**: start with the analysis entries in **Contract map** above. Cross-stack path: backend `transcription.py` → `analysis_pipeline.py` → `analysis.py` → `quantization.py` → `derivation.py`. Related tests: the analysis entries under **Tests and fixtures**. Contract rules for cleanup (protected Notes, median/floor gating, no-median and missing-confidence edges) are authoritative over shorter issue paraphrases.
 - **Timing / quantization / notation projection**: start with `docs/adr/0008-performance-timing-and-notation-quantization.md`, `docs/data-model.md` §4.6 and §4.9, `docs/architecture.md` §4 and "Audio → tab pipeline", and the `PATCH /projects/{projectId}`, `/analyze`, `/quantize`, and client-side export sections of `docs/api.md`. Cross-stack path: backend `transcription.py` → `analysis.py` → `quantization.py` → `projection.py` → `export/` → frontend `alphatex.ts` → `quantization.ts` → `client-exports.ts` / `TablatureViewport.vue`. Related tests: `backend/tests/test_analysis*.py`, `test_quantization.py`, `test_notation_exports.py`, `test_exports.py`, `frontend/tests/unit/alphatex.test.ts`, and `frontend/tests/e2e/quantization.spec.ts`.
