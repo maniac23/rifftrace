@@ -74,6 +74,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     ])
     await expect(preview).toContainText('0 notes affected on the 1/16 grid · 0 starts / 0 durations')
     await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/16 grid')
+    const scoreBeforeGridChange = await scoreMarkup(viewport)
 
     await gridSelect.selectOption('1/8')
     await expect(trigger).toContainText('On · 1/8')
@@ -81,6 +82,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     await expect(preview).toContainText('2 notes affected on the 1/8 grid · 2 starts / 2 durations')
     await expect(preview).toContainText('Timing uses the 1/8 grid. Changing it needs confirmation.')
     await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8 grid')
+    await expectScoreRefreshed(viewport, scoreBeforeGridChange)
 
     const afterGridChange = (await (
       await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
@@ -123,7 +125,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     await expect(status).toContainText('2 starts and 2 durations snapped across 2 notes')
     await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8 grid')
     await expect(page.getByTestId('editor-measures')).toHaveText('2')
-    await expectScoreRefreshed(viewport, scoreBeforeConfirm)
+    await expect.poll(() => scoreMarkup(viewport)).toBe(scoreBeforeConfirm)
 
     const afterQuantize = (await (
       await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)

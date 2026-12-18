@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.models.project import AnalysisSettings, Note, QuantizationSettings
-from app.services.quantization import convert_seconds_to_beats, quantize_timing
+from app.models.project import AnalysisSettings, Note
+from app.services.quantization import convert_seconds_to_beats
 
 DEFAULT_VELOCITY = 100
 MAX_SIMULTANEOUS_NOTES = 6
@@ -175,20 +175,15 @@ def notes_from_events(
     events: list[TranscribedNote],
     *,
     tempo_bpm: float,
-    quantization: QuantizationSettings,
 ) -> list[Note]:
     normalized = limit_simultaneous_notes(deduplicate_same_pitch(events))
     notes: list[Note] = []
     for event in normalized:
         start_seconds = max(0.0, event.start_seconds)
         end_seconds = max(start_seconds, event.end_seconds)
-        raw_start_beat = convert_seconds_to_beats(start_seconds, tempo_bpm)
-        raw_end_beat = convert_seconds_to_beats(end_seconds, tempo_bpm)
-        start_beat, duration_beats = quantize_timing(
-            raw_start_beat,
-            raw_end_beat,
-            quantization,
-        )
+        start_beat = convert_seconds_to_beats(start_seconds, tempo_bpm)
+        end_beat = convert_seconds_to_beats(end_seconds, tempo_bpm)
+        duration_beats = end_beat - start_beat
         if duration_beats <= 0:
             raise ValueError("Transcribed note must have a positive duration.")
         notes.append(

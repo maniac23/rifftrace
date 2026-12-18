@@ -6,7 +6,6 @@ from app.models.project import (
     AnalysisSettings,
     Measure,
     Note,
-    QuantizationSettings,
     Tempo,
     TimeSignature,
     Tuning,
@@ -20,12 +19,11 @@ def analyze_transcription(
     transcriber: Transcriber,
     analysis: AnalysisSettings,
     tempo: Tempo,
-    quantization: QuantizationSettings,
     tuning: Tuning,
     time_signature: TimeSignature,
 ) -> tuple[list[Note], list[Measure]]:
     events = transcriber(wav_path, analysis)
-    notes = notes_from_events(events, tempo_bpm=tempo.bpm, quantization=quantization)
+    notes = notes_from_events(events, tempo_bpm=tempo.bpm)
     return derive_arrangement(
         notes,
         tuning,

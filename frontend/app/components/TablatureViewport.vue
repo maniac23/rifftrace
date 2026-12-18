@@ -393,7 +393,10 @@ function updateAnnotations(): void {
   const selectedPosition = selected?.position
   if (selected && selectedPosition) {
     const modelString = alphaTabModelStringForProjectString(selectedPosition.string)
-    const targetBeat = roundBeatToAlphaTexGrid(selected.startBeat)
+    const targetBeat = roundBeatToAlphaTexGrid(
+      selected.startBeat,
+      props.project.quantization,
+    )
     const match = notes.find(
       (candidate) =>
         candidate.string === modelString &&

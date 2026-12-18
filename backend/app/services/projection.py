@@ -3,10 +3,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from app.models.project import Note, Project
+from app.models.project import Grid, Note, Project, QuantizationSettings
 
 UNITS_PER_BEAT = 4
-MIN_NOTE_UNITS = 1
+GRID_UNITS: dict[Grid, int] = {"1/8": 2, "1/16": 1}
+FALLBACK_GRID_UNITS = 1
 DEFAULT_MEASURE_COUNT = 1
 UNITS_PER_WHOLE = 16
 
@@ -62,8 +63,21 @@ def beats_to_units(beats: float) -> int:
     return math.floor(beats * UNITS_PER_BEAT + 0.5)
 
 
-def round_beat_to_notation_grid(beat: float) -> float:
-    return beats_to_units(beat) / UNITS_PER_BEAT
+def projection_grid_units(quantization: QuantizationSettings) -> int:
+    if not quantization.enabled:
+        return FALLBACK_GRID_UNITS
+    return GRID_UNITS[quantization.grid]
+
+
+def beats_to_grid_units(beats: float, grid_units: int) -> int:
+    return math.floor(beats * UNITS_PER_BEAT / grid_units + 0.5) * grid_units
+
+
+def round_beat_to_notation_grid(
+    beat: float,
+    quantization: QuantizationSettings,
+) -> float:
+    return beats_to_grid_units(beat, projection_grid_units(quantization)) / UNITS_PER_BEAT
 
 
 def measure_units(time_signature_numerator: int, time_signature_denominator: int) -> int:
@@ -94,12 +108,13 @@ def build_notation_projection(
     include_unpositioned: bool = True,
 ) -> NotationProjection:
     omitted_notes = tuple(note for note in project.notes if note.position is None)
+    grid_units = projection_grid_units(project.quantization)
     spans: list[ProjectedNote] = []
     for note in project.notes:
         if note.position is None and not include_unpositioned:
             continue
-        start_units = max(0, beats_to_units(note.startBeat))
-        duration_units = max(MIN_NOTE_UNITS, beats_to_units(note.durationBeats))
+        start_units = max(0, beats_to_grid_units(note.startBeat, grid_units))
+        duration_units = max(grid_units, beats_to_grid_units(note.durationBeats, grid_units))
         spans.append(
             ProjectedNote(
                 note=note,

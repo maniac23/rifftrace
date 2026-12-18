@@ -74,6 +74,7 @@ def _project(
     time_signature: TimeSignature | None = None,
     bpm: float = 108,
     tuning: Tuning | None = None,
+    quantization: QuantizationSettings | None = None,
     title: str = "Projection matrix",
 ) -> Project:
     return Project(
@@ -89,7 +90,7 @@ def _project(
         tempo=Tempo(bpm=bpm, source="manual", confidence=None),
         timeSignature=time_signature or TimeSignature(numerator=4, denominator=4),
         tuning=tuning or STANDARD_TUNING,
-        quantization=QuantizationSettings(),
+        quantization=quantization or QuantizationSettings(),
         analysis=AnalysisSettings(),
         measures=measures or [],
         notes=notes,
@@ -118,10 +119,34 @@ def _note_children(measure: ET.Element) -> list[ET.Element]:
     return measure.findall("note")
 
 
+def test_projection_uses_active_grid_without_modifying_stored_notes() -> None:
+    note = _note("fractional", 64, 0.65, 0.3, string=1, fret=0)
+
+    eighth_project = _project(
+        [note],
+        quantization=QuantizationSettings(enabled=True, grid="1/8"),
+    )
+    eighth_projection = build_notation_projection(eighth_project)
+    assert [(span.start_units, span.end_units) for span in eighth_projection.notes] == [(2, 4)]
+    assert note.startBeat == 0.65
+    assert note.durationBeats == 0.3
+
+    for quantization in (
+        QuantizationSettings(enabled=True, grid="1/16"),
+        QuantizationSettings(enabled=False, grid="1/8"),
+    ):
+        project = _project([note], quantization=quantization)
+        projection = build_notation_projection(project)
+        assert [(span.start_units, span.end_units) for span in projection.notes] == [(3, 4)]
+        assert project.quantization == quantization
+        assert note.startBeat == 0.65
+        assert note.durationBeats == 0.3
+
+
 def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> None:
     assert beats_to_units(1 / 3) == 1
     assert beats_to_units(0.51) == 2
-    assert round_beat_to_notation_grid(1 / 3) == 0.25
+    assert round_beat_to_notation_grid(1 / 3, QuantizationSettings()) == 0.25
     assert decompose_units(7) == (6, 1)
     assert decompose_units(17) == (16, 1)
 
@@ -286,10 +311,26 @@ def test_musicxml_decomposes_non_standard_duration_into_tied_notes() -> None:
     assert [tied.attrib["type"] for tied in notes[1].findall("notations/tied")] == ["stop"]
 
 
-def test_ascii_footer_rounds_unpositioned_beat_to_notation_grid() -> None:
-    project = _project([_note("unpositioned_fractional", 35, 1 / 3, 0.5, flags=["out-of-range"])])
-    ascii_text = export_ascii_tab(project).decode("utf-8")
-    assert "Beat: 0.25 | Pitch: 35 (B1) | Flag: out-of-range" in ascii_text
+def test_ascii_footer_rounds_unpositioned_beat_to_active_notation_grid() -> None:
+    note = _note("unpositioned_fractional", 35, 1 / 3, 0.5, flags=["out-of-range"])
+    default_text = export_ascii_tab(_project([note])).decode("utf-8")
+    assert "Beat: 0.25 | Pitch: 35 (B1) | Flag: out-of-range" in default_text
+
+    eighth_text = export_ascii_tab(
+        _project(
+            [note],
+            quantization=QuantizationSettings(enabled=True, grid="1/8"),
+        )
+    ).decode("utf-8")
+    assert "Beat: 0.5 | Pitch: 35 (B1) | Flag: out-of-range" in eighth_text
+
+    disabled_text = export_ascii_tab(
+        _project(
+            [note],
+            quantization=QuantizationSettings(enabled=False, grid="1/8"),
+        )
+    ).decode("utf-8")
+    assert "Beat: 0.25 | Pitch: 35 (B1) | Flag: out-of-range" in disabled_text
 
 
 def test_ascii_tab_is_deterministic_six_line_tab_with_unpositioned_footer() -> None:

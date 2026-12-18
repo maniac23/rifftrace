@@ -4,6 +4,7 @@ import {
   alphaTabPlaybackRangeForLoop,
   findNoteForAlphaTabNote,
   projectToAlphaTex,
+  roundBeatToAlphaTexGrid,
 } from '../../app/lib/alphatex'
 import {
   DADGAD_TUNING,
@@ -318,8 +319,12 @@ describe('projectToAlphaTex projection', () => {
     expect(reordered.omittedNotes).toEqual(first.omittedNotes)
   })
 
-  it('rounds timing to the nearest sixteenth beat with a quarter-beat minimum', () => {
-    const project = makeProject({
+  function fractionalTimingProject(quantization: {
+    enabled: boolean
+    grid: '1/8' | '1/16'
+  }) {
+    return makeProject({
+      quantization,
       notes: [
         makeNote({
           id: 'low',
@@ -344,9 +349,11 @@ describe('projectToAlphaTex projection', () => {
         }),
       ],
     })
+  }
 
+  function projectedTiming(project: ReturnType<typeof makeProject>) {
     const score = loadScore(projectToAlphaTex(project).tex)
-    const notes = beatsByBar(score)[0]!
+    return beatsByBar(score)[0]!
       .filter((beat) => !beat.isRest)
       .map((beat) => ({
         start: beat.playbackStart / 960,
@@ -354,12 +361,54 @@ describe('projectToAlphaTex projection', () => {
         fret: beat.notes[0]!.fret,
         string: beat.notes[0]!.string,
       }))
+  }
 
-    expect(notes).toEqual([
+  it('rounds timing to the active sixteenth grid with a grid-step minimum', () => {
+    const project = fractionalTimingProject({ enabled: true, grid: '1/16' })
+
+    expect(projectedTiming(project)).toEqual([
       { start: 0.25, duration: 0.25, fret: 0, string: 6 },
       { start: 0.5, duration: 0.5, fret: 0, string: 5 },
       { start: 1, duration: 0.25, fret: 0, string: 4 },
     ])
+    expect(
+      project.notes.map((note) => [note.startBeat, note.durationBeats]),
+    ).toEqual([
+      [0.13, 0.01],
+      [0.38, 0.38],
+      [1.1, 0.1],
+    ])
+  })
+
+  it('projects onto the enabled eighth grid without modifying stored notes', () => {
+    const project = fractionalTimingProject({ enabled: true, grid: '1/8' })
+
+    expect(projectedTiming(project)).toEqual([
+      { start: 0, duration: 0.5, fret: 0, string: 6 },
+      { start: 0.5, duration: 0.5, fret: 0, string: 5 },
+      { start: 1, duration: 0.5, fret: 0, string: 4 },
+    ])
+    expect(
+      project.notes.map((note) => [note.startBeat, note.durationBeats]),
+    ).toEqual([
+      [0.13, 0.01],
+      [0.38, 0.38],
+      [1.1, 0.1],
+    ])
+  })
+
+  it('falls back to sixteenth projection when quantization is disabled', () => {
+    const project = fractionalTimingProject({ enabled: false, grid: '1/8' })
+
+    expect(projectedTiming(project)).toEqual([
+      { start: 0.25, duration: 0.25, fret: 0, string: 6 },
+      { start: 0.5, duration: 0.5, fret: 0, string: 5 },
+      { start: 1, duration: 0.25, fret: 0, string: 4 },
+    ])
+    expect(roundBeatToAlphaTexGrid(0.65, project.quantization)).toBe(0.75)
+    expect(
+      roundBeatToAlphaTexGrid(0.65, { enabled: true, grid: '1/8' }),
+    ).toBe(0.5)
   })
 
   it('ties held notes across barlines and fills remaining measures', () => {
@@ -544,5 +593,30 @@ describe('projectToAlphaTex projection', () => {
         isTieDestination: false,
       }),
     ).toBeNull()
+  })
+
+  it('maps alphaTab targets using the active projection grid', () => {
+    const note = makeNote({
+      id: 'fractional',
+      pitch: 64,
+      startBeat: 0.65,
+      durationBeats: 0.3,
+      position: makePosition(1, 0),
+    })
+    const eighthProject = makeProject({
+      quantization: { enabled: true, grid: '1/8' },
+      notes: [note],
+    })
+    const disabledProject = makeProject({
+      quantization: { enabled: false, grid: '1/8' },
+      notes: [note],
+    })
+    const target = { string: 6, fret: 0, beat: 0.5, isTieDestination: false }
+
+    expect(findNoteForAlphaTabNote(eighthProject, target)?.id).toBe('fractional')
+    expect(findNoteForAlphaTabNote(disabledProject, target)).toBeNull()
+    expect(
+      findNoteForAlphaTabNote(disabledProject, { ...target, beat: 0.75 })?.id,
+    ).toBe('fractional')
   })
 })

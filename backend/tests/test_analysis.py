@@ -90,7 +90,7 @@ def _without_ids(notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{key: value for key, value in note.items() if key != "id"} for note in notes]
 
 
-def test_create_transcribes_converts_quantizes_and_persists_canonical_notes(
+def test_create_transcribes_converts_and_persists_unsnapped_notes(
     data_dir: Path,
 ):
     events = [
@@ -109,11 +109,19 @@ def test_create_transcribes_converts_quantizes_and_persists_canonical_notes(
             assert set(note) == NOTE_KEYS
             assert isinstance(note["id"], str)
             assert note["id"]
-        assert _without_ids(project["notes"]) == [
+        notes_without_ids = _without_ids(project["notes"])
+        assert [
+            (note["pitch"], note["startBeat"], note["durationBeats"]) for note in notes_without_ids
+        ] == [
+            (64, pytest.approx(0.2), pytest.approx(0.24)),
+            (40, pytest.approx(1.0), pytest.approx(1.0)),
+        ]
+        assert [
+            {key: value for key, value in note.items() if key not in {"startBeat", "durationBeats"}}
+            for note in notes_without_ids
+        ] == [
             {
                 "pitch": 64,
-                "startBeat": 0.25,
-                "durationBeats": 0.25,
                 "velocity": 100,
                 "confidence": 0.4,
                 "source": "detected",
@@ -124,8 +132,6 @@ def test_create_transcribes_converts_quantizes_and_persists_canonical_notes(
             },
             {
                 "pitch": 40,
-                "startBeat": 1.0,
-                "durationBeats": 1.0,
                 "velocity": 100,
                 "confidence": 0.9,
                 "source": "detected",
@@ -183,7 +189,7 @@ def test_adapter_receives_canonical_thresholds_after_overrides(data_dir: Path):
     assert project["analysis"]["modelVersion"] == "basic-pitch-0.4.0"
 
 
-def test_quantization_disabled_preserves_fractional_beats_and_one_eighth_grid_snaps(
+def test_analysis_preserves_fractional_timing_regardless_of_quantization_grid(
     data_dir: Path,
 ):
     events = [
@@ -219,12 +225,12 @@ def test_quantization_disabled_preserves_fractional_beats_and_one_eighth_grid_sn
     assert response.status_code == 201, response.text
     notes = response.json()["notes"]
     assert [(note["pitch"], note["startBeat"], note["durationBeats"]) for note in notes] == [
-        (64, 0.5, 0.5),
-        (40, 1.5, 0.5),
+        (64, pytest.approx(0.6), pytest.approx(0.2)),
+        (40, pytest.approx(1.4), pytest.approx(0.6)),
     ]
 
 
-def test_quantization_snaps_onset_and_offset_then_keeps_minimum_grid_step(
+def test_analysis_preserves_fractional_onsets_offsets_and_tiny_durations(
     data_dir: Path,
 ):
     events = [
@@ -244,8 +250,8 @@ def test_quantization_snaps_onset_and_offset_then_keeps_minimum_grid_step(
     assert response.status_code == 201, response.text
     notes = response.json()["notes"]
     assert [(note["pitch"], note["startBeat"], note["durationBeats"]) for note in notes] == [
-        (64, 0.5, 1.75),
-        (40, 2.5, 0.25),
+        (64, pytest.approx(0.6), pytest.approx(1.6)),
+        (40, pytest.approx(2.4), pytest.approx(0.02)),
     ]
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.models.project import Note, Project
+from app.models.project import Note, Project, QuantizationSettings
 from app.services.export.formatting import format_number
 from app.services.export.pitch import midi_to_note_name
 from app.services.projection import build_notation_projection, round_beat_to_notation_grid
@@ -20,7 +20,11 @@ def _tuning_summary(project: Project) -> str:
     return f"{project.tuning.name} ({notes})"
 
 
-def _append_footer(lines: list[str], omitted_notes: tuple[Note, ...]) -> None:
+def _append_footer(
+    lines: list[str],
+    omitted_notes: tuple[Note, ...],
+    quantization: QuantizationSettings,
+) -> None:
     if not omitted_notes:
         return
     if lines and lines[-1] != "":
@@ -28,7 +32,7 @@ def _append_footer(lines: list[str], omitted_notes: tuple[Note, ...]) -> None:
     lines.append(OMITTED_FOOTER_HEADING)
     ordered = sorted(omitted_notes, key=lambda note: (note.startBeat, note.pitch, note.id))
     for note in ordered:
-        beat = format_number(round_beat_to_notation_grid(note.startBeat))
+        beat = format_number(round_beat_to_notation_grid(note.startBeat, quantization))
         flags = ", ".join(note.flags) if note.flags else "none"
         lines.append(
             f"Beat: {beat} | Pitch: {note.pitch} ({midi_to_note_name(note.pitch)}) | Flag: {flags}"
@@ -74,7 +78,7 @@ def export_ascii_tab(project: Project) -> bytes:
             lines.append(f"{string_number}|{''.join(cells)}|")
         lines.append("")
 
-    _append_footer(lines, projection.omitted_notes)
+    _append_footer(lines, projection.omitted_notes, project.quantization)
     while lines and lines[-1] == "":
         lines.pop()
     return ("\n".join(lines) + "\n").encode("utf-8")

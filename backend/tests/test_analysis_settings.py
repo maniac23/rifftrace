@@ -264,13 +264,13 @@ def test_rerun_analysis_replaces_notes_with_fresh_derived_content_and_preserves_
     first, second = updated["notes"]
     assert first["pitch"] == 38
     assert first["startBeat"] == pytest.approx(0)
-    assert first["durationBeats"] == pytest.approx(1.0)
+    assert first["durationBeats"] == pytest.approx(0.96)
     assert first["position"] == {"string": 6, "fret": 0, "locked": False}
     assert first["confidence"] == pytest.approx(0.85)
     assert first["flags"] == []
     assert second["pitch"] == 64
-    assert second["startBeat"] == pytest.approx(4.0)
-    assert second["durationBeats"] == pytest.approx(1.5)
+    assert second["startBeat"] == pytest.approx(4.16)
+    assert second["durationBeats"] == pytest.approx(1.12)
     assert second["confidence"] == pytest.approx(0.4)
     assert second["flags"] == ["low-confidence"]
     assert [measure["index"] for measure in updated["measures"]] == [0, 1]

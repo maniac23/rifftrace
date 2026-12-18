@@ -596,7 +596,6 @@ async def analyze_project(
             transcriber,
             analysis,
             resolved_tempo,
-            project.quantization,
             project.tuning,
             project.timeSignature,
         )
@@ -854,7 +853,6 @@ async def create_project(
                     transcriber,
                     resolved_analysis,
                     resolved_tempo,
-                    resolved_quantization,
                     resolved_tuning,
                     resolved_time_signature,
                 )

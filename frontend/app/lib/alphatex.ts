@@ -1,4 +1,4 @@
-import type { Note, Project } from './schemas'
+import type { Note, Project, QuantizationSettings } from './schemas'
 import { midiToNoteName } from './format'
 import { MS_PER_MINUTE, TICKS_PER_QUARTER, type LoopRegion } from './transport'
 
@@ -23,7 +23,12 @@ const STRING_NUMBER_SUM = 7
 
 const GRID_UNITS_PER_BEAT = 4
 const GRID_UNITS_PER_WHOLE = 16
-const MIN_NOTE_UNITS = 1
+const GRID_UNITS_BY_GRID: Record<QuantizationSettings['grid'], number> = {
+  '1/8': 2,
+  '1/16': 1,
+}
+const FALLBACK_GRID_UNITS = 1
+const GRID_ROUNDING_OFFSET = 0.5
 const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
 const MIN_SCORE_END_TICK = 2
@@ -49,12 +54,24 @@ type NoteSpan = {
   fret: number
 }
 
-function beatsToUnits(beats: number): number {
-  return Math.round(beats * GRID_UNITS_PER_BEAT)
+function projectionGridUnits(quantization: QuantizationSettings): number {
+  if (!quantization.enabled) return FALLBACK_GRID_UNITS
+  return GRID_UNITS_BY_GRID[quantization.grid]
 }
 
-export function roundBeatToAlphaTexGrid(beat: number): number {
-  return beatsToUnits(beat) / GRID_UNITS_PER_BEAT
+function beatsToGridUnits(beats: number, gridUnits: number): number {
+  return (
+    Math.floor(
+      (beats * GRID_UNITS_PER_BEAT) / gridUnits + GRID_ROUNDING_OFFSET,
+    ) * gridUnits
+  )
+}
+
+export function roundBeatToAlphaTexGrid(
+  beat: number,
+  quantization: QuantizationSettings,
+): number {
+  return beatsToGridUnits(beat, projectionGridUnits(quantization)) / GRID_UNITS_PER_BEAT
 }
 
 export interface AlphaTabPlaybackRange {
@@ -132,12 +149,19 @@ function durationSuffix(step: DurationStep): string {
   return `.${step.value}${dots}`
 }
 
-function buildSpans(notes: Note[]): NoteSpan[] {
+function buildSpans(
+  notes: Note[],
+  quantization: QuantizationSettings,
+): NoteSpan[] {
+  const gridUnits = projectionGridUnits(quantization)
   const spans: NoteSpan[] = []
   for (const note of notes) {
     if (!note.position) continue
-    const startUnits = Math.max(0, beatsToUnits(note.startBeat))
-    const durationUnits = Math.max(MIN_NOTE_UNITS, beatsToUnits(note.durationBeats))
+    const startUnits = Math.max(0, beatsToGridUnits(note.startBeat, gridUnits))
+    const durationUnits = Math.max(
+      gridUnits,
+      beatsToGridUnits(note.durationBeats, gridUnits),
+    )
     spans.push({
       note,
       startUnits,
@@ -159,7 +183,7 @@ function tuningHeader(project: Project): string {
 
 export function projectToAlphaTex(project: Project): AlphaTexResult {
   const omittedNotes = project.notes.filter((note) => !note.position)
-  const spans = buildSpans(project.notes)
+  const spans = buildSpans(project.notes, project.quantization)
   const barUnits = measureUnits(project)
   const lastEndUnits = spans.reduce((max, span) => Math.max(max, span.endUnits), 0)
   const derivedMeasures = Math.ceil(lastEndUnits / barUnits)
@@ -230,8 +254,9 @@ export function findNoteForAlphaTabNote(
   target: AlphaTabNoteTarget,
 ): Note | null {
   const projectString = projectStringForAlphaTabModelString(target.string)
-  const targetUnits = beatsToUnits(target.beat)
-  const candidates = buildSpans(project.notes).filter(
+  const gridUnits = projectionGridUnits(project.quantization)
+  const targetUnits = beatsToGridUnits(target.beat, gridUnits)
+  const candidates = buildSpans(project.notes, project.quantization).filter(
     (span) =>
       span.string === projectString &&
       span.fret === target.fret &&
