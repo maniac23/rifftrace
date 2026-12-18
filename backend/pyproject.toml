@@ -21,6 +21,7 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",
     "ruff>=0.8",
+    "vulture>=2.16",
 ]
 
 [tool.uv]
@@ -40,3 +41,15 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.format]
 quote-style = "double"
+
+[tool.vulture]
+paths = ["app"]
+exclude = ["*models*"]
+ignore_decorators = [
+  "@router.*",
+  "@app.*",
+  "@field_validator",
+  "@model_validator",
+  "@exception_handler",
+]
+min_confidence = 60

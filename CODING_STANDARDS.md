@@ -24,7 +24,7 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 
 ## E2E score refresh helpers
 
-- Shared e2e score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying markup polling or hard-coding `.at-surface`.
+- Shared e2e score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`, `expectScoreUnchanged`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying markup polling or hard-coding `.at-surface`.
 - Shared e2e project-fixture helpers (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`) also live in `frontend/tests/e2e/support.ts`; specs import them rather than defining local copies.
 
 ## Magic values in timing and layout code

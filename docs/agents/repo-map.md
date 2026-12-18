@@ -5,9 +5,13 @@ Key code and test locations for implementation and review work.
 ## Backend
 
 - `backend/app/models/project.py` — canonical Project, Note, Flag, and review models.
-- `backend/app/api/routes.py` — HTTP routes, including Note review/content updates.
+- `backend/app/api/routes.py` — HTTP routes, including Note review/content updates, analysis, and explicit quantization.
 - `backend/app/errors.py` — canonical error envelope and status mapping.
-- `backend/app/services/notes.py` — note update orchestration.
+- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — analysis orchestration and seconds-to-unsnapped-beats conversion.
+- `backend/app/services/notes.py` — note update orchestration and edit-grid timing snapping.
+- `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, and edit-grid snapping.
+- `backend/app/services/projection.py` — single-voice tie-split notation projection with active-grid snapping.
+- `backend/app/services/export/` — MIDI, MusicXML, ASCII, and Project JSON exporters.
 - `backend/app/services/derivation.py`, `backend/app/services/fretboard.py` — positions, measures, and derived Flags.
 - `backend/app/storage/projects.py` — local JSON persistence at `${RIFFTRACE_DATA_DIR}/projects/<projectId>/project.json`.
 - `backend/app/main.py` — app setup and `RIFFTRACE_DATA_DIR` resolution.
@@ -23,6 +27,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/quantization.ts` — single source for quantization grid steps, preview counts, and status/formatting copy.
 - `frontend/app/lib/format.ts` — shared pitch and timing formatting (`midiToNoteName`).
 - `frontend/app/lib/alphatex.ts` — deterministic Project-to-notation projection and alphaTab playback-range mapping.
+- `frontend/app/lib/client-exports.ts` — client-side PDF and GP7 export path built on `projectToAlphaTex`.
 - `frontend/app/lib/transport.ts` — pure transport helpers and timing constants (loop normalization/clamping, ms/beat conversion, bar/beat display, seek echo tolerances).
 - `frontend/app/lib/shortcuts.ts` — shared shortcut definitions, target/overlay suppression, and keyboard event resolution.
 - `frontend/app/lib/tunings.ts` — built-in tuning display definitions and custom tuning validation/formatting helpers.
@@ -36,5 +41,9 @@ Key code and test locations for implementation and review work.
 
 - `frontend/tests/unit/` — helper, API, schema, and validation unit tests.
 - `frontend/tests/fixtures/projects.ts` — canonical Project/Note test factories.
-- `frontend/tests/e2e/support.ts` — backend launch/preflight, shared e2e project fixturing (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`), locator helpers, and shared score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`); specs should import these rather than copying setup or markup polling and hard-coding `.at-surface`. `startBackend(dataDir)` checks the backend port is free and passes `dataDir` as `RIFFTRACE_DATA_DIR`.
+- `frontend/tests/e2e/support.ts` — backend launch/preflight, shared e2e project fixturing (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`), locator helpers, and shared score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`, `expectScoreUnchanged`); specs should import these rather than copying setup or markup polling and hard-coding `.at-surface`. `startBackend(dataDir)` checks the backend port is free and passes `dataDir` as `RIFFTRACE_DATA_DIR`.
 - To seed an e2e project beyond the UI, write the canonical Project JSON to `${dataDir}/projects/<projectId>/project.json` and reload the editor.
+
+## Change-area pointers
+
+- **Timing / quantization / notation projection**: start with `docs/adr/0008-performance-timing-and-notation-quantization.md`, `docs/data-model.md` §4.6 and §4.9, `docs/architecture.md` §4 and "Audio → tab pipeline", and the `PATCH /projects/{projectId}`, `/analyze`, `/quantize`, and client-side export sections of `docs/api.md`. Cross-stack path: backend `transcription.py` → `analysis.py` → `quantization.py` → `projection.py` → `export/` → frontend `alphatex.ts` → `quantization.ts` → `client-exports.ts` / `TablatureViewport.vue`. Related tests: `backend/tests/test_analysis*.py`, `test_quantization.py`, `test_notation_exports.py`, `test_exports.py`, `frontend/tests/unit/alphatex.test.ts`, and `frontend/tests/e2e/quantization.spec.ts`.

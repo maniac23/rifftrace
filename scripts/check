@@ -23,6 +23,7 @@ echo "==> Backend"
   fi
   uv run ruff check .
   uv run ruff format --check .
+  uv run vulture
   uv run pytest
 )
 

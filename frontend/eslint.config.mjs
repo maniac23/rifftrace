@@ -235,6 +235,30 @@ export default withNuxt(
     },
   },
   {
+    files: ['tests/e2e/**/*.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='poll'] CallExpression[callee.name='scoreMarkup']",
+          message:
+            'Use expectScoreRefreshed or expectScoreUnchanged from tests/e2e/support.ts instead of polling scoreMarkup directly.',
+        },
+        {
+          selector: "Literal[value='.at-surface']",
+          message:
+            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
+        },
+        {
+          selector: "TemplateElement[value.raw='.at-surface']",
+          message:
+            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
+        },
+      ],
+    },
+  },
+  {
     rules: {
       'vue/multi-word-component-names': ['error', { ignores: ['Icon', 'Button', 'Tooltip'] }],
     },
