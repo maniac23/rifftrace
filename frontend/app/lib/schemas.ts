@@ -44,7 +44,7 @@ export const timeSignatureSchema = z.strictObject({
 
 export const quantizationSettingsSchema = z.strictObject({
   enabled: z.boolean(),
-  grid: z.enum(['1/8', '1/16']),
+  grid: z.enum(['1/8', '1/16', '1/8T', '1/16T']),
 })
 
 export const analysisSettingsSchema = z.strictObject({

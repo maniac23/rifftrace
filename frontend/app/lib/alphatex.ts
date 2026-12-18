@@ -22,8 +22,8 @@ export interface AlphaTabNoteTarget {
 // alphaTab numbers strings from the lowest string upward, opposite the Project contract.
 const STRING_NUMBER_SUM = 7
 
-const GRID_UNITS_PER_BEAT = 4
-const GRID_UNITS_PER_WHOLE = 16
+const GRID_UNITS_PER_BEAT = 12
+const GRID_UNITS_PER_WHOLE = 48
 const GRID_ROUNDING_OFFSET = 0.5
 const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
@@ -31,14 +31,20 @@ const MIN_SCORE_END_TICK = 2
 const TRACK_NAME = 'Guitar'
 
 const DURATION_STEPS = [
-  { units: 16, value: 1, dots: 0 },
-  { units: 12, value: 2, dots: 1 },
-  { units: 8, value: 2, dots: 0 },
-  { units: 6, value: 4, dots: 1 },
-  { units: 4, value: 4, dots: 0 },
-  { units: 3, value: 8, dots: 1 },
-  { units: 2, value: 8, dots: 0 },
-  { units: 1, value: 16, dots: 0 },
+  { units: 48, value: 1, dots: 0, tuplet: false },
+  { units: 36, value: 2, dots: 1, tuplet: false },
+  { units: 32, value: 1, dots: 0, tuplet: true },
+  { units: 24, value: 2, dots: 0, tuplet: false },
+  { units: 18, value: 4, dots: 1, tuplet: false },
+  { units: 16, value: 2, dots: 0, tuplet: true },
+  { units: 12, value: 4, dots: 0, tuplet: false },
+  { units: 9, value: 8, dots: 1, tuplet: false },
+  { units: 8, value: 4, dots: 0, tuplet: true },
+  { units: 6, value: 8, dots: 0, tuplet: false },
+  { units: 4, value: 8, dots: 0, tuplet: true },
+  { units: 3, value: 16, dots: 0, tuplet: false },
+  { units: 2, value: 16, dots: 0, tuplet: true },
+  { units: 1, value: 32, dots: 0, tuplet: true },
 ] as const
 
 type DurationStep = (typeof DURATION_STEPS)[number]
@@ -144,7 +150,8 @@ function decomposeUnits(units: number): DurationStep[] {
 
 function durationSuffix(step: DurationStep): string {
   const dots = step.dots === 0 ? '' : `{${'d'.repeat(step.dots)}}`
-  return `.${step.value}${dots}`
+  const tuplet = step.tuplet ? '{tu 3 2}' : ''
+  return `.${step.value}${dots}${tuplet}`
 }
 
 function buildSpans(

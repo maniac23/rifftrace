@@ -924,3 +924,34 @@ def test_position_sounding_pitch_out_of_midi_range_is_rejected(client, upload_wa
         "position: string 1 fret 8 sounds MIDI pitch 128; must be within 0-127."
     ]
     assert client.get(f"/api/projects/{project['id']}").json() == with_note
+
+
+@pytest.mark.parametrize(("grid", "step"), [("1/8T", 1 / 3), ("1/16T", 1 / 6)])
+def test_triplet_edit_grids_snap_create_and_timing_edits_with_minimum_step(
+    client, upload_wav, grid, step
+):
+    project = _project(
+        upload_wav,
+        data={"quantization": json.dumps({"enabled": True, "grid": grid})},
+    )
+
+    status, created = _post_note(
+        client,
+        project["id"],
+        {"pitch": 64, "startBeat": 1.38, "durationBeats": 0.06},
+    )
+    assert status == 200, created
+    note = created["notes"][0]
+    assert note["startBeat"] == pytest.approx(4 / 3)
+    assert note["durationBeats"] == pytest.approx(step)
+
+    status, edited = _patch_note(
+        client,
+        project["id"],
+        note["id"],
+        {"startBeat": 1.7, "durationBeats": 0.01},
+    )
+    assert status == 200, edited
+    note = _note_by_id(edited, note["id"])
+    assert note["startBeat"] == pytest.approx(5 / 3)
+    assert note["durationBeats"] == pytest.approx(step)

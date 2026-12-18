@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.models.project import (
@@ -126,7 +127,7 @@ def test_projection_uses_active_grid_without_modifying_stored_notes() -> None:
         quantization=QuantizationSettings(enabled=True, grid="1/8"),
     )
     eighth_projection = build_notation_projection(eighth_project)
-    assert [(span.start_units, span.end_units) for span in eighth_projection.notes] == [(2, 4)]
+    assert [(span.start_units, span.end_units) for span in eighth_projection.notes] == [(6, 12)]
     assert note.startBeat == 0.65
     assert note.durationBeats == 0.3
 
@@ -136,7 +137,7 @@ def test_projection_uses_active_grid_without_modifying_stored_notes() -> None:
     ):
         project = _project([note], quantization=quantization)
         projection = build_notation_projection(project)
-        assert [(span.start_units, span.end_units) for span in projection.notes] == [(3, 4)]
+        assert [(span.start_units, span.end_units) for span in projection.notes] == [(9, 12)]
         assert project.quantization == quantization
         assert note.startBeat == 0.65
         assert note.durationBeats == 0.3
@@ -154,12 +155,12 @@ def test_musicxml_projects_fractional_timing_onto_active_grid() -> None:
     eighth_notes = exported_notes(QuantizationSettings(enabled=True, grid="1/8"))
     assert [
         (child.findtext("duration"), child.find("rest") is not None) for child in eighth_notes
-    ] == [("2", True), ("2", False), ("12", True)]
+    ] == [("6", True), ("6", False), ("36", True)]
 
     fallback_notes = exported_notes(QuantizationSettings(enabled=False, grid="1/8"))
     assert [
         (child.findtext("duration"), child.find("rest") is not None) for child in fallback_notes
-    ] == [("3", True), ("1", False), ("12", True)]
+    ] == [("9", True), ("3", False), ("36", True)]
 
 
 def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> None:
@@ -169,8 +170,8 @@ def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> No
 
     projection = build_notation_projection(_matrix_project())
 
-    assert projection.bar_units == 16
-    assert projection.total_units == 32
+    assert projection.bar_units == 48
+    assert projection.total_units == 96
     assert projection.measure_count == 2
     assert [note.id for note in projection.omitted_notes] == ["unpositioned"]
 
@@ -183,13 +184,13 @@ def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> No
         )
         for slice_ in first_measure.slices
     ] == [
-        (0, 1, ["tiny"]),
-        (1, 2, ["fractional"]),
-        (2, 4, []),
-        (4, 8, ["chord_high", "chord_low"]),
-        (8, 10, ["unpositioned"]),
-        (10, 14, []),
-        (14, 16, ["tie_across_bar"]),
+        (0, 3, ["tiny"]),
+        (3, 6, ["fractional"]),
+        (6, 12, []),
+        (12, 24, ["chord_high", "chord_low"]),
+        (24, 30, ["unpositioned"]),
+        (30, 42, []),
+        (42, 48, ["tie_across_bar"]),
     ]
     assert [
         (
@@ -199,8 +200,8 @@ def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> No
         )
         for slice_ in second_measure.slices
     ] == [
-        (16, 20, ["tie_across_bar"]),
-        (20, 32, []),
+        (48, 60, ["tie_across_bar"]),
+        (60, 96, []),
     ]
 
 
@@ -222,7 +223,7 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
 
     attributes = measures[0].find("attributes")
     assert attributes is not None
-    assert attributes.findtext("divisions") == "4"
+    assert attributes.findtext("divisions") == "12"
     assert attributes.findtext("time/beats") == "4"
     assert attributes.findtext("time/beat-type") == "4"
     assert attributes.findtext("clef/sign") == "TAB"
@@ -248,7 +249,7 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
     assert len(first_notes) == 8
     assert first_notes[0].findtext("pitch/step") == "F"
     assert first_notes[0].findtext("pitch/octave") == "4"
-    assert first_notes[0].findtext("duration") == "1"
+    assert first_notes[0].findtext("duration") == "3"
     assert first_notes[0].findtext("type") == "16th"
     assert first_notes[0].findtext("notations/technical/string") == "5"
     assert first_notes[0].findtext("notations/technical/fret") == "0"
@@ -258,7 +259,7 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
     assert first_notes[1].findtext("notations/technical/fret") == "2"
 
     assert first_notes[2].find("rest") is not None
-    assert first_notes[2].findtext("duration") == "2"
+    assert first_notes[2].findtext("duration") == "6"
     assert first_notes[2].findtext("type") == "eighth"
     assert first_notes[2].find("notations") is None
 
@@ -282,7 +283,7 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
     assert first_notes[6].find("rest") is not None
     tie_start = first_notes[7]
     assert tie_start.findtext("pitch/step") == "C"
-    assert tie_start.findtext("duration") == "2"
+    assert tie_start.findtext("duration") == "6"
     assert tie_start.find("tie").attrib["type"] == "start"
     assert tie_start.find("notations/tied").attrib["type"] == "start"
     assert tie_start.findtext("notations/technical/string") == "4"
@@ -292,14 +293,14 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
     assert len(second_notes) == 2
     tie_stop = second_notes[0]
     assert tie_stop.findtext("pitch/step") == "C"
-    assert tie_stop.findtext("duration") == "4"
+    assert tie_stop.findtext("duration") == "12"
     assert tie_stop.findtext("type") == "quarter"
     assert tie_stop.find("tie").attrib["type"] == "stop"
     assert tie_stop.find("notations/tied").attrib["type"] == "stop"
     assert tie_stop.findtext("notations/technical/string") == "4"
     rest = second_notes[1]
     assert rest.find("rest") is not None
-    assert rest.findtext("duration") == "12"
+    assert rest.findtext("duration") == "36"
     assert rest.findtext("type") == "half"
     assert rest.find("dot") is not None
 
@@ -318,7 +319,7 @@ def test_musicxml_decomposes_non_standard_duration_into_tied_notes() -> None:
     root = ET.fromstring(export_musicxml(project))  # noqa: S314
     notes = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
 
-    assert [note.findtext("duration") for note in notes] == ["6", "1", "8", "1"]
+    assert [note.findtext("duration") for note in notes] == ["18", "3", "24", "3"]
     assert [note.findtext("type") for note in notes] == ["quarter", "16th", "half", "16th"]
     assert notes[0].find("dot") is not None
     assert notes[1].find("dot") is None
@@ -369,12 +370,12 @@ def test_ascii_tab_is_deterministic_six_line_tab_with_unpositioned_footer() -> N
     assert [line[0] for line in measure_one_lines] == ["1", "2", "3", "4", "5", "6"]
     assert [line[1] for line in measure_one_lines] == ["|"] * 6
     assert [line[-1] for line in measure_one_lines] == ["|"] * 6
-    assert [len(line) for line in measure_one_lines] == [51] * 6
+    assert [len(line) for line in measure_one_lines] == [147] * 6
     # Each positional unit is a 3-character lane; string 1 is top, string 6 bottom.
-    assert measure_one_lines[0][2 + 4 * 3 : 2 + 5 * 3] == "  0"
-    assert measure_one_lines[1][2 + 4 * 3 : 2 + 5 * 3] == "  3"
-    assert measure_one_lines[2][2 + 1 * 3 : 2 + 2 * 3] == "  2"
-    assert measure_one_lines[3][2 + 14 * 3 : 2 + 15 * 3] == "  5"
+    assert measure_one_lines[0][2 + 12 * 3 : 2 + 13 * 3] == "  0"
+    assert measure_one_lines[1][2 + 12 * 3 : 2 + 13 * 3] == "  3"
+    assert measure_one_lines[2][2 + 3 * 3 : 2 + 4 * 3] == "  2"
+    assert measure_one_lines[3][2 + 42 * 3 : 2 + 43 * 3] == "  5"
     assert measure_one_lines[4][2 + 0 * 3 : 2 + 1 * 3] == "  0"
     assert measure_one_lines[5][2:-1].strip() == ""
     assert "35" not in "".join(measure_one_lines)
@@ -430,3 +431,97 @@ def test_notation_export_endpoints_return_formats_and_safe_filenames(
     assert "6|" in ascii_text
     assert "Unpositioned / out of range notes" in ascii_text
     assert "Beat: 1 | Pitch: 0 (C-1)" in ascii_text
+
+
+@pytest.mark.parametrize(
+    ("grid", "step", "duration_units", "note_type"),
+    [
+        ("1/8T", 1 / 3, 4, "eighth"),
+        ("1/16T", 1 / 6, 2, "16th"),
+    ],
+)
+def test_projection_and_musicxml_emit_true_tuplets_for_triplet_grids(
+    grid: str, step: float, duration_units: int, note_type: str
+) -> None:
+    notes = [
+        _note(f"triplet_{index}", 64 + index, index * step, step, string=1, fret=index)
+        for index in range(3)
+    ]
+    project = _project(
+        notes,
+        quantization=QuantizationSettings(enabled=True, grid=grid),  # type: ignore[arg-type]
+    )
+    projection = build_notation_projection(project)
+    assert projection.bar_units == 48
+    assert [(span.start_units, span.end_units) for span in projection.notes] == [
+        (0, duration_units),
+        (duration_units, 2 * duration_units),
+        (2 * duration_units, 3 * duration_units),
+    ]
+    assert notes[0].startBeat == 0
+    assert notes[1].startBeat == step
+    assert notes[2].durationBeats == step
+
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+    triplet_notes = [note for note in emitted if note.find("time-modification") is not None]
+    assert len(triplet_notes) == 3
+    assert [note.findtext("duration") for note in triplet_notes] == [str(duration_units)] * 3
+    assert [note.findtext("type") for note in triplet_notes] == [note_type] * 3
+    assert [
+        (
+            note.findtext("time-modification/actual-notes"),
+            note.findtext("time-modification/normal-notes"),
+        )
+        for note in triplet_notes
+    ] == [("3", "2")] * 3
+    assert [tuplet.attrib["type"] for tuplet in triplet_notes[0].findall("notations/tuplet")] == [
+        "start"
+    ]
+    assert triplet_notes[1].find("notations/tuplet") is None
+    assert [tuplet.attrib["type"] for tuplet in triplet_notes[2].findall("notations/tuplet")] == [
+        "stop"
+    ]
+
+
+def test_projection_preserves_single_voice_ties_when_triplet_notes_overlap() -> None:
+    notes = [
+        _note("long", 64, 0.0, 2 / 3, string=1, fret=0),
+        _note("second", 67, 1 / 3, 1 / 3, string=2, fret=0),
+    ]
+    project = _project(
+        notes,
+        quantization=QuantizationSettings(enabled=True, grid="1/8T"),
+    )
+    projection = build_notation_projection(project)
+    assert [(span.note.id, span.start_units, span.end_units) for span in projection.notes] == [
+        ("long", 0, 8),
+        ("second", 4, 8),
+    ]
+
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+    long_notes = [note for note in emitted if note.findtext("pitch/step") == "E"]
+    assert [note.findtext("duration") for note in long_notes] == ["4", "4"]
+    assert [tie.attrib["type"] for tie in long_notes[0].findall("tie")] == ["start"]
+    assert [tie.attrib["type"] for tie in long_notes[1].findall("tie")] == ["stop"]
+    assert all(note.find("time-modification") is not None for note in long_notes)
+
+
+def test_ascii_tab_renders_tuplet_group_legend_and_triplet_slots() -> None:
+    notes = [
+        _note(f"triplet_{index}", 64 + index, index / 3, 1 / 3, string=1, fret=index)
+        for index in range(3)
+    ]
+    project = _project(
+        notes,
+        quantization=QuantizationSettings(enabled=True, grid="1/8T"),
+    )
+    text = export_ascii_tab(project).decode("utf-8")
+    assert "Tuplet groups" in text
+    assert "T1: 3:2 tuplet (3 in the time of 2) · Beat: 0 · 3 events" in text
+    lines = text.splitlines()
+    string_one = lines[lines.index("Measure 1") + 1]
+    assert string_one[2 + 0 * 3 : 2 + 1 * 3] == "  0"
+    assert string_one[2 + 4 * 3 : 2 + 5 * 3] == "  1"
+    assert string_one[2 + 8 * 3 : 2 + 9 * 3] == "  2"

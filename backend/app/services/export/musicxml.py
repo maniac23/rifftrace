@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 
 from app.models.project import Project
 from app.services.export.formatting import format_number
 from app.services.export.pitch import musicxml_pitch_parts
 from app.services.projection import (
     DURATION_STEPS,
+    TUPLET_RATIOS,
     UNITS_PER_BEAT,
     NotationProjection,
     ProjectedNote,
+    ProjectionMeasure,
     ProjectionSlice,
     build_notation_projection,
     decompose_units,
@@ -17,19 +20,37 @@ from app.services.projection import (
 
 DIVISIONS_PER_QUARTER = UNITS_PER_BEAT
 DURATION_TYPES: dict[int, tuple[str, int]] = {
-    16: ("whole", 0),
-    12: ("half", 1),
-    8: ("half", 0),
-    6: ("quarter", 1),
-    4: ("quarter", 0),
-    3: ("eighth", 1),
-    2: ("eighth", 0),
-    1: ("16th", 0),
+    48: ("whole", 0),
+    36: ("half", 1),
+    32: ("whole", 0),
+    24: ("half", 0),
+    18: ("quarter", 1),
+    16: ("half", 0),
+    12: ("quarter", 0),
+    9: ("eighth", 1),
+    8: ("quarter", 0),
+    6: ("eighth", 0),
+    4: ("eighth", 0),
+    3: ("16th", 0),
+    2: ("16th", 0),
+    1: ("32nd", 0),
 }
 assert set(DURATION_TYPES) == set(DURATION_STEPS)
 DEFAULT_VOICE = "1"
 PART_ID = "P1"
 PART_NAME = "Guitar"
+TUPLET_NUMBER = "1"
+TUPLET_GROUP_SIZE = 3
+
+
+@dataclass
+class _MeasurePart:
+    duration_units: int
+    projection_slice: ProjectionSlice
+    part_start: int
+    part_end: int
+    tuplet_start: bool = False
+    tuplet_stop: bool = False
 
 
 def _sub(parent: ET.Element, tag: str, text: str | None = None, **attrs: str) -> ET.Element:
@@ -80,7 +101,39 @@ def _append_attributes(measure: ET.Element, project: Project) -> None:
         _sub(tuning, "tuning-octave", str(octave))
 
 
-def _append_rest(measure: ET.Element, duration_units: int) -> None:
+def _append_time_modification(
+    note: ET.Element,
+    duration_units: int,
+) -> tuple[int, int] | None:
+    ratio = TUPLET_RATIOS.get(duration_units)
+    if ratio is None:
+        return None
+    actual_notes, normal_notes = ratio
+    time_modification = _sub(note, "time-modification")
+    _sub(time_modification, "actual-notes", str(actual_notes))
+    _sub(time_modification, "normal-notes", str(normal_notes))
+    return ratio
+
+
+def _append_tuplet_notations(
+    notations: ET.Element,
+    *,
+    tuplet_start: bool,
+    tuplet_stop: bool,
+) -> None:
+    if tuplet_start:
+        _sub(notations, "tuplet", type="start", number=TUPLET_NUMBER)
+    if tuplet_stop:
+        _sub(notations, "tuplet", type="stop", number=TUPLET_NUMBER)
+
+
+def _append_rest(
+    measure: ET.Element,
+    duration_units: int,
+    *,
+    tuplet_start: bool = False,
+    tuplet_stop: bool = False,
+) -> None:
     note_type, dots = DURATION_TYPES[duration_units]
     note = _sub(measure, "note")
     _sub(note, "rest")
@@ -89,6 +142,14 @@ def _append_rest(measure: ET.Element, duration_units: int) -> None:
     _sub(note, "type", note_type)
     for _ in range(dots):
         _sub(note, "dot")
+    _append_time_modification(note, duration_units)
+    if tuplet_start or tuplet_stop:
+        notations = _sub(note, "notations")
+        _append_tuplet_notations(
+            notations,
+            tuplet_start=tuplet_start,
+            tuplet_stop=tuplet_stop,
+        )
 
 
 def _append_note(
@@ -99,6 +160,8 @@ def _append_note(
     segment_start: int,
     segment_end: int,
     duration_units: int,
+    tuplet_start: bool = False,
+    tuplet_stop: bool = False,
 ) -> None:
     note_type, dots = DURATION_TYPES[duration_units]
     incoming_tie = segment_start > projected.start_units
@@ -118,9 +181,15 @@ def _append_note(
     _sub(note, "type", note_type)
     for _ in range(dots):
         _sub(note, "dot")
+    _append_time_modification(note, duration_units)
 
-    if incoming_tie or outgoing_tie or position is not None:
+    if incoming_tie or outgoing_tie or position is not None or tuplet_start or tuplet_stop:
         notations = _sub(note, "notations")
+        _append_tuplet_notations(
+            notations,
+            tuplet_start=tuplet_start,
+            tuplet_stop=tuplet_stop,
+        )
         if incoming_tie:
             _sub(notations, "tied", type="stop")
         if outgoing_tie:
@@ -131,23 +200,62 @@ def _append_note(
             _sub(technical, "fret", str(position.fret))
 
 
-def _append_slice(measure: ET.Element, projection_slice: ProjectionSlice) -> None:
-    part_start = projection_slice.start_units
-    for step_units in decompose_units(projection_slice.duration_units):
-        part_end = part_start + step_units
-        if projection_slice.is_rest:
-            _append_rest(measure, step_units)
-        else:
-            for index, projected in enumerate(projection_slice.active_notes):
-                _append_note(
-                    measure,
-                    projected,
-                    is_chord_member=index > 0,
-                    segment_start=part_start,
-                    segment_end=part_end,
+def _measure_parts(measure: ProjectionMeasure) -> list[_MeasurePart]:
+    parts: list[_MeasurePart] = []
+    for projection_slice in measure.slices:
+        part_start = projection_slice.start_units
+        for step_units in decompose_units(projection_slice.duration_units):
+            part_end = part_start + step_units
+            parts.append(
+                _MeasurePart(
                     duration_units=step_units,
+                    projection_slice=projection_slice,
+                    part_start=part_start,
+                    part_end=part_end,
                 )
-        part_start = part_end
+            )
+            part_start = part_end
+    _assign_tuplet_groups(parts)
+    return parts
+
+
+def _assign_tuplet_groups(parts: list[_MeasurePart]) -> None:
+    index = 0
+    while index < len(parts):
+        ratio = TUPLET_RATIOS.get(parts[index].duration_units)
+        if ratio is None:
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(parts) and TUPLET_RATIOS.get(parts[run_end].duration_units) == ratio:
+            run_end += 1
+        for group_start in range(index, run_end, TUPLET_GROUP_SIZE):
+            group = parts[group_start : min(group_start + TUPLET_GROUP_SIZE, run_end)]
+            group[0].tuplet_start = True
+            group[-1].tuplet_stop = True
+        index = run_end
+
+
+def _append_part(measure: ET.Element, part: _MeasurePart) -> None:
+    if part.projection_slice.is_rest:
+        _append_rest(
+            measure,
+            part.duration_units,
+            tuplet_start=part.tuplet_start,
+            tuplet_stop=part.tuplet_stop,
+        )
+        return
+    for index, projected in enumerate(part.projection_slice.active_notes):
+        _append_note(
+            measure,
+            projected,
+            is_chord_member=index > 0,
+            segment_start=part.part_start,
+            segment_end=part.part_end,
+            duration_units=part.duration_units,
+            tuplet_start=part.tuplet_start if index == 0 else False,
+            tuplet_stop=part.tuplet_stop if index == 0 else False,
+        )
 
 
 def _build_part(project: Project, projection: NotationProjection) -> ET.Element:
@@ -157,8 +265,8 @@ def _build_part(project: Project, projection: NotationProjection) -> ET.Element:
         if measure_index == 0:
             _append_attributes(measure, project)
             _append_tempo_direction(measure, project.tempo.bpm)
-        for projection_slice in projected_measure.slices:
-            _append_slice(measure, projection_slice)
+        for emitted_part in _measure_parts(projected_measure):
+            _append_part(measure, emitted_part)
     return part
 
 

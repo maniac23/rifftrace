@@ -65,6 +65,25 @@ describe('canonical Project Zod schemas', () => {
     expect(projectSchema.parse(validProject)).toEqual(validProject)
   })
 
+  it('accepts all straight and triplet quantization grids and rejects unsupported values', () => {
+    for (const grid of ['1/8', '1/16', '1/8T', '1/16T']) {
+      expect(
+        projectSchema.parse({
+          ...validProject,
+          quantization: { enabled: true, grid },
+        }).quantization.grid,
+      ).toBe(grid)
+    }
+    for (const grid of ['1/4', '1/32', '1/8T ']) {
+      expect(
+        projectSchema.safeParse({
+          ...validProject,
+          quantization: { enabled: true, grid },
+        }).success,
+      ).toBe(false)
+    }
+  })
+
   it('rejects prototype-only fields and invalid canonical values', () => {
     expect(projectSchema.safeParse({ ...validProject, artist: 'Mock Artist' }).success).toBe(false)
     expect(

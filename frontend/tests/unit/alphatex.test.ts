@@ -410,6 +410,118 @@ describe('projectToAlphaTex projection', () => {
     ).toBe(0.5)
   })
 
+  it('emits true tuplet timing for triplet grids', () => {
+    for (const [grid, value, playback, noteBeats] of [
+      ['1/8T', 8, 320, 1 / 3],
+      ['1/16T', 16, 160, 1 / 6],
+    ] as const) {
+      const project = makeProject({
+        quantization: { enabled: true, grid },
+        notes: [0, 1, 2].map((index) =>
+          makeNote({
+            id: `triplet-${index}`,
+            pitch: 64 + index,
+            startBeat: index * noteBeats,
+            durationBeats: noteBeats,
+            position: makePosition(1, index),
+          }),
+        ),
+      })
+
+      const result = projectToAlphaTex(project)
+      const score = loadScore(result.tex)
+      const beats = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats.filter(
+        (beat) => !beat.isRest,
+      )
+      expect(result.tex).toContain(`.${value}{tu 3 2}`)
+      expect(beats).toHaveLength(3)
+      expect(beats.map((beat) => beat.playbackDuration)).toEqual([
+        playback,
+        playback,
+        playback,
+      ])
+      expect(beats.map((beat) => beat.absolutePlaybackStart)).toEqual([
+        0,
+        playback,
+        playback * 2,
+      ])
+      expect(beats.map((beat) => beat.duration)).toEqual([value, value, value])
+      expect(beats.map((beat) => beat.tupletNumerator)).toEqual([3, 3, 3])
+      expect(beats.map((beat) => beat.tupletDenominator)).toEqual([2, 2, 2])
+      expect(beats.every((beat) => beat.tupletGroup.isFull)).toBe(true)
+      expect(project.notes.map((note) => [note.startBeat, note.durationBeats])).toEqual(
+        [0, 1, 2].map((index) => [index * noteBeats, noteBeats]),
+      )
+    }
+  })
+
+  it('splits and ties triplet notes at projected note boundaries', () => {
+    const project = makeProject({
+      quantization: { enabled: true, grid: '1/8T' },
+      notes: [
+        makeNote({
+          id: 'long',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 2 / 3,
+          position: makePosition(1, 0),
+        }),
+        makeNote({
+          id: 'second',
+          pitch: 67,
+          startBeat: 1 / 3,
+          durationBeats: 1 / 3,
+          position: makePosition(2, 0),
+        }),
+      ],
+    })
+
+    const result = projectToAlphaTex(project)
+    const score = loadScore(result.tex)
+    const beats = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats.filter(
+      (beat) => !beat.isRest,
+    )
+    expect(result.tex).toContain('0.1.8{tu 3 2}')
+    expect(result.tex).toContain('(0.1{t} 0.2).8{tu 3 2}')
+    expect(beats).toHaveLength(2)
+    expect(beats[0]!.notes).toMatchObject([
+      { string: 6, fret: 0, isTieOrigin: true, isTieDestination: false },
+    ])
+    expect(beats[1]!.notes).toMatchObject([
+      { string: 6, fret: 0, isTieOrigin: false, isTieDestination: true },
+      { string: 5, fret: 0, isTieOrigin: false, isTieDestination: false },
+    ])
+  })
+
+  it('rounds and maps targets against triplet projection grids', () => {
+    expect(
+      roundBeatToAlphaTexGrid(0.3, { enabled: true, grid: '1/8T' }),
+    ).toBeCloseTo(1 / 3)
+    expect(
+      roundBeatToAlphaTexGrid(0.2, { enabled: true, grid: '1/16T' }),
+    ).toBeCloseTo(1 / 6)
+    const project = makeProject({
+      quantization: { enabled: true, grid: '1/8T' },
+      notes: [
+        makeNote({
+          id: 'triplet',
+          pitch: 64,
+          startBeat: 1.38,
+          durationBeats: 0.06,
+          position: makePosition(1, 0),
+        }),
+      ],
+    })
+    expect(
+      findNoteForAlphaTabNote(project, {
+        string: 6,
+        fret: 0,
+        beat: 4 / 3,
+        isTieDestination: false,
+      })?.id,
+    ).toBe('triplet')
+  })
+
   it('ties held notes across barlines and fills remaining measures', () => {
     const project = makeProject({
       notes: [

@@ -19,7 +19,7 @@ FlagType = Literal["low-confidence", "out-of-range", "string-overlap"]
 NoteSource = Literal["detected", "user"]
 ReviewStatus = Literal["unreviewed", "confirmed"]
 TempoSource = Literal["detected", "manual"]
-Grid = Literal["1/8", "1/16"]
+Grid = Literal["1/8", "1/16", "1/8T", "1/16T"]
 
 
 class ApiModel(BaseModel):

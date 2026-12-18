@@ -130,7 +130,7 @@ def test_post_quantize_disabled_updates_settings_without_moving_notes(
         ({"enabled": True}, ["quantization.grid: Field required"]),
         (
             {"enabled": True, "grid": "1/32"},
-            ["quantization.grid: Input should be '1/8' or '1/16'"],
+            ["quantization.grid: Input should be '1/8', '1/16', '1/8T' or '1/16T'"],
         ),
         (
             {"enabled": "yes", "grid": "1/16"},
@@ -178,3 +178,43 @@ def test_quantize_missing_project_returns_not_found(client):
     assert response.json() == {
         "error": {"code": "PROJECT_NOT_FOUND", "message": "Project not found."}
     }
+
+
+@pytest.mark.parametrize(("grid", "step"), [("1/8T", 1 / 3), ("1/16T", 1 / 6)])
+def test_post_quantize_bakes_triplet_grid_timing_into_stored_notes(
+    client, upload_wav, transcriber, grid, step
+):
+    transcriber.events.append(transcribed_note(64, 0.69, 0.72, confidence=0.9))
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": False, "grid": "1/8"},
+    )
+    assert project["notes"][0]["startBeat"] == pytest.approx(1.38)
+    assert project["notes"][0]["durationBeats"] == pytest.approx(0.06)
+
+    response = _post_quantize(
+        client,
+        project["id"],
+        {"enabled": True, "grid": grid},
+    )
+
+    assert response.status_code == 200, response.text
+    snapped = response.json()
+    assert snapped["quantization"] == {"enabled": True, "grid": grid}
+    assert snapped["notes"][0]["startBeat"] == pytest.approx(4 / 3)
+    assert snapped["notes"][0]["durationBeats"] == pytest.approx(step)
+    assert snapped["measures"] == [{"index": 0, "startBeat": 0.0, "durationBeats": 4.0}]
+    fetched = client.get(f"/api/projects/{project['id']}").json()
+    assert fetched["notes"] == snapped["notes"]
+
+
+@pytest.mark.parametrize("grid", ["1/8", "1/16", "1/8T", "1/16T"])
+def test_patch_accepts_all_straight_and_triplet_grids(client, upload_wav, grid):
+    project = _upload_project(upload_wav)
+    response = _patch_settings(
+        client,
+        project["id"],
+        {"quantization": {"enabled": True, "grid": grid}},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["quantization"] == {"enabled": True, "grid": grid}

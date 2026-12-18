@@ -10,6 +10,8 @@ export const DEFAULT_QUANTIZATION: QuantizationSettings = {
 export const QUANTIZATION_GRIDS = [
   { value: '1/16', step: 0.25, label: '1/16 grid · 0.25 beat' },
   { value: '1/8', step: 0.5, label: '1/8 grid · 0.5 beat' },
+  { value: '1/8T', step: 1 / 3, label: '1/8T grid · 1/3 beat' },
+  { value: '1/16T', step: 1 / 6, label: '1/16T grid · 1/6 beat' },
 ] as const satisfies readonly {
   value: QuantizationGrid
   step: number

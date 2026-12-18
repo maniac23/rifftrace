@@ -3,11 +3,21 @@ from __future__ import annotations
 from app.models.project import Note, Project, QuantizationSettings
 from app.services.export.formatting import format_number
 from app.services.export.pitch import midi_to_note_name
-from app.services.projection import build_notation_projection, round_beat_to_notation_grid
+from app.services.projection import (
+    TUPLET_RATIOS,
+    UNITS_PER_BEAT,
+    NotationProjection,
+    ProjectionMeasure,
+    build_notation_projection,
+    decompose_units,
+    round_beat_to_notation_grid,
+)
 
 MIN_SLOT_WIDTH = 3
 STRING_NUMBERS = (1, 2, 3, 4, 5, 6)
 OMITTED_FOOTER_HEADING = "Unpositioned / out of range notes"
+TUPLET_LEGEND_HEADING = "Tuplet groups"
+TUPLET_GROUP_SIZE = 3
 
 
 def _single_line(text: str) -> str:
@@ -36,6 +46,54 @@ def _append_footer(
         flags = ", ".join(note.flags) if note.flags else "none"
         lines.append(
             f"Beat: {beat} | Pitch: {note.pitch} ({midi_to_note_name(note.pitch)}) | Flag: {flags}"
+        )
+
+
+def _measure_tuplet_groups(measure: ProjectionMeasure) -> list[tuple[tuple[int, int], int, int]]:
+    events: list[tuple[int, tuple[int, int] | None]] = []
+    for projection_slice in measure.slices:
+        part_start = projection_slice.start_units
+        for step_units in decompose_units(projection_slice.duration_units):
+            events.append((part_start, TUPLET_RATIOS.get(step_units)))
+            part_start += step_units
+
+    groups: list[tuple[tuple[int, int], int, int]] = []
+    index = 0
+    while index < len(events):
+        ratio = events[index][1]
+        if ratio is None:
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(events) and events[run_end][1] == ratio:
+            run_end += 1
+        for group_start in range(index, run_end, TUPLET_GROUP_SIZE):
+            group = events[group_start : min(group_start + TUPLET_GROUP_SIZE, run_end)]
+            groups.append((ratio, group[0][0], len(group)))
+        index = run_end
+    return groups
+
+
+def _append_tuplet_legend(
+    lines: list[str],
+    projection: NotationProjection,
+) -> None:
+    groups: list[tuple[tuple[int, int], int, int]] = []
+    for measure in projection.measures:
+        groups.extend(_measure_tuplet_groups(measure))
+    if not groups:
+        return
+    if lines and lines[-1] != "":
+        lines.append("")
+    lines.append(TUPLET_LEGEND_HEADING)
+    for number, (ratio, start_units, count) in enumerate(groups, start=1):
+        actual_notes, normal_notes = ratio
+        beat = format_number(start_units / UNITS_PER_BEAT)
+        event_label = "event" if count == 1 else "events"
+        lines.append(
+            f"T{number}: {actual_notes}:{normal_notes} tuplet "
+            f"({actual_notes} in the time of {normal_notes}) · "
+            f"Beat: {beat} · {count} {event_label}"
         )
 
 
@@ -78,6 +136,7 @@ def export_ascii_tab(project: Project) -> bytes:
             lines.append(f"{string_number}|{''.join(cells)}|")
         lines.append("")
 
+    _append_tuplet_legend(lines, projection)
     _append_footer(lines, projection.omitted_notes, project.quantization)
     while lines and lines[-1] == "":
         lines.pop()

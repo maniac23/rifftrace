@@ -4,15 +4,23 @@ import math
 from dataclasses import dataclass
 
 from app.models.project import Grid, Note, Project, QuantizationSettings
-from app.services.quantization import grid_step_beats
 
-UNITS_PER_BEAT = 4
+UNITS_PER_BEAT = 12
 DEFAULT_PROJECTION_GRID: Grid = "1/16"
 DEFAULT_MEASURE_COUNT = 1
-UNITS_PER_WHOLE = 16
+UNITS_PER_WHOLE = 48
 
-# Legal notation durations expressed in 1/16-beat units (one unit = 0.25 beat).
-DURATION_STEPS: tuple[int, ...] = (16, 12, 8, 6, 4, 3, 2, 1)
+# Legal notation durations expressed in 1/12-beat units, including triplet values.
+DURATION_STEPS: tuple[int, ...] = (48, 36, 32, 24, 18, 16, 12, 9, 8, 6, 4, 3, 2, 1)
+TUPLET_RATIOS: dict[int, tuple[int, int]] = {
+    32: (3, 2),
+    16: (3, 2),
+    8: (3, 2),
+    4: (3, 2),
+    2: (3, 2),
+    1: (3, 2),
+}
+GRID_UNITS: dict[Grid, int] = {"1/8": 6, "1/16": 3, "1/8T": 4, "1/16T": 2}
 
 
 @dataclass(frozen=True)
@@ -60,7 +68,7 @@ class NotationProjection:
 
 def projection_grid_units(quantization: QuantizationSettings) -> int:
     grid = quantization.grid if quantization.enabled else DEFAULT_PROJECTION_GRID
-    return round(grid_step_beats(grid) * UNITS_PER_BEAT)
+    return GRID_UNITS[grid]
 
 
 def beats_to_grid_units(beats: float, grid_units: int) -> int:

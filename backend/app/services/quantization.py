@@ -4,7 +4,12 @@ import math
 
 from app.models.project import Grid
 
-GRID_BEATS: dict[Grid, float] = {"1/8": 0.5, "1/16": 0.25}
+GRID_BEATS: dict[Grid, float] = {
+    "1/8": 0.5,
+    "1/16": 0.25,
+    "1/8T": 1 / 3,
+    "1/16T": 1 / 6,
+}
 
 
 def grid_step_beats(grid: Grid) -> float:

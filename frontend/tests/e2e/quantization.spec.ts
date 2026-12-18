@@ -72,6 +72,8 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     await expect(gridSelect.locator('option')).toHaveText([
       '1/16 grid · 0.25 beat',
       '1/8 grid · 0.5 beat',
+      '1/8T grid · 1/3 beat',
+      '1/16T grid · 1/6 beat',
     ])
     await expect(preview).toContainText('0 notes affected on the 1/16 grid · 0 starts / 0 durations')
     await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/16 grid')
@@ -165,6 +167,64 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     ).json()) as Project
     expect(afterReenable.quantization).toEqual({ enabled: true, grid: '1/8' })
     expect(afterReenable.notes).toEqual(afterQuantize.notes)
+
+    await gridSelect.selectOption('1/8T')
+    await expect(gridSelect).toHaveValue('1/8T')
+    await expect(trigger).toContainText('On · 1/8T')
+    await expect(preview).toContainText(
+      '2 notes affected on the 1/8T grid · 1 start / 2 durations',
+    )
+    await expect(preview).toContainText(
+      'Timing uses the 1/8T grid. Changing it needs confirmation.',
+    )
+    await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8T grid')
+    const beforeTripletQuantize = (await (
+      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+    ).json()) as Project
+    expect(beforeTripletQuantize.quantization).toEqual({ enabled: true, grid: '1/8T' })
+    expect(beforeTripletQuantize.notes).toEqual(afterQuantize.notes)
+
+    await menu.getByTestId('quantization-quantize').click()
+    await expect(confirmDialog).toBeVisible()
+    await expect(confirmDialog.getByRole('heading')).toHaveText('Quantize timing to 1/8T?')
+    await expect(page.getByTestId('quantize-preview')).toContainText(
+      '2 notes will snap to the 1/8T grid: 1 start and 2 durations move. Pitches stay the same, and any automatic string and fret choices are made again.',
+    )
+    await page.getByTestId('quantization-confirm').click()
+    await expect(confirmDialog).toHaveCount(0)
+    await expect(menu.getByRole('status')).toContainText('Quantized to 1/8T grid')
+    await expect(menu.getByRole('status')).toContainText(
+      '1 start and 2 durations snapped across 2 notes',
+    )
+
+    const afterTripletQuantize = (await (
+      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+    ).json()) as Project
+    expect(afterTripletQuantize.quantization).toEqual({ enabled: true, grid: '1/8T' })
+    const tripletByPitch = new Map(
+      afterTripletQuantize.notes.map((note) => [
+        note.pitch,
+        { start: note.startBeat, duration: note.durationBeats },
+      ]),
+    )
+    expect(tripletByPitch.get(64)!.start).toBeCloseTo(2 / 3, 10)
+    expect(tripletByPitch.get(64)!.duration).toBeCloseTo(2 / 3, 10)
+    expect(tripletByPitch.get(60)!.start).toBeCloseTo(4, 10)
+    expect(tripletByPitch.get(60)!.duration).toBeCloseTo(2 / 3, 10)
+
+    await gridSelect.selectOption('1/16T')
+    await expect(gridSelect).toHaveValue('1/16T')
+    await expect(preview).toContainText(
+      '0 notes affected on the 1/16T grid · 0 starts / 0 durations',
+    )
+    const afterSixteenthTripletSelect = (await (
+      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+    ).json()) as Project
+    expect(afterSixteenthTripletSelect.quantization).toEqual({
+      enabled: true,
+      grid: '1/16T',
+    })
+    expect(afterSixteenthTripletSelect.notes).toEqual(afterTripletQuantize.notes)
   } finally {
     await stopBackend(backend)
   }
