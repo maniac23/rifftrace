@@ -8,8 +8,7 @@ Key code and test locations for implementation and review work.
 - `backend/app/api/routes.py` — HTTP routes, including Note review/content updates, analysis, and explicit quantization.
 - `backend/app/errors.py` — canonical error envelope and status mapping.
 - `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration, audio conditioning, cleanup, and seconds-to-unsnapped-beats conversion.
-- `backend/app/services/analysis_pipeline.py` — typed server-side analysis pipeline configuration (filter, HPSS, Basic Pitch bounds, Harmonic Phantom suppression, Confidence Gate) injected into analysis.
-- The solver and diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
+- `backend/app/services/analysis_pipeline.py` — typed server-side analysis pipeline configuration (filter, HPSS, Basic Pitch bounds, Harmonic Phantom suppression, Confidence Gate) injected into analysis. Current analysis implements conditioning, phantom suppression, confidence gating, seconds-to-unsnapped-beats conversion, grid selection, and arrangement derivation; contract stages such as percussive onset refinement, same-pitch/±1-semitone merging, the Viterbi solver, and the diagnostics sidecar remain unimplemented targets.
 - `backend/app/services/note_order.py` — canonical Note ordering `(startBeat asc, pitch desc, id asc)`.
 - `backend/app/services/notes.py` — note update orchestration and edit-grid timing snapping.
 - `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, rhythmic grid selection, and edit-grid snapping.
@@ -49,4 +48,5 @@ Key code and test locations for implementation and review work.
 
 ## Change-area pointers
 
+- **Audio analysis / cleanup**: start with `docs/architecture.md` §5 and §6, `docs/product-spec.md` §4.1, `docs/data-model.md` §4.10, and the analysis-diagnostics sections of `docs/api.md`. Cross-stack path: backend `transcription.py` → `analysis_pipeline.py` → `analysis.py` → `quantization.py` → `derivation.py`. Related tests: `backend/tests/test_analysis*.py`. Contract rules for cleanup (protected Notes, median/floor gating, no-median and missing-confidence edges) are authoritative over shorter issue paraphrases.
 - **Timing / quantization / notation projection**: start with `docs/adr/0008-performance-timing-and-notation-quantization.md`, `docs/data-model.md` §4.6 and §4.9, `docs/architecture.md` §4 and "Audio → tab pipeline", and the `PATCH /projects/{projectId}`, `/analyze`, `/quantize`, and client-side export sections of `docs/api.md`. Cross-stack path: backend `transcription.py` → `analysis.py` → `quantization.py` → `projection.py` → `export/` → frontend `alphatex.ts` → `quantization.ts` → `client-exports.ts` / `TablatureViewport.vue`. Related tests: `backend/tests/test_analysis*.py`, `test_quantization.py`, `test_notation_exports.py`, `test_exports.py`, `frontend/tests/unit/alphatex.test.ts`, and `frontend/tests/e2e/quantization.spec.ts`.
