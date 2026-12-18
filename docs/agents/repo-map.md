@@ -7,7 +7,9 @@ Key code and test locations for implementation and review work.
 - `backend/app/models/project.py` — canonical Project, Note, Flag, and review models.
 - `backend/app/api/routes.py` — HTTP routes, including Note review/content updates, analysis, and explicit quantization.
 - `backend/app/errors.py` — canonical error envelope and status mapping.
-- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration and seconds-to-unsnapped-beats conversion. Analysis pipeline composition, solver, and the diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
+- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration, audio conditioning, cleanup, and seconds-to-unsnapped-beats conversion.
+- `backend/app/services/analysis_pipeline.py` — typed server-side analysis pipeline configuration (filter, HPSS, Basic Pitch bounds, Harmonic Phantom suppression, Confidence Gate) injected into analysis.
+- The solver and diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
 - `backend/app/services/note_order.py` — canonical Note ordering `(startBeat asc, pitch desc, id asc)`.
 - `backend/app/services/notes.py` — note update orchestration and edit-grid timing snapping.
 - `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, rhythmic grid selection, and edit-grid snapping.

@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class PipelineModel(BaseModel):
+    pass
+
+
+class FilterConfig(PipelineModel):
+    lowHz: float = Field(default=75.0, gt=0)
+    highHz: float = Field(default=5000.0, gt=0)
+    order: int = Field(default=4, ge=1)
+
+    @model_validator(mode="after")
+    def validate_band(self) -> FilterConfig:
+        if self.lowHz >= self.highHz:
+            raise ValueError("filter lowHz must be less than highHz")
+        return self
+
+
+class HpssConfig(PipelineModel):
+    margin: float = Field(default=1.0, ge=0)
+    kernelSize: int = Field(default=31, ge=1)
+
+
+class BasicPitchConfig(PipelineModel):
+    minimumFrequency: float = Field(default=75.0, gt=0)
+    maximumFrequency: float = Field(default=5000.0, gt=0)
+
+    @model_validator(mode="after")
+    def validate_frequencies(self) -> BasicPitchConfig:
+        if self.minimumFrequency >= self.maximumFrequency:
+            raise ValueError("basic pitch minimumFrequency must be less than maximumFrequency")
+        return self
+
+
+class HarmonicSuppressionConfig(PipelineModel):
+    windowMs: float = Field(default=25.0, ge=0)
+    intervalSemitones: list[int] = Field(default_factory=lambda: [12, 19], min_length=1)
+    maxConfidenceRatio: float = Field(default=0.45, ge=0, le=1)
+
+
+class ConfidenceGateConfig(PipelineModel):
+    ratio: float = Field(default=0.25, ge=0)
+    absoluteFloor: float = Field(default=0.10, ge=0, le=1)
+
+
+class AnalysisPipelineConfig(PipelineModel):
+    filter: FilterConfig = Field(default_factory=FilterConfig)
+    hpss: HpssConfig = Field(default_factory=HpssConfig)
+    basicPitch: BasicPitchConfig = Field(default_factory=BasicPitchConfig)
+    harmonicSuppression: HarmonicSuppressionConfig = Field(
+        default_factory=HarmonicSuppressionConfig
+    )
+    confidenceGate: ConfidenceGateConfig = Field(default_factory=ConfidenceGateConfig)
+
+
+DEFAULT_PIPELINE_CONFIG = AnalysisPipelineConfig()

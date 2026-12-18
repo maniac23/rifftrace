@@ -1,0 +1,449 @@
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from app.models.project import (
+    AnalysisSettings,
+    Note,
+    QuantizationSettings,
+    Tempo,
+    TimeSignature,
+    Tuning,
+)
+from app.services.analysis import analyze_transcription
+from app.services.analysis_pipeline import (
+    DEFAULT_PIPELINE_CONFIG,
+    AnalysisPipelineConfig,
+    BasicPitchConfig,
+    ConfidenceGateConfig,
+    FilterConfig,
+    HarmonicSuppressionConfig,
+    HpssConfig,
+)
+from app.services.transcription import (
+    BasicPitchTranscriber,
+    TranscribedNote,
+    apply_confidence_gate,
+    condition_audio,
+    confidence_gate_threshold,
+    notes_from_events,
+    suppress_harmonic_phantoms,
+)
+from tests.conftest import transcribed_note
+
+
+def test_default_analysis_settings_and_pipeline_config() -> None:
+    settings = AnalysisSettings()
+    assert settings.minimumNoteLengthMs == 75
+    assert set(settings.model_dump()) == {
+        "onsetThreshold",
+        "frameThreshold",
+        "minimumNoteLengthMs",
+        "lowConfidenceThreshold",
+        "modelVersion",
+    }
+    config = DEFAULT_PIPELINE_CONFIG
+    assert config.filter == FilterConfig(lowHz=75, highHz=5000, order=4)
+    assert config.hpss == HpssConfig(margin=1.0, kernelSize=31)
+    assert config.basicPitch == BasicPitchConfig(minimumFrequency=75, maximumFrequency=5000)
+    assert config.harmonicSuppression == HarmonicSuppressionConfig(
+        windowMs=25,
+        intervalSemitones=[12, 19],
+        maxConfidenceRatio=0.45,
+    )
+    assert config.confidenceGate == ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.1)
+
+
+def test_condition_audio_applies_bandpass_then_hpss(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import librosa
+    import scipy.signal
+
+    source = np.array([0.1, 0.2, 0.3, 0.4], dtype=np.float32)
+    filtered = np.array([0.2, 0.3, 0.4, 0.5], dtype=np.float32)
+    harmonic = np.array([0.05, 0.05, 0.05, 0.05], dtype=np.float32)
+    calls: dict[str, Any] = {}
+
+    def fake_load(path: str, *, sr: int, mono: bool) -> tuple[np.ndarray, int]:
+        calls["load"] = (path, sr, mono)
+        return source, sr
+
+    def fake_butter(order: int, freqs: list[float], *, btype: str, output: str) -> Any:
+        calls["butter"] = (order, freqs, btype, output)
+        return "sos"
+
+    def fake_sosfiltfilt(sos: Any, samples: np.ndarray) -> np.ndarray:
+        calls["sosfiltfilt"] = (sos, samples)
+        return filtered
+
+    def fake_hpss(
+        samples: np.ndarray, *, margin: float, kernel_size: int
+    ) -> tuple[np.ndarray, Any]:
+        calls["hpss"] = (samples, margin, kernel_size)
+        return harmonic, np.zeros_like(samples)
+
+    monkeypatch.setattr(librosa, "load", fake_load)
+    monkeypatch.setattr(scipy.signal, "butter", fake_butter)
+    monkeypatch.setattr(scipy.signal, "sosfiltfilt", fake_sosfiltfilt)
+    monkeypatch.setattr(librosa.effects, "hpss", fake_hpss)
+
+    result = condition_audio(tmp_path / "source.wav")
+
+    assert calls["load"] == (str(tmp_path / "source.wav"), 22050, True)
+    assert calls["butter"] == (4, [75.0 / (22050 / 2), 5000.0 / (22050 / 2)], "bandpass", "sos")
+    assert calls["sosfiltfilt"] == ("sos", source)
+    assert calls["hpss"] == (filtered, 1.0, 31)
+    assert result is harmonic
+
+
+def test_condition_audio_custom_filter_and_hpss_settings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import librosa
+    import scipy.signal
+
+    calls: dict[str, Any] = {}
+
+    def fake_load(_path: str, *, sr: int, mono: bool) -> tuple[np.ndarray, int]:
+        return np.ones(128, dtype=np.float32), sr
+
+    def fake_butter(order: int, freqs: list[float], *, btype: str, output: str) -> Any:
+        calls["butter"] = (order, freqs, btype, output)
+        return "sos"
+
+    def fake_sosfiltfilt(_sos: Any, samples: np.ndarray) -> np.ndarray:
+        return samples
+
+    def fake_hpss(
+        samples: np.ndarray, *, margin: float, kernel_size: int
+    ) -> tuple[np.ndarray, Any]:
+        calls["hpss"] = (margin, kernel_size)
+        return samples, samples
+
+    monkeypatch.setattr(librosa, "load", fake_load)
+    monkeypatch.setattr(scipy.signal, "butter", fake_butter)
+    monkeypatch.setattr(scipy.signal, "sosfiltfilt", fake_sosfiltfilt)
+    monkeypatch.setattr(librosa.effects, "hpss", fake_hpss)
+
+    config = AnalysisPipelineConfig(
+        filter=FilterConfig(lowHz=100, highHz=4000, order=2),
+        hpss=HpssConfig(margin=2.5, kernelSize=15),
+    )
+    condition_audio(tmp_path / "source.wav", config)
+
+    assert calls["butter"] == (2, [100 / 11025, 4000 / 11025], "bandpass", "sos")
+    assert calls["hpss"] == (2.5, 15)
+
+
+def test_condition_audio_silence_succeeds(tmp_path: Path) -> None:
+    import soundfile
+
+    path = tmp_path / "silence.wav"
+    soundfile.write(str(path), np.zeros(4096, dtype=np.float32), 22050)
+    result = condition_audio(path)
+    assert result.shape == (4096,)
+    assert np.isfinite(result).all()
+
+
+def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import basic_pitch.inference
+
+    from app.services import transcription
+
+    monkeypatch.setattr(
+        transcription,
+        "condition_audio",
+        lambda _path, _config: np.sin(np.linspace(0, 2 * np.pi, 256)).astype(np.float32),
+    )
+    observed: dict[str, Any] = {}
+
+    class FakeModel:
+        pass
+
+    def fake_predict(audio_path: Any, model: Any, **kwargs: Any) -> tuple[None, None, list[Any]]:
+        observed["audio_path"] = audio_path
+        observed["model"] = model
+        observed["kwargs"] = kwargs
+        observed["exists"] = Path(audio_path).exists()
+        return None, None, [(0.1, 0.4, 64, 0.8, None)]
+
+    transcriber = BasicPitchTranscriber()
+    monkeypatch.setattr(transcriber, "_get_model", lambda: FakeModel())
+    monkeypatch.setattr(basic_pitch.inference, "predict", fake_predict)
+
+    config = AnalysisPipelineConfig(
+        basicPitch=BasicPitchConfig(minimumFrequency=82, maximumFrequency=880),
+    )
+    notes = transcriber(
+        tmp_path / "source.wav",
+        AnalysisSettings(onsetThreshold=0.6, frameThreshold=0.4, minimumNoteLengthMs=90),
+        config,
+    )
+
+    assert observed["exists"] is True
+    assert Path(observed["audio_path"]).name == "harmonic.wav"
+    assert observed["kwargs"] == {
+        "onset_threshold": 0.6,
+        "frame_threshold": 0.4,
+        "minimum_note_length": 90,
+        "minimum_frequency": 82,
+        "maximum_frequency": 880,
+    }
+    assert notes == [TranscribedNote(pitch=64, start_seconds=0.1, end_seconds=0.4, confidence=0.8)]
+
+
+def test_harmonic_phantom_suppression_boundaries() -> None:
+    parent = transcribed_note(57, 1.0, 1.5, confidence=0.9)
+
+    at_window = transcribed_note(69, 1.025, 1.3, confidence=0.4)
+    assert suppress_harmonic_phantoms([parent, at_window]) == [parent]
+
+    outside_window = transcribed_note(69, 1.0251, 1.3, confidence=0.4)
+    assert suppress_harmonic_phantoms([parent, outside_window]) == [parent, outside_window]
+
+    equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.45)
+    assert suppress_harmonic_phantoms([parent, equal_ratio]) == [parent, equal_ratio]
+
+    twelfth = transcribed_note(76, 1.01, 1.3, confidence=0.2)
+    assert suppress_harmonic_phantoms([parent, twelfth]) == [parent]
+
+    sixteenth = transcribed_note(73, 1.01, 1.3, confidence=0.2)
+    assert suppress_harmonic_phantoms([parent, sixteenth]) == [parent, sixteenth]
+
+    other_interval = transcribed_note(69 + 24, 1.0, 1.3, confidence=0.1)
+    assert suppress_harmonic_phantoms([parent, other_interval]) == [parent, other_interval]
+
+
+def test_harmonic_suppression_removes_strongest_first_and_preserves_order() -> None:
+    strongest = transcribed_note(52, 0.0, 0.5, confidence=0.9)
+    removed_parent = transcribed_note(64, 0.01, 0.5, confidence=0.4)
+    would_be_grandchild = transcribed_note(76, 0.02, 0.5, confidence=0.05)
+    unrelated = transcribed_note(55, 0.5, 1.0, confidence=0.1)
+
+    result = suppress_harmonic_phantoms([unrelated, would_be_grandchild, removed_parent, strongest])
+
+    assert result == [unrelated, would_be_grandchild, strongest]
+
+
+def test_harmonic_suppression_configurable_thresholds_and_config_object() -> None:
+    parent = transcribed_note(60, 1.0, 1.5, confidence=0.8)
+    candidate = transcribed_note(72, 1.04, 1.2, confidence=0.3)
+    config = AnalysisPipelineConfig(
+        harmonicSuppression=HarmonicSuppressionConfig(
+            windowMs=50,
+            intervalSemitones=[12],
+            maxConfidenceRatio=0.5,
+        )
+    )
+    assert suppress_harmonic_phantoms([parent, candidate], config) == [parent]
+
+    assert suppress_harmonic_phantoms([parent, candidate], max_confidence_ratio=0.2) == [
+        parent,
+        candidate,
+    ]
+    assert suppress_harmonic_phantoms(
+        [parent, candidate],
+        window_ms=10,
+        interval_semitones=[12],
+    ) == [parent, candidate]
+
+
+def test_confidence_gate_uses_median_threshold_and_absolute_floor() -> None:
+    notes = [
+        transcribed_note(60, 0.0, 0.5, confidence=0.9),
+        transcribed_note(62, 0.0, 0.5, confidence=0.8),
+        transcribed_note(64, 0.0, 0.5, confidence=0.78),
+        transcribed_note(65, 0.0, 0.5, confidence=0.19),
+        transcribed_note(67, 0.0, 0.5, confidence=0.05),
+    ]
+    # Median 0.78 -> threshold max(0.10, 0.195) = 0.195.
+    assert apply_confidence_gate(notes) == notes[:3]
+
+    floor_dominated = [
+        transcribed_note(60, 0.0, 0.5, confidence=0.2),
+        transcribed_note(62, 0.0, 0.5, confidence=0.2),
+        transcribed_note(64, 0.0, 0.5, confidence=0.1),
+        transcribed_note(65, 0.0, 0.5, confidence=0.09),
+    ]
+    # Median 0.2 -> 0.25 * median = 0.05, so the absolute 0.10 floor applies.
+    assert confidence_gate_threshold(floor_dominated) == pytest.approx(0.10)
+    assert apply_confidence_gate(floor_dominated) == floor_dominated[:3]
+
+
+def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
+    assert apply_confidence_gate([]) == []
+    zero_confidences = [
+        transcribed_note(60, 0.0, 0.5, confidence=0.0),
+        transcribed_note(62, 0.0, 0.5, confidence=0.0),
+    ]
+    assert confidence_gate_threshold(zero_confidences) == pytest.approx(0.10)
+    assert apply_confidence_gate(zero_confidences) == []
+
+    user_notes = [
+        SimpleNamespace(source="user", confidence=0.01),
+        SimpleNamespace(source="user", confidence=0.0),
+    ]
+    assert confidence_gate_threshold(user_notes) == pytest.approx(0.10)
+    assert apply_confidence_gate(user_notes) == user_notes
+
+    detected = [
+        SimpleNamespace(source="detected", confidence=0.8),
+        SimpleNamespace(source="detected", confidence=0.8),
+        SimpleNamespace(source="detected", confidence=0.8),
+        SimpleNamespace(source="detected", confidence=0.2),
+        SimpleNamespace(source="detected", confidence=0.15),
+    ]
+    all_notes = [*user_notes, *detected]
+    # User Notes are excluded from the median (0.8 -> 0.20); the 0.15 detection drops.
+    assert confidence_gate_threshold(all_notes) == pytest.approx(0.20)
+    assert apply_confidence_gate(all_notes) == [*user_notes, *detected[:4]]
+
+
+def test_confidence_gate_never_gates_user_note_objects_and_supports_config() -> None:
+    user_note = Note(
+        id="note_user",
+        pitch=60,
+        startBeat=0,
+        durationBeats=1,
+        velocity=100,
+        confidence=0.01,
+        source="user",
+        reviewStatus="unreviewed",
+        editedByUser=True,
+        position=None,
+        flags=[],
+    )
+    detected_low = Note(
+        id="note_low",
+        pitch=62,
+        startBeat=0,
+        durationBeats=1,
+        velocity=100,
+        confidence=0.12,
+        source="detected",
+        reviewStatus="unreviewed",
+        editedByUser=False,
+        position=None,
+        flags=[],
+    )
+    config = AnalysisPipelineConfig(
+        confidenceGate=ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.15),
+    )
+    assert apply_confidence_gate([user_note, detected_low], config) == [user_note]
+    assert apply_confidence_gate(
+        [user_note, detected_low],
+        absolute_floor=0.05,
+    ) == [user_note, detected_low]
+
+
+def test_notes_from_events_skips_non_positive_durations_and_sorts() -> None:
+    assert notes_from_events([], tempo_bpm=120) == []
+    notes = notes_from_events(
+        [
+            transcribed_note(64, 0.0, 0.5),
+            transcribed_note(60, 0.0, 0.0),
+            transcribed_note(67, 0.25, 0.5),
+        ],
+        tempo_bpm=120,
+    )
+    assert [(note.pitch, note.startBeat, note.durationBeats) for note in notes] == [
+        (64, 0.0, 1.0),
+        (67, 0.5, 0.5),
+    ]
+    assert all(note.durationBeats > 0 for note in notes)
+
+
+def test_analyze_transcription_injects_pipeline_cleanup_and_converts_beats() -> None:
+    captured: dict[str, Any] = {}
+    events = [
+        transcribed_note(60, 0.0, 0.5, confidence=0.9),
+        transcribed_note(72, 0.01, 0.4, confidence=0.3),
+        transcribed_note(64, 0.5, 0.0, confidence=0.9),
+        transcribed_note(67, 0.5, 1.0, confidence=0.01),
+    ]
+
+    def transcriber(
+        wav_path: Path,
+        analysis: AnalysisSettings,
+        pipeline_config: AnalysisPipelineConfig,
+    ) -> list[TranscribedNote]:
+        captured["wav_path"] = wav_path
+        captured["analysis"] = analysis
+        captured["config"] = pipeline_config
+        return events
+
+    config = AnalysisPipelineConfig(
+        harmonicSuppression=HarmonicSuppressionConfig(windowMs=25),
+        confidenceGate=ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.10),
+    )
+    analysis = AnalysisSettings()
+    tuning = Tuning(
+        id="standard",
+        name="Standard E",
+        strings=[
+            {"string": 6, "openPitch": 40},
+            {"string": 5, "openPitch": 45},
+            {"string": 4, "openPitch": 50},
+            {"string": 3, "openPitch": 55},
+            {"string": 2, "openPitch": 59},
+            {"string": 1, "openPitch": 64},
+        ],
+    )
+    notes, measures, quantization = analyze_transcription(
+        Path("source.wav"),
+        transcriber,
+        analysis,
+        Tempo(bpm=120, source="manual", confidence=None),
+        tuning,
+        TimeSignature(numerator=4, denominator=4),
+        QuantizationSettings(enabled=False, grid="1/16"),
+        config,
+    )
+
+    assert captured["wav_path"] == Path("source.wav")
+    assert captured["analysis"] == analysis
+    assert captured["config"] is config
+    assert [(note.pitch, note.startBeat, note.durationBeats) for note in notes] == [(60, 0.0, 1.0)]
+    assert quantization == QuantizationSettings(enabled=False, grid="1/16")
+    assert measures
+
+
+def test_analyze_transcription_empty_events_succeeds() -> None:
+    def transcriber(_wav_path: Path, _analysis: AnalysisSettings) -> list[TranscribedNote]:
+        return []
+
+    notes, measures, quantization = analyze_transcription(
+        Path("quiet.wav"),
+        transcriber,
+        AnalysisSettings(),
+        Tempo(bpm=120, source="manual", confidence=None),
+        Tuning(
+            id="standard",
+            name="Standard E",
+            strings=[
+                {"string": 6, "openPitch": 40},
+                {"string": 5, "openPitch": 45},
+                {"string": 4, "openPitch": 50},
+                {"string": 3, "openPitch": 55},
+                {"string": 2, "openPitch": 59},
+                {"string": 1, "openPitch": 64},
+            ],
+        ),
+        TimeSignature(numerator=4, denominator=4),
+        QuantizationSettings(enabled=True, grid="1/16"),
+    )
+
+    assert notes == []
+    assert len(measures) == 1
+    assert quantization == QuantizationSettings(enabled=True, grid="1/16")

@@ -49,7 +49,7 @@ def test_create_project_persists_metadata_and_normalized_audio(client, data_dir,
     assert project["analysis"] == {
         "onsetThreshold": 0.5,
         "frameThreshold": 0.3,
-        "minimumNoteLengthMs": 125.0,
+        "minimumNoteLengthMs": 75.0,
         "lowConfidenceThreshold": 0.5,
         "modelVersion": "basic-pitch-0.4.0",
     }

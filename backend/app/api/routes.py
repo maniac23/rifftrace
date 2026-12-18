@@ -582,6 +582,7 @@ async def analyze_project(
     source_path = store.audio_path(project.id, project.audio.storedFile)
     tempo_detector: TempoDetector = request.app.state.tempo_detector
     transcriber: Transcriber = request.app.state.transcriber
+    pipeline_config = request.app.state.pipeline_config
 
     try:
         if tempo_override is not None:
@@ -599,6 +600,7 @@ async def analyze_project(
             project.tuning,
             project.timeSignature,
             project.quantization,
+            pipeline_config,
         )
     except Exception:
         raise ApiError("ANALYSIS_FAILED") from None
@@ -805,6 +807,7 @@ async def create_project(
     store: ProjectStore = request.app.state.store
     tempo_detector: TempoDetector = request.app.state.tempo_detector
     transcriber: Transcriber = request.app.state.transcriber
+    pipeline_config = request.app.state.pipeline_config
     project_id = ProjectStore.new_project_id()
     upload_path = store.temp_upload_path()
     try:
@@ -858,6 +861,7 @@ async def create_project(
                     resolved_tuning,
                     resolved_time_signature,
                     resolved_quantization,
+                    pipeline_config,
                 )
             except Exception:
                 raise ApiError("ANALYSIS_FAILED") from None

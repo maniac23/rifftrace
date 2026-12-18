@@ -100,7 +100,7 @@ DEFAULT_QUANTIZATION = QuantizationSettings()
 class AnalysisSettings(ApiModel):
     onsetThreshold: float = Field(default=0.5, ge=0, le=1)
     frameThreshold: float = Field(default=0.3, ge=0, le=1)
-    minimumNoteLengthMs: float = Field(default=125, gt=0)
+    minimumNoteLengthMs: float = Field(default=75, gt=0)
     lowConfidenceThreshold: float = Field(default=0.5, ge=0, le=1)
     modelVersion: MODEL_VERSION_LITERAL = MODEL_VERSION
 
