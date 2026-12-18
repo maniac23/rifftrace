@@ -26,6 +26,7 @@ from app.services.quantization import convert_seconds_to_beats
 DEFAULT_VELOCITY = 100
 MAX_SIMULTANEOUS_NOTES = 6
 BASIC_PITCH_SAMPLE_RATE = 22050
+_ONSET_HOP_LENGTH = 512
 _BOUNDARY_EPSILON = 1e-9
 _NoteLike = TypeVar("_NoteLike")
 
@@ -104,7 +105,8 @@ def condition_audio_components(
     return ConditionedAudio(harmonic=harmonic, percussive=percussive)
 
 
-def condition_audio(  # noqa
+# Compatibility wrapper retained for harmonic-only callers.
+def condition_audio(  # noqa: V103
     wav_path: Path,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
 ) -> Any:
@@ -122,17 +124,21 @@ def detect_percussive_onsets(
     audio = np.asarray(percussive_audio, dtype=np.float32)
     if audio.size == 0 or not np.any(audio):
         return []
-    onset_envelope = librosa.onset.onset_strength(y=audio, sr=sample_rate)
+    onset_envelope = librosa.onset.onset_strength(
+        y=audio,
+        sr=sample_rate,
+        hop_length=_ONSET_HOP_LENGTH,
+    )
     if onset_envelope.size == 0 or not np.any(onset_envelope > 0):
         return []
     frames = librosa.onset.onset_detect(
         onset_envelope=onset_envelope,
         sr=sample_rate,
+        hop_length=_ONSET_HOP_LENGTH,
         units="frames",
         backtrack=False,
     )
-    hop_length = 512
-    return sorted(float(frame) * hop_length / sample_rate for frame in frames)
+    return sorted(float(frame) * _ONSET_HOP_LENGTH / sample_rate for frame in frames)
 
 
 def _write_harmonic_wav(wav_path: Path, harmonic: Any) -> None:
@@ -320,11 +326,11 @@ def refine_onsets(
 ) -> list[TranscribedNote]:
     refinement = _resolve_onset_refinement_config(config)
     tolerance_seconds = (refinement.toleranceMs if tolerance_ms is None else tolerance_ms) / 1000.0
-    peaks = sorted(float(peak) for peak in onset_peaks)
+    peaks = sorted({max(0.0, float(peak)) for peak in onset_peaks})
     refined: list[TranscribedNote] = []
     for note in notes:
         candidates = [
-            max(0.0, peak)
+            peak
             for peak in peaks
             if abs(peak - note.start_seconds) <= tolerance_seconds + _BOUNDARY_EPSILON
         ]
@@ -381,6 +387,20 @@ def _has_intervening_onset(
     )
 
 
+def _merge_target_key(
+    item: tuple[int, TranscribedNote],
+) -> tuple[float, float, int, float, float, int]:
+    index, note = item
+    return (
+        -(note.end_seconds - note.start_seconds),
+        -note.confidence,
+        note.pitch,
+        note.start_seconds,
+        note.end_seconds,
+        index,
+    )
+
+
 def merge_legato_vibrato(
     notes: Sequence[TranscribedNote],
     config: AnalysisPipelineConfig | MergingConfig | None = None,
@@ -392,11 +412,21 @@ def merge_legato_vibrato(
     merging = _resolve_merging_config(config)
     gap_seconds = (merging.gapMs if gap_ms is None else gap_ms) / 1000.0
     window = merging.semitoneWindow if semitone_window is None else semitone_window
-    ordered_notes = list(notes)
+    ordered_notes = sorted(
+        notes,
+        key=lambda note: (
+            note.start_seconds,
+            note.pitch,
+            note.end_seconds,
+            -note.confidence,
+        ),
+    )
     if not ordered_notes:
         return []
 
     parent = list(range(len(ordered_notes)))
+    min_pitch = [note.pitch for note in ordered_notes]
+    max_pitch = [note.pitch for note in ordered_notes]
 
     def find(index: int) -> int:
         while parent[index] != index:
@@ -407,8 +437,15 @@ def merge_legato_vibrato(
     def union(first: int, second: int) -> None:
         first_root = find(first)
         second_root = find(second)
-        if first_root != second_root:
-            parent[second_root] = first_root
+        if first_root == second_root:
+            return
+        combined_min = min(min_pitch[first_root], min_pitch[second_root])
+        combined_max = max(max_pitch[first_root], max_pitch[second_root])
+        if combined_max - combined_min > window:
+            return
+        parent[second_root] = first_root
+        min_pitch[first_root] = combined_min
+        max_pitch[first_root] = combined_max
 
     peaks = tuple(float(peak) for peak in onset_peaks)
     for first_index in range(len(ordered_notes)):
@@ -438,14 +475,7 @@ def merge_legato_vibrato(
         members = [ordered_notes[index] for index in indices]
         target = min(
             zip(indices, members, strict=True),
-            key=lambda item: (
-                -(item[1].end_seconds - item[1].start_seconds),
-                -item[1].confidence,
-                item[1].pitch,
-                item[1].start_seconds,
-                item[1].end_seconds,
-                item[0],
-            ),
+            key=_merge_target_key,
         )[1]
         merged.append(
             TranscribedNote(

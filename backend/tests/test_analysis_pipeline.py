@@ -351,12 +351,25 @@ def test_merge_legato_vibrato_merges_same_pitch_overlap_and_short_gap() -> None:
         transcribed_note(64, 2.0, 2.4, confidence=0.6),
         transcribed_note(64, 2.4299, 2.8, confidence=0.5),
     ]
+    at_gap_limit = [
+        transcribed_note(64, 2.0, 2.4, confidence=0.6),
+        transcribed_note(64, 2.43, 2.8, confidence=0.5),
+    ]
+    chain = [
+        transcribed_note(67, 3.0, 3.4, confidence=0.5),
+        transcribed_note(67, 3.39, 3.7, confidence=0.8),
+        transcribed_note(67, 3.69, 4.0, confidence=0.6),
+    ]
 
     assert merge_legato_vibrato(overlapping) == [
         TranscribedNote(pitch=60, start_seconds=1.0, end_seconds=1.8, confidence=0.9)
     ]
     assert merge_legato_vibrato(short_gap) == [
         TranscribedNote(pitch=64, start_seconds=2.0, end_seconds=2.8, confidence=0.6)
+    ]
+    assert set(merge_legato_vibrato(at_gap_limit)) == set(at_gap_limit)
+    assert merge_legato_vibrato(chain) == [
+        TranscribedNote(pitch=67, start_seconds=3.0, end_seconds=4.0, confidence=0.8)
     ]
 
 
@@ -386,6 +399,16 @@ def test_merge_legato_vibrato_semitone_window_rules() -> None:
         transcribed_note(61, 1.53, 1.8, confidence=0.6),
     ]
     assert set(merge_legato_vibrato(at_gap_limit)) == set(at_gap_limit)
+
+    transitive = [
+        transcribed_note(60, 2.0, 2.8, confidence=0.9),
+        transcribed_note(61, 2.78, 3.0, confidence=0.5),
+        transcribed_note(62, 2.98, 3.5, confidence=0.8),
+    ]
+    assert merge_legato_vibrato(transitive) == [
+        TranscribedNote(pitch=60, start_seconds=2.0, end_seconds=3.0, confidence=0.9),
+        TranscribedNote(pitch=62, start_seconds=2.98, end_seconds=3.5, confidence=0.8),
+    ]
 
 
 def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:
