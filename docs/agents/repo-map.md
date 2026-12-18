@@ -7,11 +7,11 @@ Key code and test locations for implementation and review work.
 - `backend/app/models/project.py` — canonical Project, Note, Flag, and review models.
 - `backend/app/api/routes.py` — HTTP routes, including Note review/content updates, analysis, and explicit quantization.
 - `backend/app/errors.py` — canonical error envelope and status mapping.
-- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — analysis orchestration and seconds-to-unsnapped-beats conversion.
+- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration and seconds-to-unsnapped-beats conversion. Analysis pipeline composition, rhythmic grid selection, solver, and the diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
 - `backend/app/services/notes.py` — note update orchestration and edit-grid timing snapping.
 - `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, and edit-grid snapping.
-- `backend/app/services/projection.py` — single-voice tie-split notation projection with active-grid snapping.
-- `backend/app/services/export/` — MIDI, MusicXML, ASCII, and Project JSON exporters.
+- `backend/app/services/projection.py` — single-voice tie-split notation projection with active-grid snapping; shared 12-units-per-beat timeline and tuplet-group helpers for all exporters.
+- `backend/app/services/export/` — MIDI, MusicXML, ASCII, and Project JSON exporters (not `backend/app/export/`).
 - `backend/app/services/derivation.py`, `backend/app/services/fretboard.py` — positions, measures, and derived Flags.
 - `backend/app/storage/projects.py` — local JSON persistence at `${RIFFTRACE_DATA_DIR}/projects/<projectId>/project.json`.
 - `backend/app/main.py` — app setup and `RIFFTRACE_DATA_DIR` resolution.
@@ -26,7 +26,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/notes.ts` — Flag labels/styles/metadata, note counts, confidence, origin, and review copy.
 - `frontend/app/lib/quantization.ts` — single source for quantization grid steps, preview counts, and status/formatting copy.
 - `frontend/app/lib/format.ts` — shared pitch and timing formatting (`midiToNoteName`).
-- `frontend/app/lib/alphatex.ts` — deterministic Project-to-notation projection and alphaTab playback-range mapping.
+- `frontend/app/lib/alphatex.ts` — deterministic Project-to-notation projection and alphaTab playback-range mapping. Before changing alphaTex/PDF/GP7 notation or inspecting alphaTab internals, read `docs/research/alphatab-exports.md` §1 (verified alphaTex mapping, tuplets, durations, and ties).
 - `frontend/app/lib/client-exports.ts` — client-side PDF and GP7 export path built on `projectToAlphaTex`.
 - `frontend/app/lib/transport.ts` — pure transport helpers and timing constants (loop normalization/clamping, ms/beat conversion, bar/beat display, seek echo tolerances).
 - `frontend/app/lib/shortcuts.ts` — shared shortcut definitions, target/overlay suppression, and keyboard event resolution.
