@@ -6,6 +6,7 @@ import {
   projectToAlphaTex,
   roundBeatToAlphaTexGrid,
 } from '../../app/lib/alphatex'
+import type { QuantizationSettings } from '../../app/lib/schemas'
 import {
   DADGAD_TUNING,
   HALF_STEP_DOWN_TUNING,
@@ -319,10 +320,7 @@ describe('projectToAlphaTex projection', () => {
     expect(reordered.omittedNotes).toEqual(first.omittedNotes)
   })
 
-  function fractionalTimingProject(quantization: {
-    enabled: boolean
-    grid: '1/8' | '1/16'
-  }) {
+  function fractionalTimingProject(quantization: QuantizationSettings) {
     return makeProject({
       quantization,
       notes: [
@@ -363,6 +361,18 @@ describe('projectToAlphaTex projection', () => {
       }))
   }
 
+  function expectFractionalTimingUnchanged(
+    project: ReturnType<typeof makeProject>,
+  ) {
+    expect(
+      project.notes.map((note) => [note.startBeat, note.durationBeats]),
+    ).toEqual([
+      [0.13, 0.01],
+      [0.38, 0.38],
+      [1.1, 0.1],
+    ])
+  }
+
   it('rounds timing to the active sixteenth grid with a grid-step minimum', () => {
     const project = fractionalTimingProject({ enabled: true, grid: '1/16' })
 
@@ -371,13 +381,7 @@ describe('projectToAlphaTex projection', () => {
       { start: 0.5, duration: 0.5, fret: 0, string: 5 },
       { start: 1, duration: 0.25, fret: 0, string: 4 },
     ])
-    expect(
-      project.notes.map((note) => [note.startBeat, note.durationBeats]),
-    ).toEqual([
-      [0.13, 0.01],
-      [0.38, 0.38],
-      [1.1, 0.1],
-    ])
+    expectFractionalTimingUnchanged(project)
   })
 
   it('projects onto the enabled eighth grid without modifying stored notes', () => {
@@ -388,13 +392,7 @@ describe('projectToAlphaTex projection', () => {
       { start: 0.5, duration: 0.5, fret: 0, string: 5 },
       { start: 1, duration: 0.5, fret: 0, string: 4 },
     ])
-    expect(
-      project.notes.map((note) => [note.startBeat, note.durationBeats]),
-    ).toEqual([
-      [0.13, 0.01],
-      [0.38, 0.38],
-      [1.1, 0.1],
-    ])
+    expectFractionalTimingUnchanged(project)
   })
 
   it('falls back to sixteenth projection when quantization is disabled', () => {
@@ -405,6 +403,7 @@ describe('projectToAlphaTex projection', () => {
       { start: 0.5, duration: 0.5, fret: 0, string: 5 },
       { start: 1, duration: 0.25, fret: 0, string: 4 },
     ])
+    expectFractionalTimingUnchanged(project)
     expect(roundBeatToAlphaTexGrid(0.65, project.quantization)).toBe(0.75)
     expect(
       roundBeatToAlphaTexGrid(0.65, { enabled: true, grid: '1/8' }),

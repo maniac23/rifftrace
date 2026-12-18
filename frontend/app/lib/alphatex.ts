@@ -1,5 +1,6 @@
 import type { Note, Project, QuantizationSettings } from './schemas'
 import { midiToNoteName } from './format'
+import { DEFAULT_QUANTIZATION, gridStepBeats } from './quantization'
 import { MS_PER_MINUTE, TICKS_PER_QUARTER, type LoopRegion } from './transport'
 
 export interface AlphaTexResult {
@@ -23,11 +24,6 @@ const STRING_NUMBER_SUM = 7
 
 const GRID_UNITS_PER_BEAT = 4
 const GRID_UNITS_PER_WHOLE = 16
-const GRID_UNITS_BY_GRID: Record<QuantizationSettings['grid'], number> = {
-  '1/8': 2,
-  '1/16': 1,
-}
-const FALLBACK_GRID_UNITS = 1
 const GRID_ROUNDING_OFFSET = 0.5
 const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
@@ -55,8 +51,10 @@ type NoteSpan = {
 }
 
 function projectionGridUnits(quantization: QuantizationSettings): number {
-  if (!quantization.enabled) return FALLBACK_GRID_UNITS
-  return GRID_UNITS_BY_GRID[quantization.grid]
+  const grid = quantization.enabled
+    ? quantization.grid
+    : DEFAULT_QUANTIZATION.grid
+  return gridStepBeats(grid) * GRID_UNITS_PER_BEAT
 }
 
 function beatsToGridUnits(beats: number, gridUnits: number): number {

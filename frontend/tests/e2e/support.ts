@@ -340,3 +340,26 @@ export async function expectScoreRefreshed(
   expect(next).not.toBe(previous)
   return next
 }
+
+export async function expectScoreUnchanged(
+  viewport: Locator,
+  expected: string,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const first = await scoreMarkup(viewport)
+        await new Promise((resolvePromise) =>
+          setTimeout(resolvePromise, SCORE_STABLE_SAMPLE_DELAY_MS),
+        )
+        const second = await scoreMarkup(viewport)
+        return (
+          expected.length >= SCORE_STABLE_MARKUP_MIN_LENGTH &&
+          first === expected &&
+          second === expected
+        )
+      },
+      { timeout: SCORE_RENDER_TIMEOUT_MS, intervals: [SCORE_STABLE_SAMPLE_DELAY_MS] },
+    )
+    .toBe(true)
+}

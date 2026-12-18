@@ -7,6 +7,7 @@ import {
   BACKEND_URL,
   expectMinimumPointerTargets,
   expectScoreRefreshed,
+  expectScoreUnchanged,
   makeWavBuffer,
   replaceProjectNotes,
   scoreMarkup,
@@ -110,7 +111,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
       await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
     ).json()) as Project
     expect(afterCancel).toEqual(afterGridChange)
-    expect(await scoreMarkup(viewport)).toBe(scoreBeforeConfirm)
+    await expectScoreUnchanged(viewport, scoreBeforeConfirm)
 
     await menu.getByTestId('quantization-quantize').click()
     await expect(confirmDialog).toBeVisible()
@@ -125,7 +126,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     await expect(status).toContainText('2 starts and 2 durations snapped across 2 notes')
     await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8 grid')
     await expect(page.getByTestId('editor-measures')).toHaveText('2')
-    await expect.poll(() => scoreMarkup(viewport)).toBe(scoreBeforeConfirm)
+    await expectScoreUnchanged(viewport, scoreBeforeConfirm)
 
     const afterQuantize = (await (
       await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)

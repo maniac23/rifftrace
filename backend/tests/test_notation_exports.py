@@ -19,7 +19,6 @@ from app.models.project import (
 )
 from app.services.export import export_ascii_tab, export_musicxml
 from app.services.projection import (
-    beats_to_units,
     build_notation_projection,
     decompose_units,
     round_beat_to_notation_grid,
@@ -143,9 +142,27 @@ def test_projection_uses_active_grid_without_modifying_stored_notes() -> None:
         assert note.durationBeats == 0.3
 
 
+def test_musicxml_projects_fractional_timing_onto_active_grid() -> None:
+    note = _note("fractional", 64, 0.65, 0.3, string=1, fret=0)
+
+    def exported_notes(quantization: QuantizationSettings) -> list[ET.Element]:
+        root = ET.fromstring(  # noqa: S314 - parsing our own deterministic export
+            export_musicxml(_project([note], quantization=quantization))
+        )
+        return _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+
+    eighth_notes = exported_notes(QuantizationSettings(enabled=True, grid="1/8"))
+    assert [
+        (child.findtext("duration"), child.find("rest") is not None) for child in eighth_notes
+    ] == [("2", True), ("2", False), ("12", True)]
+
+    fallback_notes = exported_notes(QuantizationSettings(enabled=False, grid="1/8"))
+    assert [
+        (child.findtext("duration"), child.find("rest") is not None) for child in fallback_notes
+    ] == [("3", True), ("1", False), ("12", True)]
+
+
 def test_projection_rounds_splits_ties_chords_barlines_and_omitted_notes() -> None:
-    assert beats_to_units(1 / 3) == 1
-    assert beats_to_units(0.51) == 2
     assert round_beat_to_notation_grid(1 / 3, QuantizationSettings()) == 0.25
     assert decompose_units(7) == (6, 1)
     assert decompose_units(17) == (16, 1)

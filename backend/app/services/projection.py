@@ -4,10 +4,10 @@ import math
 from dataclasses import dataclass
 
 from app.models.project import Grid, Note, Project, QuantizationSettings
+from app.services.quantization import grid_step_beats
 
 UNITS_PER_BEAT = 4
-GRID_UNITS: dict[Grid, int] = {"1/8": 2, "1/16": 1}
-FALLBACK_GRID_UNITS = 1
+DEFAULT_PROJECTION_GRID: Grid = "1/16"
 DEFAULT_MEASURE_COUNT = 1
 UNITS_PER_WHOLE = 16
 
@@ -58,15 +58,9 @@ class NotationProjection:
         return len(self.measures)
 
 
-def beats_to_units(beats: float) -> int:
-    """Round a beat value to the nearest 1/16-note grid unit (half up)."""
-    return math.floor(beats * UNITS_PER_BEAT + 0.5)
-
-
 def projection_grid_units(quantization: QuantizationSettings) -> int:
-    if not quantization.enabled:
-        return FALLBACK_GRID_UNITS
-    return GRID_UNITS[quantization.grid]
+    grid = quantization.grid if quantization.enabled else DEFAULT_PROJECTION_GRID
+    return round(grid_step_beats(grid) * UNITS_PER_BEAT)
 
 
 def beats_to_grid_units(beats: float, grid_units: int) -> int:
