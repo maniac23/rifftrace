@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.models.project import AnalysisSettings, Note
+from app.services.note_order import note_order_key
 from app.services.quantization import convert_seconds_to_beats
 
 DEFAULT_VELOCITY = 100
@@ -201,5 +202,5 @@ def notes_from_events(
                 flags=[],
             )
         )
-    notes.sort(key=lambda note: (note.startBeat, -note.pitch, note.id))
+    notes.sort(key=note_order_key)
     return notes

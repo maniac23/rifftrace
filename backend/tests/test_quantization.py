@@ -11,6 +11,7 @@ from app.services.quantization import (
     onset_group_beats,
     select_rhythmic_grid,
 )
+from app.services.transcription import TranscribedNote
 from tests.conftest import transcribed_note
 
 
@@ -46,7 +47,8 @@ def _note(start_beat: float, *, pitch: int = 60, note_id: str | None = None) -> 
     )
 
 
-def _transcribed_beats(beats: list[float]) -> list:
+def _events_from_beats_at_120_bpm(beats: list[float]) -> list[TranscribedNote]:
+    # The fake tempo detector runs at 120 BPM, so one beat is 0.5 seconds.
     return [
         transcribed_note(52 + index, beat / 2, beat / 2 + 0.1, confidence=0.9)
         for index, beat in enumerate(beats)
@@ -322,7 +324,7 @@ def test_onset_group_beats_clusters_strummed_notes_within_project_tempo_window()
 def test_create_with_quantization_enabled_selects_and_persists_grid(
     client, upload_wav, transcriber
 ):
-    transcriber.events.extend(_transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0]))
+    transcriber.events.extend(_events_from_beats_at_120_bpm([0.0, 1 / 3, 2 / 3, 1.0]))
 
     project = _upload_project(
         upload_wav,
@@ -351,7 +353,7 @@ def test_rerun_analysis_selects_and_persists_grid_when_enabled(client, upload_wa
     assert patch_response.status_code == 200, patch_response.text
     assert patch_response.json()["quantization"] == {"enabled": True, "grid": "1/16T"}
 
-    transcriber.events[:] = _transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0])
+    transcriber.events[:] = _events_from_beats_at_120_bpm([0.0, 1 / 3, 2 / 3, 1.0])
     response = _post_analyze(client, project["id"])
 
     assert response.status_code == 200, response.text
@@ -364,7 +366,7 @@ def test_rerun_analysis_selects_and_persists_grid_when_enabled(client, upload_wa
 
 
 def test_quantization_disabled_skips_selection_and_preserves_grid(client, upload_wav, transcriber):
-    transcriber.events.extend(_transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0]))
+    transcriber.events.extend(_events_from_beats_at_120_bpm([0.0, 1 / 3, 2 / 3, 1.0]))
     project = _upload_project(
         upload_wav,
         quantization={"enabled": False, "grid": "1/16T"},
@@ -385,7 +387,7 @@ def test_no_surviving_onset_groups_skips_selection_and_preserves_grid(
     )
     assert project["quantization"] == {"enabled": True, "grid": "1/8T"}
 
-    transcriber.events[:] = _transcribed_beats([0.0, 0.5, 1.0])
+    transcriber.events[:] = _events_from_beats_at_120_bpm([0.0, 0.5, 1.0])
     first_analysis = _post_analyze(client, project["id"])
     assert first_analysis.status_code == 200, first_analysis.text
     assert first_analysis.json()["quantization"] == {"enabled": True, "grid": "1/8"}
@@ -399,7 +401,7 @@ def test_no_surviving_onset_groups_skips_selection_and_preserves_grid(
 def test_user_grid_override_stands_until_next_analysis_selects_again(
     client, upload_wav, transcriber
 ):
-    transcriber.events.extend(_transcribed_beats([0.0, 0.5, 1.0, 1.5]))
+    transcriber.events.extend(_events_from_beats_at_120_bpm([0.0, 0.5, 1.0, 1.5]))
     project = _upload_project(
         upload_wav,
         quantization={"enabled": True, "grid": "1/16"},
@@ -426,7 +428,7 @@ def test_user_grid_override_stands_until_next_analysis_selects_again(
         "grid": "1/16T",
     }
 
-    transcriber.events[:] = _transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0])
+    transcriber.events[:] = _events_from_beats_at_120_bpm([0.0, 1 / 3, 2 / 3, 1.0])
     analyze_response = _post_analyze(client, project["id"])
     assert analyze_response.status_code == 200, analyze_response.text
     assert analyze_response.json()["quantization"] == {"enabled": True, "grid": "1/8T"}

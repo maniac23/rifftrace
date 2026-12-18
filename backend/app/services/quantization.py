@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 
-from app.models.project import Grid, Note
+from app.models.project import Grid, Note, QuantizationSettings
+from app.services.note_order import note_order_key
 
 GRID_BEATS: dict[Grid, float] = {
     "1/8": 0.5,
@@ -11,11 +12,12 @@ GRID_BEATS: dict[Grid, float] = {
     "1/8T": 1 / 3,
     "1/16T": 1 / 6,
 }
-CANDIDATE_GRIDS: tuple[Grid, ...] = ("1/8", "1/16", "1/8T", "1/16T")
+CANDIDATE_GRIDS: tuple[Grid, ...] = tuple(GRID_BEATS)
 DEFAULT_STRUM_WINDOW_SECONDS = 0.03
 GRID_SELECTION_DENSITY_WEIGHT = 0.04
 GRID_SELECTION_TRIPLET_BIAS = 0.015
 _GRID_SCORE_TIE_TOLERANCE = 1e-12
+_ONSET_WINDOW_TOLERANCE = 1e-12
 
 
 def grid_step_beats(grid: Grid) -> float:
@@ -36,14 +38,14 @@ def onset_group_beats(
     tempo_bpm: float,
     strum_window_seconds: float = DEFAULT_STRUM_WINDOW_SECONDS,
 ) -> list[float]:
-    ordered = sorted(notes, key=lambda note: (note.startBeat, -note.pitch, note.id))
+    ordered = sorted(notes, key=note_order_key)
     if not ordered:
         return []
 
     window_beats = convert_seconds_to_beats(strum_window_seconds, tempo_bpm)
     groups = [ordered[0].startBeat]
     for note in ordered[1:]:
-        if note.startBeat - groups[-1] > window_beats + _GRID_SCORE_TIE_TOLERANCE:
+        if note.startBeat - groups[-1] > window_beats + _ONSET_WINDOW_TOLERANCE:
             groups.append(note.startBeat)
     return groups
 
@@ -72,3 +74,17 @@ def select_rhythmic_grid(onset_beats: Sequence[float]) -> Grid | None:
         tied,
         key=lambda grid: (grid.endswith("T"), -grid_step_beats(grid)),
     )
+
+
+def apply_grid_selection(
+    quantization: QuantizationSettings,
+    notes: Iterable[Note],
+    *,
+    tempo_bpm: float,
+) -> QuantizationSettings:
+    if not quantization.enabled:
+        return quantization
+    selected_grid = select_rhythmic_grid(onset_group_beats(notes, tempo_bpm=tempo_bpm))
+    if selected_grid is None:
+        return quantization
+    return quantization.model_copy(update={"grid": selected_grid})

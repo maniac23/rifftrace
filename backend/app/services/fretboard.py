@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from app.models.project import FlagType, Note, Position, Tuning
+from app.services.note_order import note_order_key
 
 
 def calculate_hand_span(candidate_fret: int, overlapping_frets: Iterable[int]) -> int:
@@ -15,10 +16,6 @@ def _overlaps(first: Note, second: Note) -> bool:
         first.startBeat < second.startBeat + second.durationBeats
         and second.startBeat < first.startBeat + first.durationBeats
     )
-
-
-def _processing_key(note: Note) -> tuple[float, int, str]:
-    return (note.startBeat, -note.pitch, note.id)
 
 
 def is_low_confidence_note(note: Note, threshold: float) -> bool:
@@ -47,8 +44,8 @@ def solve_positions(
             locked_indices.append(index)
         else:
             unlocked_indices.append(index)
-    locked_indices.sort(key=lambda index: _processing_key(notes[index]))
-    unlocked_indices.sort(key=lambda index: _processing_key(notes[index]))
+    locked_indices.sort(key=lambda index: note_order_key(notes[index]))
+    unlocked_indices.sort(key=lambda index: note_order_key(notes[index]))
 
     for index in locked_indices:
         note = notes[index]

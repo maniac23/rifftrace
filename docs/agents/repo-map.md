@@ -7,9 +7,10 @@ Key code and test locations for implementation and review work.
 - `backend/app/models/project.py` — canonical Project, Note, Flag, and review models.
 - `backend/app/api/routes.py` — HTTP routes, including Note review/content updates, analysis, and explicit quantization.
 - `backend/app/errors.py` — canonical error envelope and status mapping.
-- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration and seconds-to-unsnapped-beats conversion. Analysis pipeline composition, rhythmic grid selection, solver, and the diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
+- `backend/app/services/analysis.py`, `backend/app/services/transcription.py` — current analysis orchestration and seconds-to-unsnapped-beats conversion. Analysis pipeline composition, solver, and the diagnostics sidecar are planned pipeline work and do not yet exist under `backend/app/services/`.
+- `backend/app/services/note_order.py` — canonical Note ordering `(startBeat asc, pitch desc, id asc)`.
 - `backend/app/services/notes.py` — note update orchestration and edit-grid timing snapping.
-- `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, and edit-grid snapping.
+- `backend/app/services/quantization.py` — single source for grid-step definitions, beat conversion, rhythmic grid selection, and edit-grid snapping.
 - `backend/app/services/projection.py` — single-voice tie-split notation projection with active-grid snapping; shared 12-units-per-beat timeline and tuplet-group helpers for all exporters.
 - `backend/app/services/export/` — MIDI, MusicXML, ASCII, and Project JSON exporters (not `backend/app/export/`).
 - `backend/app/services/derivation.py`, `backend/app/services/fretboard.py` — positions, measures, and derived Flags.

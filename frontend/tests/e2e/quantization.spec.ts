@@ -49,7 +49,7 @@ test('manages quantization settings and confirms snapping from the Command Bar',
       `${BACKEND_URL}/api/projects/${projectId}`,
       { data: { quantization: { enabled: true, grid: '1/16' } } },
     )
-    expect(overrideResponse.ok()).toBe(true)
+    expect(overrideResponse.ok(), await overrideResponse.text()).toBe(true)
     const baselineProject = await replaceProjectNotes(page, projectId, [
       { pitch: 64, startBeat: 0.25, durationBeats: 0.25 },
       { pitch: 60, startBeat: 3.75, durationBeats: 0.25 },
