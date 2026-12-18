@@ -39,6 +39,17 @@ test('manages quantization settings and confirms snapping from the Command Bar',
     const projectId = summaries[0]?.id
     expect(projectId).toBeTruthy()
 
+    const autoSelectedProject = (await (
+      await page.request.get(`${BACKEND_URL}/api/projects/${projectId}`)
+    ).json()) as Project
+    expect(autoSelectedProject.quantization).toEqual({ enabled: true, grid: '1/8' })
+    await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8 grid')
+
+    const overrideResponse = await page.request.patch(
+      `${BACKEND_URL}/api/projects/${projectId}`,
+      { data: { quantization: { enabled: true, grid: '1/16' } } },
+    )
+    expect(overrideResponse.ok()).toBe(true)
     const baselineProject = await replaceProjectNotes(page, projectId, [
       { pitch: 64, startBeat: 0.25, durationBeats: 0.25 },
       { pitch: 60, startBeat: 3.75, durationBeats: 0.25 },

@@ -590,7 +590,7 @@ async def analyze_project(
             resolved_tempo = project.tempo
         else:
             resolved_tempo = await run_in_threadpool(tempo_detector, source_path)
-        notes, measures = await run_in_threadpool(
+        notes, measures, resolved_quantization = await run_in_threadpool(
             analyze_transcription,
             source_path,
             transcriber,
@@ -598,6 +598,7 @@ async def analyze_project(
             resolved_tempo,
             project.tuning,
             project.timeSignature,
+            project.quantization,
         )
     except Exception:
         raise ApiError("ANALYSIS_FAILED") from None
@@ -606,6 +607,7 @@ async def analyze_project(
         update={
             "analysis": analysis,
             "tempo": resolved_tempo,
+            "quantization": resolved_quantization,
             "notes": notes,
             "measures": measures,
             "updatedAt": _next_updated_at(project.updatedAt),
@@ -847,7 +849,7 @@ async def create_project(
                     raise ApiError("ANALYSIS_FAILED") from None
 
             try:
-                notes, measures = await run_in_threadpool(
+                notes, measures, resolved_quantization = await run_in_threadpool(
                     analyze_transcription,
                     normalized_path,
                     transcriber,
@@ -855,6 +857,7 @@ async def create_project(
                     resolved_tempo,
                     resolved_tuning,
                     resolved_time_signature,
+                    resolved_quantization,
                 )
             except Exception:
                 raise ApiError("ANALYSIS_FAILED") from None

@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
+from app.models.project import Note
+from app.services.quantization import (
+    grid_score,
+    onset_group_beats,
+    select_rhythmic_grid,
+)
 from tests.conftest import transcribed_note
 
 
@@ -22,6 +29,28 @@ def _patch_settings(client, project_id: str, payload: object):
 
 def _post_quantize(client, project_id: str, payload: object):
     return client.post(f"/api/projects/{project_id}/quantize", json=payload)
+
+
+def _post_analyze(client, project_id: str, payload: object | None = None):
+    return client.post(f"/api/projects/{project_id}/analyze", json=payload or {})
+
+
+def _note(start_beat: float, *, pitch: int = 60, note_id: str | None = None) -> Note:
+    return Note(
+        id=note_id or f"note_{pitch}_{start_beat}",
+        pitch=pitch,
+        startBeat=start_beat,
+        durationBeats=0.5,
+        velocity=100,
+        source="detected",
+    )
+
+
+def _transcribed_beats(beats: list[float]) -> list:
+    return [
+        transcribed_note(52 + index, beat / 2, beat / 2 + 0.1, confidence=0.9)
+        for index, beat in enumerate(beats)
+    ]
 
 
 def _timing(project: dict) -> list[tuple[str, float, float]]:
@@ -218,3 +247,186 @@ def test_patch_accepts_all_straight_and_triplet_grids(client, upload_wav, grid):
     )
     assert response.status_code == 200, response.text
     assert response.json()["quantization"] == {"enabled": True, "grid": grid}
+
+
+def test_grid_score_uses_mean_residual_density_penalty_and_triplet_bias():
+    beats = [0.0, 0.3]
+
+    assert grid_score(beats, "1/8") == pytest.approx((0.0 + 0.2) / 2 + 0.04)
+    assert grid_score(beats, "1/16") == pytest.approx((0.0 + 0.05) / 2 + 0.04 * math.log2(4))
+    assert grid_score(beats, "1/8T") == pytest.approx(
+        (0.0 + abs(0.3 - 1 / 3)) / 2 + 0.04 * math.log2(3) + 0.015
+    )
+    assert grid_score(beats, "1/16T") == pytest.approx(
+        (0.0 + abs(0.3 - 1 / 3)) / 2 + 0.04 * math.log2(6) + 0.015
+    )
+
+
+def test_grid_score_zero_residual_scores_show_density_and_triplet_penalties():
+    assert grid_score([0.0], "1/8") == pytest.approx(0.04)
+    assert grid_score([0.0], "1/16") == pytest.approx(0.08)
+    assert grid_score([0.0], "1/8T") == pytest.approx(0.04 * math.log2(3) + 0.015)
+    assert grid_score([0.0], "1/16T") == pytest.approx(0.04 * math.log2(6) + 0.015)
+
+
+@pytest.mark.parametrize(
+    ("beats", "expected"),
+    [
+        ([0.0, 0.5, 1.0, 1.5], "1/8"),
+        ([0.0, 0.25, 0.5, 0.75], "1/16"),
+        ([0.0, 1 / 3, 2 / 3, 1.0], "1/8T"),
+        ([0.0, 1 / 6, 1 / 3, 1 / 2], "1/16T"),
+    ],
+)
+def test_select_rhythmic_grid_picks_lowest_scoring_grid(beats, expected):
+    assert select_rhythmic_grid(beats) == expected
+
+
+def test_select_rhythmic_grid_returns_none_for_no_surviving_onset_groups():
+    assert select_rhythmic_grid([]) is None
+
+
+def test_select_rhythmic_grid_prefers_coarser_grid_on_straight_tie():
+    # The 0.225 onset balances the 1/8-vs-1/16 residual difference at both scoring 0.085.
+    beats = [0.0, 0.225, 0.5, 1.0, 1.5]
+
+    assert grid_score(beats, "1/8") == pytest.approx(grid_score(beats, "1/16"))
+    assert grid_score(beats, "1/8") < grid_score(beats, "1/8T")
+    assert grid_score(beats, "1/8") < grid_score(beats, "1/16T")
+    assert select_rhythmic_grid(beats) == "1/8"
+
+
+def test_select_rhythmic_grid_prefers_straight_grid_over_coarser_triplet_on_tie():
+    # This performed onset has equal scores on straight 1/16 and coarser triplet 1/8T.
+    beats = [0.29086591668108974]
+
+    assert grid_score(beats, "1/16") == pytest.approx(grid_score(beats, "1/8T"))
+    assert grid_score(beats, "1/16") < grid_score(beats, "1/8")
+    assert grid_score(beats, "1/16") < grid_score(beats, "1/16T")
+    assert select_rhythmic_grid(beats) == "1/16"
+
+
+def test_onset_group_beats_clusters_strummed_notes_within_project_tempo_window():
+    notes = [
+        _note(0.0, pitch=64, note_id="a"),
+        _note(0.0, pitch=60, note_id="b"),
+        _note(0.05, pitch=67, note_id="c"),
+        _note(0.12, pitch=69, note_id="d"),
+        _note(0.5, pitch=72, note_id="e"),
+    ]
+
+    # At 120 BPM the default 30 ms strum window is 0.06 beats.
+    assert onset_group_beats(notes, tempo_bpm=120.0) == [0.0, 0.12, 0.5]
+
+
+def test_create_with_quantization_enabled_selects_and_persists_grid(
+    client, upload_wav, transcriber
+):
+    transcriber.events.extend(_transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0]))
+
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": True, "grid": "1/16"},
+    )
+
+    assert project["quantization"] == {"enabled": True, "grid": "1/8T"}
+    assert [note["startBeat"] for note in project["notes"]] == [
+        pytest.approx(beat) for beat in [0.0, 1 / 3, 2 / 3, 1.0]
+    ]
+    fetched = client.get(f"/api/projects/{project['id']}").json()
+    assert fetched["quantization"] == {"enabled": True, "grid": "1/8T"}
+
+
+def test_rerun_analysis_selects_and_persists_grid_when_enabled(client, upload_wav, transcriber):
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": False, "grid": "1/16T"},
+    )
+    assert project["quantization"] == {"enabled": False, "grid": "1/16T"}
+    patch_response = _patch_settings(
+        client,
+        project["id"],
+        {"quantization": {"enabled": True, "grid": "1/16T"}},
+    )
+    assert patch_response.status_code == 200, patch_response.text
+    assert patch_response.json()["quantization"] == {"enabled": True, "grid": "1/16T"}
+
+    transcriber.events[:] = _transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0])
+    response = _post_analyze(client, project["id"])
+
+    assert response.status_code == 200, response.text
+    rerun = response.json()
+    assert rerun["quantization"] == {"enabled": True, "grid": "1/8T"}
+    assert client.get(f"/api/projects/{project['id']}").json()["quantization"] == {
+        "enabled": True,
+        "grid": "1/8T",
+    }
+
+
+def test_quantization_disabled_skips_selection_and_preserves_grid(client, upload_wav, transcriber):
+    transcriber.events.extend(_transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0]))
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": False, "grid": "1/16T"},
+    )
+    assert project["quantization"] == {"enabled": False, "grid": "1/16T"}
+
+    response = _post_analyze(client, project["id"])
+    assert response.status_code == 200, response.text
+    assert response.json()["quantization"] == {"enabled": False, "grid": "1/16T"}
+
+
+def test_no_surviving_onset_groups_skips_selection_and_preserves_grid(
+    client, upload_wav, transcriber
+):
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": True, "grid": "1/8T"},
+    )
+    assert project["quantization"] == {"enabled": True, "grid": "1/8T"}
+
+    transcriber.events[:] = _transcribed_beats([0.0, 0.5, 1.0])
+    first_analysis = _post_analyze(client, project["id"])
+    assert first_analysis.status_code == 200, first_analysis.text
+    assert first_analysis.json()["quantization"] == {"enabled": True, "grid": "1/8"}
+
+    transcriber.events.clear()
+    empty_analysis = _post_analyze(client, project["id"])
+    assert empty_analysis.status_code == 200, empty_analysis.text
+    assert empty_analysis.json()["quantization"] == {"enabled": True, "grid": "1/8"}
+
+
+def test_user_grid_override_stands_until_next_analysis_selects_again(
+    client, upload_wav, transcriber
+):
+    transcriber.events.extend(_transcribed_beats([0.0, 0.5, 1.0, 1.5]))
+    project = _upload_project(
+        upload_wav,
+        quantization={"enabled": True, "grid": "1/16"},
+    )
+    assert project["quantization"] == {"enabled": True, "grid": "1/8"}
+
+    patch_response = _patch_settings(
+        client,
+        project["id"],
+        {"quantization": {"enabled": True, "grid": "1/16T"}},
+    )
+    assert patch_response.status_code == 200, patch_response.text
+    assert patch_response.json()["quantization"] == {"enabled": True, "grid": "1/16T"}
+
+    quantize_response = _post_quantize(
+        client,
+        project["id"],
+        {"enabled": True, "grid": "1/16T"},
+    )
+    assert quantize_response.status_code == 200, quantize_response.text
+    assert quantize_response.json()["quantization"] == {"enabled": True, "grid": "1/16T"}
+    assert client.get(f"/api/projects/{project['id']}").json()["quantization"] == {
+        "enabled": True,
+        "grid": "1/16T",
+    }
+
+    transcriber.events[:] = _transcribed_beats([0.0, 1 / 3, 2 / 3, 1.0])
+    analyze_response = _post_analyze(client, project["id"])
+    assert analyze_response.status_code == 200, analyze_response.text
+    assert analyze_response.json()["quantization"] == {"enabled": True, "grid": "1/8T"}

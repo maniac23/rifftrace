@@ -35,7 +35,7 @@ test('uploads audio, opens it in the Editor, and survives a backend restart', as
     await expect(page.getByTestId('editor-tempo')).toContainText('BPM')
     await expect(page.getByTestId('editor-time-signature')).toHaveText('4/4')
     await expect(page.getByTestId('editor-tuning')).toContainText('Standard E')
-    await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/16 grid')
+    await expect(page.getByTestId('editor-quantization')).toContainText('On · 1/8 grid')
     await expect(page.getByTestId('editor-measures')).toHaveText('1')
     await expect(page.getByTestId('editor-notes')).toHaveText('1')
     await expect(page.getByTestId('inspector-panel')).toBeVisible()
