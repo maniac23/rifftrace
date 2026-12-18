@@ -77,7 +77,7 @@ def test_condition_audio_applies_bandpass_then_hpss(
 
     def fake_butter(order: int, freqs: list[float], *, btype: str, output: str) -> Any:
         calls["butter"] = (order, freqs, btype, output)
-        return "sos"
+        return []
 
     def fake_sosfiltfilt(sos: Any, samples: np.ndarray) -> np.ndarray:
         calls["sosfiltfilt"] = (sos, samples)
@@ -98,7 +98,7 @@ def test_condition_audio_applies_bandpass_then_hpss(
 
     assert calls["load"] == (str(tmp_path / "source.wav"), 22050, True)
     assert calls["butter"] == (4, [75.0 / (22050 / 2), 5000.0 / (22050 / 2)], "bandpass", "sos")
-    assert calls["sosfiltfilt"] == ("sos", source)
+    assert calls["sosfiltfilt"] == ([], source)
     assert calls["hpss"] == (filtered, 1.0, 31)
     assert result is harmonic
 
@@ -117,7 +117,7 @@ def test_condition_audio_custom_filter_and_hpss_settings(
 
     def fake_butter(order: int, freqs: list[float], *, btype: str, output: str) -> Any:
         calls["butter"] = (order, freqs, btype, output)
-        return "sos"
+        return []
 
     def fake_sosfiltfilt(_sos: Any, samples: np.ndarray) -> np.ndarray:
         return samples
@@ -141,6 +141,41 @@ def test_condition_audio_custom_filter_and_hpss_settings(
 
     assert calls["butter"] == (2, [100 / 11025, 4000 / 11025], "bandpass", "sos")
     assert calls["hpss"] == (2.5, 15)
+
+
+def test_condition_audio_pads_short_audio_before_zero_phase_filtering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import librosa
+    import scipy.signal
+
+    source = np.array([0.1, -0.2, 0.3, -0.4], dtype=np.float32)
+    captured: dict[str, Any] = {}
+    original_sosfiltfilt = scipy.signal.sosfiltfilt
+
+    def fake_load(_path: str, *, sr: int, mono: bool) -> tuple[np.ndarray, int]:
+        return source, sr
+
+    def spy_sosfiltfilt(sos: np.ndarray, samples: np.ndarray) -> np.ndarray:
+        captured["input_length"] = samples.size
+        return original_sosfiltfilt(sos, samples)
+
+    def fake_hpss(
+        samples: np.ndarray, *, margin: float, kernel_size: int
+    ) -> tuple[np.ndarray, Any]:
+        captured["hpss_samples"] = samples
+        return samples, np.zeros_like(samples)
+
+    monkeypatch.setattr(librosa, "load", fake_load)
+    monkeypatch.setattr(scipy.signal, "sosfiltfilt", spy_sosfiltfilt)
+    monkeypatch.setattr(librosa.effects, "hpss", fake_hpss)
+
+    result = condition_audio(tmp_path / "short.wav")
+
+    assert captured["input_length"] > source.size
+    assert captured["hpss_samples"].shape == source.shape
+    assert result is captured["hpss_samples"]
 
 
 def test_condition_audio_silence_succeeds(tmp_path: Path) -> None:
@@ -303,6 +338,12 @@ def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
     assert confidence_gate_threshold(confirmed_notes) == pytest.approx(0.10)
     assert apply_confidence_gate(confirmed_notes) == confirmed_notes
 
+    edited_notes = [
+        SimpleNamespace(source="detected", editedByUser=True, confidence=0.01),
+    ]
+    assert confidence_gate_threshold(edited_notes) == pytest.approx(0.10)
+    assert apply_confidence_gate(edited_notes) == edited_notes
+
     detected = [
         SimpleNamespace(source="detected", confidence=0.8),
         SimpleNamespace(source="detected", confidence=0.8),
@@ -310,15 +351,21 @@ def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
         SimpleNamespace(source="detected", confidence=0.2),
         SimpleNamespace(source="detected", confidence=0.15),
     ]
-    all_notes = [*user_notes, *confirmed_notes, *detected]
-    # User and confirmed Notes are excluded from the median (0.8 -> 0.20);
+    all_notes = [*user_notes, *confirmed_notes, *edited_notes, *detected]
+    # User, confirmed, and edited Notes are excluded from the median (0.8 -> 0.20);
     # the 0.15 detection drops.
     assert confidence_gate_threshold(all_notes) == pytest.approx(0.20)
     assert apply_confidence_gate(all_notes) == [
         *user_notes,
         *confirmed_notes,
+        *edited_notes,
         *detected[:4],
     ]
+
+    missing_confidence = SimpleNamespace(source="detected", confidence=None)
+    user_missing_confidence = SimpleNamespace(source="user", confidence=None)
+    assert apply_confidence_gate([missing_confidence]) == []
+    assert apply_confidence_gate([user_missing_confidence]) == [user_missing_confidence]
 
 
 def test_confidence_gate_never_gates_user_note_objects_and_supports_config() -> None:

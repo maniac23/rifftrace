@@ -70,10 +70,17 @@ def condition_audio(
         btype="bandpass",
         output="sos",
     )
-    try:
+    required_length = 3 * (2 * len(sos) + 1) + 1
+    if samples.size >= required_length:
         filtered = sosfiltfilt(sos, samples)
-    except ValueError:
-        filtered = samples
+    else:
+        padding = required_length - samples.size
+        pad_left = padding // 2
+        pad_right = padding - pad_left
+        import numpy as np
+
+        padded = np.pad(samples, (pad_left, pad_right))
+        filtered = sosfiltfilt(sos, padded)[pad_left : pad_left + samples.size]
 
     harmonic, _percussive = librosa.effects.hpss(
         filtered,
@@ -316,6 +323,7 @@ def _is_protected_note(note: object) -> bool:
     return (
         getattr(note, "source", "detected") == "user"
         or getattr(note, "reviewStatus", "unreviewed") == "confirmed"
+        or getattr(note, "editedByUser", False) is True
     )
 
 
@@ -362,7 +370,7 @@ def apply_confidence_gate(
             kept.append(note)
             continue
         confidence = getattr(note, "confidence", None)
-        if confidence is None or float(confidence) >= threshold:
+        if confidence is not None and float(confidence) >= threshold:
             kept.append(note)
     return kept
 
