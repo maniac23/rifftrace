@@ -29,6 +29,7 @@ const DEFAULT_MEASURE_COUNT = 1
 const VOICE_COUNT = 1
 const MIN_SCORE_END_TICK = 2
 const TRACK_NAME = 'Guitar'
+const TUPLET_RATIO = [3, 2] as const
 
 const DURATION_STEPS = [
   { units: 48, value: 1, dots: 0, tuplet: false },
@@ -150,7 +151,7 @@ function decomposeUnits(units: number): DurationStep[] {
 
 function durationSuffix(step: DurationStep): string {
   const dots = step.dots === 0 ? '' : `{${'d'.repeat(step.dots)}}`
-  const tuplet = step.tuplet ? '{tu 3 2}' : ''
+  const tuplet = step.tuplet ? `{tu ${TUPLET_RATIO[0]} ${TUPLET_RATIO[1]}}` : ''
   return `.${step.value}${dots}${tuplet}`
 }
 

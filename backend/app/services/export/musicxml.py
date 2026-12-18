@@ -16,6 +16,7 @@ from app.services.projection import (
     ProjectionSlice,
     build_notation_projection,
     decompose_units,
+    tuplet_groups,
 )
 
 DIVISIONS_PER_QUARTER = UNITS_PER_BEAT
@@ -40,7 +41,6 @@ DEFAULT_VOICE = "1"
 PART_ID = "P1"
 PART_NAME = "Guitar"
 TUPLET_NUMBER = "1"
-TUPLET_GROUP_SIZE = 3
 
 
 @dataclass
@@ -48,7 +48,6 @@ class _MeasurePart:
     duration_units: int
     projection_slice: ProjectionSlice
     part_start: int
-    part_end: int
     tuplet_start: bool = False
     tuplet_stop: bool = False
 
@@ -101,18 +100,14 @@ def _append_attributes(measure: ET.Element, project: Project) -> None:
         _sub(tuning, "tuning-octave", str(octave))
 
 
-def _append_time_modification(
-    note: ET.Element,
-    duration_units: int,
-) -> tuple[int, int] | None:
+def _append_time_modification(note: ET.Element, duration_units: int) -> None:
     ratio = TUPLET_RATIOS.get(duration_units)
     if ratio is None:
-        return None
+        return
     actual_notes, normal_notes = ratio
     time_modification = _sub(note, "time-modification")
     _sub(time_modification, "actual-notes", str(actual_notes))
     _sub(time_modification, "normal-notes", str(normal_notes))
-    return ratio
 
 
 def _append_tuplet_notations(
@@ -211,29 +206,19 @@ def _measure_parts(measure: ProjectionMeasure) -> list[_MeasurePart]:
                     duration_units=step_units,
                     projection_slice=projection_slice,
                     part_start=part_start,
-                    part_end=part_end,
                 )
             )
             part_start = part_end
-    _assign_tuplet_groups(parts)
-    return parts
-
-
-def _assign_tuplet_groups(parts: list[_MeasurePart]) -> None:
-    index = 0
-    while index < len(parts):
-        ratio = TUPLET_RATIOS.get(parts[index].duration_units)
+    groups = tuplet_groups(measure)
+    starts = {(group.start_units, group.ratio) for group in groups}
+    stops = {(group.end_units, group.ratio) for group in groups}
+    for part in parts:
+        ratio = TUPLET_RATIOS.get(part.duration_units)
         if ratio is None:
-            index += 1
             continue
-        run_end = index
-        while run_end < len(parts) and TUPLET_RATIOS.get(parts[run_end].duration_units) == ratio:
-            run_end += 1
-        for group_start in range(index, run_end, TUPLET_GROUP_SIZE):
-            group = parts[group_start : min(group_start + TUPLET_GROUP_SIZE, run_end)]
-            group[0].tuplet_start = True
-            group[-1].tuplet_stop = True
-        index = run_end
+        part.tuplet_start = (part.part_start, ratio) in starts
+        part.tuplet_stop = (part.part_start + part.duration_units, ratio) in stops
+    return parts
 
 
 def _append_part(measure: ET.Element, part: _MeasurePart) -> None:
@@ -251,7 +236,7 @@ def _append_part(measure: ET.Element, part: _MeasurePart) -> None:
             projected,
             is_chord_member=index > 0,
             segment_start=part.part_start,
-            segment_end=part.part_end,
+            segment_end=part.part_start + part.duration_units,
             duration_units=part.duration_units,
             tuplet_start=part.tuplet_start if index == 0 else False,
             tuplet_stop=part.tuplet_stop if index == 0 else False,

@@ -4,6 +4,7 @@ import math
 from dataclasses import dataclass
 
 from app.models.project import Grid, Note, Project, QuantizationSettings
+from app.services.quantization import GRID_BEATS
 
 UNITS_PER_BEAT = 12
 DEFAULT_PROJECTION_GRID: Grid = "1/16"
@@ -20,7 +21,10 @@ TUPLET_RATIOS: dict[int, tuple[int, int]] = {
     2: (3, 2),
     1: (3, 2),
 }
-GRID_UNITS: dict[Grid, int] = {"1/8": 6, "1/16": 3, "1/8T": 4, "1/16T": 2}
+GRID_UNITS: dict[Grid, int] = {
+    grid: round(step_beats * UNITS_PER_BEAT) for grid, step_beats in GRID_BEATS.items()
+}
+TUPLET_GROUP_SIZE = 3
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,14 @@ class ProjectionMeasure:
     start_units: int
     end_units: int
     slices: tuple[ProjectionSlice, ...]
+
+
+@dataclass(frozen=True)
+class TupletGroup:
+    ratio: tuple[int, int]
+    start_units: int
+    end_units: int
+    event_count: int
 
 
 @dataclass(frozen=True)
@@ -95,6 +107,39 @@ def decompose_units(units: int) -> tuple[int, ...]:
             parts.append(step)
             remaining -= step
     return tuple(parts)
+
+
+def tuplet_groups(measure: ProjectionMeasure) -> tuple[TupletGroup, ...]:
+    events: list[tuple[int, int, tuple[int, int] | None]] = []
+    for projection_slice in measure.slices:
+        part_start = projection_slice.start_units
+        for step_units in decompose_units(projection_slice.duration_units):
+            part_end = part_start + step_units
+            events.append((part_start, part_end, TUPLET_RATIOS.get(step_units)))
+            part_start = part_end
+
+    groups: list[TupletGroup] = []
+    index = 0
+    while index < len(events):
+        ratio = events[index][2]
+        if ratio is None:
+            index += 1
+            continue
+        run_end = index
+        while run_end < len(events) and events[run_end][2] == ratio:
+            run_end += 1
+        for group_start in range(index, run_end, TUPLET_GROUP_SIZE):
+            group = events[group_start : min(group_start + TUPLET_GROUP_SIZE, run_end)]
+            groups.append(
+                TupletGroup(
+                    ratio=ratio,
+                    start_units=group[0][0],
+                    end_units=group[-1][1],
+                    event_count=len(group),
+                )
+            )
+        index = run_end
+    return tuple(groups)
 
 
 def _span_sort_key(span: ProjectedNote) -> tuple[int, int, int, int, str]:
