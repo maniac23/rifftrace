@@ -68,6 +68,7 @@ test('edits analysis settings and confirms a fresh re-run with failure feedback'
           reviewStatus: 'confirmed',
           editedByUser: true,
           position: { string: 1, fret: 0, locked: true },
+          bend: null,
           flags: [],
         },
         {
@@ -81,6 +82,7 @@ test('edits analysis settings and confirms a fresh re-run with failure feedback'
           reviewStatus: 'unreviewed',
           editedByUser: false,
           position: { string: 5, fret: 3, locked: false },
+          bend: null,
           flags: ['low-confidence'],
         },
         {
@@ -94,6 +96,7 @@ test('edits analysis settings and confirms a fresh re-run with failure feedback'
           reviewStatus: 'confirmed',
           editedByUser: true,
           position: { string: 1, fret: 3, locked: false },
+          bend: null,
           flags: [],
         },
       ],

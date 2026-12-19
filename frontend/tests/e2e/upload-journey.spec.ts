@@ -132,6 +132,7 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
         reviewStatus: 'unreviewed',
         editedByUser: false,
         position: { string: 5, fret: 15, locked: false },
+        bend: null,
         flags: ['low-confidence'],
       },
       {
@@ -145,6 +146,7 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
         reviewStatus: 'unreviewed',
         editedByUser: false,
         position: null,
+        bend: null,
         flags: ['out-of-range'],
       },
       {
@@ -158,6 +160,7 @@ test('shows canonical Note fields, Flags, and an out-of-range warning in the Ins
         reviewStatus: 'confirmed',
         editedByUser: true,
         position: { string: 1, fret: 0, locked: false },
+        bend: null,
         flags: ['string-overlap'],
       },
     ]

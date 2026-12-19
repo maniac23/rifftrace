@@ -26,6 +26,7 @@ function reviewNote(
     durationBeats: 1,
     velocity: 100,
     reviewStatus: 'unreviewed',
+    bend: null,
     ...input,
   }
 }
