@@ -413,6 +413,42 @@ describe('projectToAlphaTex projection', () => {
     expect(projectToAlphaTex(plainBendless).tex).not.toContain('{be')
   })
 
+  it('reduces dense bend curves to at most four alphaTab points for GP7', () => {
+    const project = makeProject({
+      quantization: { enabled: true, grid: '1/8' },
+      notes: [
+        makeNote({
+          id: 'dense',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 1,
+          position: makePosition(1, 0),
+          bend: {
+            points: [
+              { offsetBeats: 0, semitones: 0 },
+              { offsetBeats: 0.25, semitones: 1 },
+              { offsetBeats: 0.5, semitones: 2 },
+              { offsetBeats: 0.75, semitones: 1 },
+              { offsetBeats: 1, semitones: 0 },
+            ],
+          },
+        }),
+      ],
+    })
+
+    const tex = projectToAlphaTex(project).tex
+    const bendMatch = tex.match(/\{be custom \(([^)]+)\)\}/)
+    expect(bendMatch).not.toBeNull()
+    const values = bendMatch![1]!.split(' ').map(Number)
+    expect(values.length / 2).toBeLessThanOrEqual(4)
+    expect(values[0]).toBe(0)
+    expect(values[values.length - 2]).toBe(60)
+    expect(values).toContain(4)
+    const score = loadScore(tex)
+    const scoreNote = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!.notes[0]!
+    expect(scoreNote.bendPoints).not.toBeNull()
+  })
+
   it('keeps the standard tuning fixture unchanged when projected twice', () => {
     const project = makeProject({
       tuning: STANDARD_TUNING,

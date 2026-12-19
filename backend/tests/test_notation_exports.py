@@ -326,7 +326,7 @@ def test_musicxml_emits_well_formed_tab_with_ties_chords_tempo_tuning_and_unposi
 
 def test_musicxml_decomposes_non_standard_duration_into_tied_notes() -> None:
     project = _project([_note("dotted", 64, 0.0, 1.75, string=1, fret=0)])
-    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314 - parsing our own deterministic export
     notes = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
 
     assert [note.findtext("duration") for note in notes] == ["18", "3", "24", "3"]
@@ -420,7 +420,7 @@ def test_notation_export_endpoints_return_formats_and_safe_filenames(
     assert xml_response.headers["content-disposition"] == (
         'attachment; filename="E minor riff.musicxml"'
     )
-    root = ET.fromstring(xml_response.content)  # noqa: S314
+    root = ET.fromstring(xml_response.content)  # noqa: S314 - parsing our own deterministic export
     assert root.tag == "score-partwise"
     assert root.attrib["version"] == "4.0"
     assert root.findtext("part/measure/attributes/time/beats") == "3"
@@ -472,7 +472,7 @@ def test_projection_and_musicxml_emit_true_tuplets_for_triplet_grids(
     assert notes[1].startBeat == step
     assert notes[2].durationBeats == step
 
-    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314 - parsing our own deterministic export
     emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
     triplet_notes = [note for note in emitted if note.find("time-modification") is not None]
     assert len(triplet_notes) == 3
@@ -509,7 +509,7 @@ def test_projection_preserves_single_voice_ties_when_triplet_notes_overlap() -> 
         ("second", 4, 8),
     ]
 
-    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314 - parsing our own deterministic export
     emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
     long_notes = [note for note in emitted if note.findtext("pitch/step") == "E"]
     assert [note.findtext("duration") for note in long_notes] == ["4", "4"]
@@ -566,7 +566,7 @@ def test_musicxml_emits_native_bend_articulations_scaled_to_projected_timing() -
         bend=_bend([(0.0, 0.0), (0.5, 2.0), (1.0, 0.0)]),
     )
     project = _project([bend_note])
-    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314 - parsing our own deterministic export
     emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
     bend_note_xml = emitted[0]
     technical = bend_note_xml.find("notations/technical")
@@ -599,7 +599,7 @@ def test_musicxml_emits_native_bend_articulations_scaled_to_projected_timing() -
         [tuplet_note],
         quantization=QuantizationSettings(enabled=True, grid="1/8T"),
     )
-    tuplet_root = ET.fromstring(export_musicxml(tuplet_project))  # noqa: S314
+    tuplet_root = ET.fromstring(export_musicxml(tuplet_project))  # noqa: S314 - parsing our own deterministic export
     tuplet_notes = [
         note
         for note in _note_children(tuplet_root.find("part/measure"))  # type: ignore[arg-type]
@@ -617,7 +617,7 @@ def test_musicxml_emits_native_bend_articulations_scaled_to_projected_timing() -
         1.0,
         bend=_bend([(0.0, 0.0), (0.5, 2.0), (1.0, 0.0)]),
     )
-    unpositioned_root = ET.fromstring(export_musicxml(_project([unpositioned_bend])))  # noqa: S314
+    unpositioned_root = ET.fromstring(export_musicxml(_project([unpositioned_bend])))  # noqa: S314 - parsing our own deterministic export
     unpositioned_notes = [
         note
         for note in _note_children(unpositioned_root.find("part/measure"))  # type: ignore[arg-type]
@@ -625,6 +625,35 @@ def test_musicxml_emits_native_bend_articulations_scaled_to_projected_timing() -
     ]
     assert len(unpositioned_notes) == 1
     assert unpositioned_notes[0].find("notations/technical") is None
+
+
+def test_musicxml_projects_tied_bend_segments_onto_segment_timing() -> None:
+    tied_note = _note(
+        "tied_bend",
+        64,
+        0.0,
+        2.5,
+        string=1,
+        fret=0,
+        bend=_bend([(0.0, 0.0), (1.25, 2.0), (2.5, 0.0)]),
+    )
+    project = _project(
+        [tied_note],
+        quantization=QuantizationSettings(enabled=True, grid="1/8"),
+    )
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314 - parsing our own deterministic export
+    notes = [
+        note
+        for note in _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+        if note.findtext("pitch/step") == "E"
+    ]
+    assert len(notes) == 2
+    first_bends = notes[0].findall("notations/technical/bend")
+    assert len(first_bends) == 2
+    assert first_bends[0].attrib["last-beat"] == "62.5"
+    assert first_bends[1].find("release") is not None
+    assert first_bends[1].find("release").attrib["offset"] == "15"  # type: ignore[union-attr]
+    assert notes[1].find("notations/technical/bend") is not None
 
 
 def test_ascii_tab_renders_tuplet_group_legend_and_triplet_slots() -> None:

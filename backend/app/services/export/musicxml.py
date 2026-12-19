@@ -11,6 +11,7 @@ from app.services.projection import (
     TUPLET_RATIOS,
     UNITS_PER_BEAT,
     NotationProjection,
+    ProjectedBendPoint,
     ProjectedNote,
     ProjectionMeasure,
     ProjectionSlice,
@@ -148,16 +149,78 @@ def _append_rest(
         )
 
 
-def _append_bend(technical: ET.Element, projected: ProjectedNote) -> None:
+def _bend_semitone_at(points: tuple[ProjectedBendPoint, ...], offset_units: float) -> float:
+    if offset_units <= points[0].offset_units:
+        return points[0].semitones
+    for index in range(1, len(points)):
+        left = points[index - 1]
+        right = points[index]
+        if offset_units <= right.offset_units:
+            span = right.offset_units - left.offset_units
+            if span <= 0:
+                return right.semitones
+            progress = (offset_units - left.offset_units) / span
+            return left.semitones + (right.semitones - left.semitones) * progress
+    return points[-1].semitones
+
+
+def _segment_bend_points(
+    projected: ProjectedNote,
+    segment_start: int,
+    segment_end: int,
+) -> list[ProjectedBendPoint]:
     points = projected.bend_points
     if not points:
-        return
+        return []
     total_units = projected.span_units
+    local_start = max(
+        0.0,
+        min(float(total_units), float(segment_start - projected.start_units)),
+    )
+    local_end = max(
+        0.0,
+        min(float(total_units), float(segment_end - projected.start_units)),
+    )
+    if local_end <= local_start:
+        return []
+
+    sliced = [
+        ProjectedBendPoint(
+            offset_units=local_start,
+            semitones=_bend_semitone_at(points, local_start),
+        )
+    ]
+    for point in points:
+        if local_start + BEND_EPSILON < point.offset_units < local_end - BEND_EPSILON:
+            sliced.append(point)
+    sliced.append(
+        ProjectedBendPoint(
+            offset_units=local_end,
+            semitones=_bend_semitone_at(points, local_end),
+        )
+    )
+    return sliced
+
+
+def _append_bend(
+    technical: ET.Element,
+    projected: ProjectedNote,
+    *,
+    segment_start: int,
+    segment_end: int,
+) -> None:
+    points = _segment_bend_points(projected, segment_start, segment_end)
+    if not points:
+        return
+    segment_begin = points[0].offset_units
+    total_units = points[-1].offset_units - segment_begin
     if total_units <= 0:
+        return
+    if all(abs(point.semitones) <= BEND_EPSILON for point in points):
         return
 
     def percent(offset_units: float) -> float:
-        return max(0.0, min(100.0, offset_units / total_units * 100.0))
+        return max(0.0, min(100.0, (offset_units - segment_begin) / total_units * 100.0))
 
     def add_bend(
         alter: float,
@@ -188,7 +251,7 @@ def _append_bend(technical: ET.Element, projected: ProjectedNote) -> None:
             start_value,
             percent(points[0].offset_units),
             percent(points[0].offset_units),
-            pre_bend=start_value > 0,
+            pre_bend=True,
         )
 
     peak_index = 0
@@ -200,21 +263,19 @@ def _append_bend(technical: ET.Element, projected: ProjectedNote) -> None:
             peak_delta = delta
 
     if abs(peak_delta) <= BEND_EPSILON:
-        if abs(start_value) <= BEND_EPSILON:
-            add_bend(0.0, 0.0, percent(points[-1].offset_units))
         return
 
-    first_beat_index = 0
+    ramp_start_index = 0
     for index in range(1, peak_index):
         if abs(points[index].semitones - start_value) <= BEND_EPSILON:
-            first_beat_index = index
+            ramp_start_index = index
         else:
             break
 
     peak_value = points[peak_index].semitones
     add_bend(
         peak_delta,
-        percent(points[first_beat_index].offset_units),
+        percent(points[ramp_start_index].offset_units),
         percent(points[peak_index].offset_units),
     )
 
@@ -224,7 +285,7 @@ def _append_bend(technical: ET.Element, projected: ProjectedNote) -> None:
             end_value - peak_value,
             percent(points[peak_index].offset_units),
             percent(points[-1].offset_units),
-            release_offset=points[peak_index].offset_units,
+            release_offset=points[peak_index].offset_units - segment_begin,
         )
 
 
@@ -243,11 +304,7 @@ def _append_note(
     incoming_tie = segment_start > projected.start_units
     outgoing_tie = segment_end < projected.end_units
     position = projected.note.position
-    emit_bend = (
-        position is not None
-        and segment_start == projected.start_units
-        and bool(projected.bend_points)
-    )
+    emit_bend = position is not None and bool(projected.bend_points)
 
     note = _sub(measure, "note")
     if is_chord_member:
@@ -264,14 +321,7 @@ def _append_note(
         _sub(note, "dot")
     _append_time_modification(note, duration_units)
 
-    if (
-        incoming_tie
-        or outgoing_tie
-        or position is not None
-        or emit_bend
-        or tuplet_start
-        or tuplet_stop
-    ):
+    if incoming_tie or outgoing_tie or position is not None or tuplet_start or tuplet_stop:
         notations = _sub(note, "notations")
         _append_tuplet_notations(
             notations,
@@ -282,13 +332,17 @@ def _append_note(
             _sub(notations, "tied", type="stop")
         if outgoing_tie:
             _sub(notations, "tied", type="start")
-        if position is not None or emit_bend:
+        if position is not None:
             technical = _sub(notations, "technical")
-            if position is not None:
-                _sub(technical, "string", str(position.string))
-                _sub(technical, "fret", str(position.fret))
+            _sub(technical, "string", str(position.string))
+            _sub(technical, "fret", str(position.fret))
             if emit_bend:
-                _append_bend(technical, projected)
+                _append_bend(
+                    technical,
+                    projected,
+                    segment_start=segment_start,
+                    segment_end=segment_end,
+                )
 
 
 def _measure_parts(measure: ProjectionMeasure) -> list[_MeasurePart]:

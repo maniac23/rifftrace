@@ -34,6 +34,7 @@ const BEND_POSITION_MAX = 60
 const BEND_VALUE_MAX = 12
 const BEND_VALUE_PER_SEMITONE = 2
 const BEND_NOTE_EFFECT_TYPE = 'custom'
+const MAX_GP7_BEND_POINTS = 4
 
 const DURATION_STEPS = [
   { units: 48, value: 1, dots: 0, tuplet: false },
@@ -177,12 +178,39 @@ function projectBendPoints(
   }))
 }
 
+function reduceBendPoints(points: ProjectedBendPoint[]): ProjectedBendPoint[] {
+  if (points.length <= MAX_GP7_BEND_POINTS) return points
+  const reduced = points.map((point) => ({ ...point }))
+  while (reduced.length > MAX_GP7_BEND_POINTS) {
+    let dropIndex = 1
+    let smallestDeviation = Number.POSITIVE_INFINITY
+    for (let index = 1; index < reduced.length - 1; index += 1) {
+      const point = reduced[index]!
+      const left = reduced[index - 1]!
+      const right = reduced[index + 1]!
+      const span = right.offsetUnits - left.offsetUnits
+      const progress =
+        span <= 0 ? 0 : (point.offsetUnits - left.offsetUnits) / span
+      const interpolated =
+        left.semitones + progress * (right.semitones - left.semitones)
+      const deviation = Math.abs(point.semitones - interpolated)
+      if (deviation < smallestDeviation) {
+        smallestDeviation = deviation
+        dropIndex = index
+      }
+    }
+    reduced.splice(dropIndex, 1)
+  }
+  return reduced
+}
+
 function bendEffect(span: NoteSpan): string {
   if (span.bendPoints.length === 0 || span.endUnits <= span.startUnits) {
     return ''
   }
   const spanUnits = span.endUnits - span.startUnits
-  const pairs = span.bendPoints.map((point) => {
+  const pairs: [number, number][] = []
+  for (const point of reduceBendPoints(span.bendPoints)) {
     const offset = Math.max(
       0,
       Math.min(
@@ -197,9 +225,16 @@ function bendEffect(span: NoteSpan): string {
         Math.round(point.semitones * BEND_VALUE_PER_SEMITONE),
       ),
     )
-    return `${offset} ${value}`
-  })
-  return `{be ${BEND_NOTE_EFFECT_TYPE} (${pairs.join(' ')})}`
+    const previous = pairs[pairs.length - 1]
+    if (previous && previous[0] === offset) {
+      pairs[pairs.length - 1] = [offset, value]
+    } else {
+      pairs.push([offset, value])
+    }
+  }
+  return `{be ${BEND_NOTE_EFFECT_TYPE} (${pairs
+    .map(([offset, value]) => `${offset} ${value}`)
+    .join(' ')})}`
 }
 
 function buildSpans(
