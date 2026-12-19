@@ -35,14 +35,14 @@ def format_text_report(report: EvaluationReport) -> str:
     lines.append(
         f"{'Clip':<24} {'Grid (expected/actual)':<24} "
         f"{'Note P':>8} {'Note R':>8} {'Note F1':>8} "
-        f"{'Fingering':>10} {'Grid OK':>8}"
+        f"{'Position':>10} {'Grid OK':>8}"
     )
     for clip in report.clips:
         grid_label = f"{clip.expected_grid}/{clip.actual_grid}"
         lines.append(
             f"{clip.clip_id:<24} {grid_label:<24} "
             f"{clip.metrics.precision:>8.3f} {clip.metrics.recall:>8.3f} "
-            f"{clip.metrics.f1:>8.3f} {clip.metrics.fingering_accuracy:>10.3f} "
+            f"{clip.metrics.f1:>8.3f} {clip.metrics.position_accuracy:>10.3f} "
             f"{'yes' if clip.grid_correct else 'no':>8}"
         )
 
@@ -53,14 +53,14 @@ def format_text_report(report: EvaluationReport) -> str:
             f"Aggregate ({aggregate.clip_count} clip(s)): "
             f"Note P={aggregate.precision:.3f} R={aggregate.recall:.3f} "
             f"F1={aggregate.f1:.3f}; "
-            f"Fingering accuracy={aggregate.fingering_accuracy:.3f}; "
+            f"Position accuracy={aggregate.position_accuracy:.3f}; "
             f"Grid accuracy={aggregate.grid_accuracy:.3f} "
             f"({aggregate.grid_correct}/{aggregate.clip_count})"
         )
         lines.append(
             f"Counts: TP={aggregate.true_positives} FP={aggregate.false_positives} "
             f"FN={aggregate.false_negatives}; "
-            f"Fingering exact={aggregate.fingering_correct}/{aggregate.fingering_matched}"
+            f"Position exact={aggregate.position_correct}/{aggregate.position_matched}"
         )
     return "\n".join(lines)
 
@@ -69,7 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Report-only guitar fixture accuracy evaluation: exact-pitch/onset note "
-            "matching, exact fingering, and Rhythmic Grid accuracy."
+            "matching, exact Position (string, fret), and Rhythmic Grid accuracy."
         )
     )
     parser.add_argument(

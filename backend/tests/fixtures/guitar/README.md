@@ -92,17 +92,19 @@ each clip:
   events are false negatives.
 - **Note precision / recall / F1**: computed from those true-positive, false-positive, and
   false-negative counts. An undefined ratio with a zero denominator is reported as `0.0`.
-- **Fingering accuracy**: among matched Notes (`true positives`), the fraction whose predicted
-  `(string, fret)` equals the ground-truth `(string, fret)` exactly. Missing positions count as
-  incorrect.
+- **Position accuracy**: among matched Notes (`true positives`), the fraction whose predicted
+  `(string, fret)` Position equals the ground-truth `(string, fret)` exactly. Missing
+  positions count as incorrect.
 - **Grid accuracy**: per clip, the analysis-selected Rhythmic Grid must equal `expectedGrid`
-  exactly. Aggregate grid accuracy is the fraction of clips that match.
+  exactly. Per-clip `gridCorrect`/`gridAccuracy` and aggregate grid accuracy (the fraction
+  of clips that match) are reported.
 - **Aggregate**: Note counts are pooled across clips and precision/recall/F1 are recomputed
-  from the pooled counts (micro-average). Fingering accuracy pools exact/correct matched Notes.
-  Grid accuracy is averaged per clip.
+  from the pooled counts (micro-average). Position accuracy pools exact/correct matched
+  Notes. Grid accuracy is averaged per clip.
 
-`truePositives`/`falsePositives`/`falseNegatives`, exact-fingering counts, and grid counts are
-reported alongside the ratios for each clip and in aggregate.
+`truePositives`/`falsePositives`/`falseNegatives`, exact-Position counts, and
+`gridCorrect`/`gridAccuracy` are reported alongside the ratios for each clip and in
+aggregate.
 
 ## Running the report
 

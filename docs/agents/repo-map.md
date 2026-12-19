@@ -53,7 +53,7 @@ Key code and test locations for implementation and review work.
 
 - `backend/tests/test_analysis_pipeline.py` — component and pipeline-stage contracts.
 - `backend/tests/test_analysis.py` — end-to-end note timing and cleanup expectations; update when analysis-stage semantics change.
-- `backend/tests/test_accuracy.py` — synthetic accuracy fixtures covering manifest/WAV validation, matching/metric edge cases, grid/fingering/aggregate reports, skip behavior, and CLI output.
+- `backend/tests/test_accuracy.py` — synthetic accuracy fixtures covering manifest/WAV validation, matching/metric edge cases, grid/Position/aggregate reports, skip behavior, and CLI output.
 - `backend/tests/fixtures/guitar/README.md` — real-guitar accuracy fixture manifest schema, licensing/attribution rules, metric definitions, and report instructions (real audio is absent by default and skipped cleanly).
 - `frontend/tests/unit/` — helper, API, schema, and validation unit tests.
 - `frontend/tests/fixtures/projects.ts` — canonical Project/Note test factories.

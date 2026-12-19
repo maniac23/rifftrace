@@ -49,6 +49,12 @@ class FixtureValidationError(ValueError):
     pass
 
 
+@dataclass(frozen=True)
+class Position:
+    string: int
+    fret: int
+
+
 class FixtureEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -80,6 +86,14 @@ class FixtureEvent(BaseModel):
         if self.endSeconds <= self.startSeconds:
             raise ValueError("endSeconds must be greater than startSeconds")
         return self
+
+    def to_ground_truth(self) -> GroundTruthNote:
+        return GroundTruthNote(
+            pitch=self.pitch,
+            start_seconds=self.startSeconds,
+            end_seconds=self.endSeconds,
+            position=Position(string=self.string, fret=self.fret),
+        )
 
 
 class FixtureClip(BaseModel):
@@ -245,6 +259,10 @@ class ClipEvaluation:
     def grid_correct(self) -> bool:
         return self.actual_grid == self.expected_grid
 
+    @property
+    def grid_accuracy(self) -> float:
+        return 1.0 if self.grid_correct else 0.0
+
 
 @dataclass(frozen=True)
 class AggregateMetrics:
@@ -255,9 +273,9 @@ class AggregateMetrics:
     precision: float
     recall: float
     f1: float
-    fingering_correct: int
-    fingering_matched: int
-    fingering_accuracy: float
+    position_correct: int
+    position_matched: int
+    position_accuracy: float
     grid_correct: int
     grid_accuracy: float
 
@@ -280,6 +298,31 @@ class EvaluationReport:
         }
 
 
+def _common_metrics_payload(
+    *,
+    true_positives: int,
+    false_positives: int,
+    false_negatives: int,
+    precision: float,
+    recall: float,
+    f1: float,
+    position_correct: int,
+    position_matched: int,
+    position_accuracy: float,
+) -> dict[str, object]:
+    return {
+        "truePositives": true_positives,
+        "falsePositives": false_positives,
+        "falseNegatives": false_negatives,
+        "notePrecision": precision,
+        "noteRecall": recall,
+        "noteF1": f1,
+        "positionCorrect": position_correct,
+        "positionMatched": position_matched,
+        "positionAccuracy": position_accuracy,
+    }
+
+
 def _clip_evaluation_to_dict(clip: ClipEvaluation) -> dict[str, object]:
     return {
         "id": clip.clip_id,
@@ -287,30 +330,35 @@ def _clip_evaluation_to_dict(clip: ClipEvaluation) -> dict[str, object]:
         "expectedGrid": clip.expected_grid,
         "actualGrid": clip.actual_grid,
         "gridCorrect": clip.grid_correct,
-        "truePositives": clip.metrics.true_positives,
-        "falsePositives": clip.metrics.false_positives,
-        "falseNegatives": clip.metrics.false_negatives,
-        "notePrecision": clip.metrics.precision,
-        "noteRecall": clip.metrics.recall,
-        "noteF1": clip.metrics.f1,
-        "fingeringCorrect": clip.metrics.fingering_correct,
-        "fingeringMatched": clip.metrics.fingering_matched,
-        "fingeringAccuracy": clip.metrics.fingering_accuracy,
+        "gridAccuracy": clip.grid_accuracy,
+        **_common_metrics_payload(
+            true_positives=clip.metrics.true_positives,
+            false_positives=clip.metrics.false_positives,
+            false_negatives=clip.metrics.false_negatives,
+            precision=clip.metrics.precision,
+            recall=clip.metrics.recall,
+            f1=clip.metrics.f1,
+            position_correct=clip.metrics.position_correct,
+            position_matched=clip.metrics.position_matched,
+            position_accuracy=clip.metrics.position_accuracy,
+        ),
     }
 
 
 def _aggregate_metrics_to_dict(aggregate: AggregateMetrics) -> dict[str, object]:
     return {
         "clipCount": aggregate.clip_count,
-        "truePositives": aggregate.true_positives,
-        "falsePositives": aggregate.false_positives,
-        "falseNegatives": aggregate.false_negatives,
-        "notePrecision": aggregate.precision,
-        "noteRecall": aggregate.recall,
-        "noteF1": aggregate.f1,
-        "fingeringCorrect": aggregate.fingering_correct,
-        "fingeringMatched": aggregate.fingering_matched,
-        "fingeringAccuracy": aggregate.fingering_accuracy,
+        **_common_metrics_payload(
+            true_positives=aggregate.true_positives,
+            false_positives=aggregate.false_positives,
+            false_negatives=aggregate.false_negatives,
+            precision=aggregate.precision,
+            recall=aggregate.recall,
+            f1=aggregate.f1,
+            position_correct=aggregate.position_correct,
+            position_matched=aggregate.position_matched,
+            position_accuracy=aggregate.position_accuracy,
+        ),
         "gridCorrect": aggregate.grid_correct,
         "gridAccuracy": aggregate.grid_accuracy,
     }
@@ -322,23 +370,25 @@ def aggregate_evaluations(
     true_positives = sum(item.metrics.true_positives for item in evaluations)
     false_positives = sum(item.metrics.false_positives for item in evaluations)
     false_negatives = sum(item.metrics.false_negatives for item in evaluations)
-    fingering_correct = sum(item.metrics.fingering_correct for item in evaluations)
+    position_correct = sum(item.metrics.position_correct for item in evaluations)
     grid_correct = sum(1 for item in evaluations if item.grid_correct)
     clip_count = len(evaluations)
+    precision, recall, f1 = _precision_recall_f1(
+        true_positives,
+        false_positives,
+        false_negatives,
+    )
     return AggregateMetrics(
         clip_count=clip_count,
         true_positives=true_positives,
         false_positives=false_positives,
         false_negatives=false_negatives,
-        precision=_ratio(true_positives, true_positives + false_positives),
-        recall=_ratio(true_positives, true_positives + false_negatives),
-        f1=_ratio(
-            2 * true_positives,
-            2 * true_positives + false_positives + false_negatives,
-        ),
-        fingering_correct=fingering_correct,
-        fingering_matched=true_positives,
-        fingering_accuracy=_ratio(fingering_correct, true_positives),
+        precision=precision,
+        recall=recall,
+        f1=f1,
+        position_correct=position_correct,
+        position_matched=true_positives,
+        position_accuracy=_ratio(position_correct, true_positives),
         grid_correct=grid_correct,
         grid_accuracy=_ratio(grid_correct, clip_count),
     )
@@ -374,21 +424,14 @@ def evaluate_clip(
             start_seconds=note.startBeat * seconds_per_beat,
             end_seconds=(note.startBeat + note.durationBeats) * seconds_per_beat,
             position=(
-                (note.position.string, note.position.fret) if note.position is not None else None
+                Position(string=note.position.string, fret=note.position.fret)
+                if note.position is not None
+                else None
             ),
         )
         for note in notes
     ]
-    truth_notes = [
-        GroundTruthNote(
-            pitch=event.pitch,
-            start_seconds=event.startSeconds,
-            end_seconds=event.endSeconds,
-            string=event.string,
-            fret=event.fret,
-        )
-        for event in clip.events
-    ]
+    truth_notes = [event.to_ground_truth() for event in clip.events]
     return ClipEvaluation(
         clip_id=clip.id,
         duration_seconds=resolved_duration,
@@ -431,8 +474,7 @@ class GroundTruthNote:
     pitch: int
     start_seconds: float
     end_seconds: float
-    string: int
-    fret: int
+    position: Position
 
 
 @dataclass(frozen=True)
@@ -440,7 +482,7 @@ class DetectedNote:
     pitch: int
     start_seconds: float
     end_seconds: float
-    position: tuple[int, int] | None
+    position: Position | None
 
 
 @dataclass(frozen=True)
@@ -465,9 +507,9 @@ class NoteMetrics:
     precision: float
     recall: float
     f1: float
-    fingering_correct: int
-    fingering_matched: int
-    fingering_accuracy: float
+    position_correct: int
+    position_matched: int
+    position_accuracy: float
 
 
 def match_notes(
@@ -489,19 +531,19 @@ def match_notes(
 
     truth_for_detection: dict[int, int] = {}
 
-    def augment(truth_index: int, visited: set[int]) -> bool:
+    def try_assign_detection(truth_index: int, visited: set[int]) -> bool:
         for detected_index in candidates[truth_index]:
             if detected_index in visited:
                 continue
             visited.add(detected_index)
             existing_truth = truth_for_detection.get(detected_index)
-            if existing_truth is None or augment(existing_truth, visited):
+            if existing_truth is None or try_assign_detection(existing_truth, visited):
                 truth_for_detection[detected_index] = truth_index
                 return True
         return False
 
     for truth_index in range(len(truth)):
-        augment(truth_index, set())
+        try_assign_detection(truth_index, set())
 
     detection_for_truth = {
         truth_index: detected_index for detected_index, truth_index in truth_for_detection.items()
@@ -532,6 +574,21 @@ def _ratio(numerator: int, denominator: int) -> float:
     return numerator / denominator if denominator else 0.0
 
 
+def _precision_recall_f1(
+    true_positives: int,
+    false_positives: int,
+    false_negatives: int,
+) -> tuple[float, float, float]:
+    return (
+        _ratio(true_positives, true_positives + false_positives),
+        _ratio(true_positives, true_positives + false_negatives),
+        _ratio(
+            2 * true_positives,
+            2 * true_positives + false_positives + false_negatives,
+        ),
+    )
+
+
 def evaluate_notes(
     truth: Sequence[GroundTruthNote],
     detected: Sequence[DetectedNote],
@@ -546,23 +603,24 @@ def evaluate_notes(
     true_positives = len(matching.matches)
     false_positives = len(matching.extras)
     false_negatives = len(matching.misses)
-    fingering_correct = sum(
+    position_correct = sum(
         1
         for pair in matching.matches
-        if detected[pair.detected_index].position
-        == (truth[pair.truth_index].string, truth[pair.truth_index].fret)
+        if detected[pair.detected_index].position == truth[pair.truth_index].position
+    )
+    precision, recall, f1 = _precision_recall_f1(
+        true_positives,
+        false_positives,
+        false_negatives,
     )
     return NoteMetrics(
         true_positives=true_positives,
         false_positives=false_positives,
         false_negatives=false_negatives,
-        precision=_ratio(true_positives, true_positives + false_positives),
-        recall=_ratio(true_positives, true_positives + false_negatives),
-        f1=_ratio(
-            2 * true_positives,
-            2 * true_positives + false_positives + false_negatives,
-        ),
-        fingering_correct=fingering_correct,
-        fingering_matched=true_positives,
-        fingering_accuracy=_ratio(fingering_correct, true_positives),
+        precision=precision,
+        recall=recall,
+        f1=f1,
+        position_correct=position_correct,
+        position_matched=true_positives,
+        position_accuracy=_ratio(position_correct, true_positives),
     )

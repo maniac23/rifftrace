@@ -154,8 +154,8 @@ The MVP is a local-first, single-user web application.
 - Analysis runs without blocking the FastAPI event loop (worker thread), synchronously within the create/analyze request.
 - API contracts are typed in backend Pydantic models and mirrored on the frontend with Zod.
 - Design system meets WCAG 2.2 AA, dark default + light, color + icon + label flags.
-- Backend tests use small synthetic audio fixtures plus a small checked-in set of short permissively/user-licensed real clean and high-gain distorted guitar riffs with a manifest (attribution, license, expected grid) and ground-truth events (pitch, start/end seconds, string, fret), and an eval script reporting precision/recall/F1, grid accuracy, and fingering accuracy; export tests validate each generated format, tuplets, bends, and the single-voice projection.
-- Diagnostics and evaluation must make accuracy changes objectively measurable; checked-in real clips are user-provided with attribution/license manifest notes under `backend/tests/fixtures/guitar/` (see that directory's `README.md`).
+- Backend tests use small synthetic audio fixtures plus a manifest-backed fixture area for short permissively/user-licensed real clean and high-gain distorted guitar riffs (`backend/tests/fixtures/guitar/`) recording attribution, license, expected grid, and ground-truth events (pitch, start/end seconds, string, fret); the report-only eval script reports precision/recall/F1, grid accuracy, and exact Position `(string, fret)` accuracy, and skips clearly when no real manifest/clips are present; export tests validate each generated format, tuplets, bends, and the single-voice projection.
+- Diagnostics and evaluation must make accuracy changes objectively measurable; real clips added under `backend/tests/fixtures/guitar/` must be user-provided with attribution/license manifest notes (see that directory's `README.md`), and no real recordings are bundled by default.
 
 ## 6. Acceptance criteria
 
@@ -170,7 +170,7 @@ The MVP is a local-first, single-user web application.
 9. Playback uses alphaTab synth as master clock, mirrors wavesurfer at 1× with ~80 ms drift correction, supports independent mute, and keeps loop regions session-only.
 10. Session Undo/Redo restores via `PUT /api/projects/{id}` including bend metadata; projects survive restart; library search matches title/original filename/tuning name/format; delete is permanent after confirmation.
 11. Analysis cleanup removes harmonic phantoms, merges legato/vibrato fragments preserving bend curves, gates weak bleed relative to riff median confidence without touching user notes, Viterbi solving chooses playable paths with soft Hand Span and canonical same-string trimming, and `GET /analysis-diagnostics` reports counts, flags, effective config, and grid candidate scores from the latest run without changing on later edits.
-12. An accuracy evaluation script over synthetic fixtures and the checked-in real clean/high-gain fixtured riffs reports note precision/recall/F1 (pitch exact, onset ±50 ms), grid-selection accuracy, and `(string, fret)` fingering accuracy; tests cover suppression, merging, gating, Viterbi/trimming, grid selection, tuplets, bends, diagnostics atomicity, and eval metrics.
+12. An accuracy evaluation script over synthetic fixtures and any licensed real clean/high-gain fixtured riffs added under `backend/tests/fixtures/guitar/` reports note precision/recall/F1 (pitch exact, onset ±50 ms), grid-selection accuracy, and exact Position `(string, fret)` accuracy, skipping clearly when no real manifest/clips are present; tests cover suppression, merging, gating, Viterbi/trimming, grid selection, tuplets, bends, diagnostics atomicity, and eval metrics.
 
 ## 7. Validation record (closed)
 

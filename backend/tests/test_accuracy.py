@@ -16,6 +16,7 @@ from scripts.accuracy import (
     FixtureValidationError,
     GroundTruthNote,
     NoteMetrics,
+    Position,
     aggregate_evaluations,
     evaluate_clip,
     evaluate_manifest,
@@ -37,21 +38,21 @@ def _truth(
         pitch=pitch,
         start_seconds=start,
         end_seconds=start + 0.2,
-        string=string,
-        fret=fret,
+        position=Position(string=string, fret=fret),
     )
 
 
 def _detected(
     pitch: int,
     start: float,
-    position: tuple[int, int] | None = (1, 0),
+    position: Position | tuple[int, int] | None = (1, 0),
 ) -> DetectedNote:
+    resolved_position = Position(*position) if isinstance(position, tuple) else position
     return DetectedNote(
         pitch=pitch,
         start_seconds=start,
         end_seconds=start + 0.2,
-        position=position,
+        position=resolved_position,
     )
 
 
@@ -94,7 +95,7 @@ def test_match_notes_never_reuses_one_detection_for_duplicate_truth_notes():
     assert matching.extras == ()
 
 
-def test_evaluate_notes_reports_precision_recall_f1_and_exact_fingering():
+def test_evaluate_notes_reports_precision_recall_f1_and_exact_position():
     truth = [
         _truth(60, 1.0, string=1, fret=0),
         _truth(64, 2.0, string=2, fret=3),
@@ -114,9 +115,9 @@ def test_evaluate_notes_reports_precision_recall_f1_and_exact_fingering():
     assert metrics.precision == pytest.approx(2 / 3)
     assert metrics.recall == pytest.approx(2 / 3)
     assert metrics.f1 == pytest.approx(2 / 3)
-    assert metrics.fingering_correct == 1
-    assert metrics.fingering_matched == 2
-    assert metrics.fingering_accuracy == pytest.approx(0.5)
+    assert metrics.position_correct == 1
+    assert metrics.position_matched == 2
+    assert metrics.position_accuracy == pytest.approx(0.5)
 
 
 def test_evaluate_notes_handles_no_matches_without_division_errors():
@@ -129,12 +130,12 @@ def test_evaluate_notes_handles_no_matches_without_division_errors():
     assert metrics.precision == 0.0
     assert metrics.recall == 0.0
     assert metrics.f1 == 0.0
-    assert metrics.fingering_correct == 0
-    assert metrics.fingering_matched == 0
-    assert metrics.fingering_accuracy == 0.0
+    assert metrics.position_correct == 0
+    assert metrics.position_matched == 0
+    assert metrics.position_accuracy == 0.0
 
 
-def test_evaluate_notes_treats_missing_position_as_incorrect_fingering():
+def test_evaluate_notes_treats_missing_position_as_incorrect_position():
     truth = [_truth(60, 1.0, string=1, fret=0)]
     detected = [_detected(60, 1.0, position=None)]
 
@@ -144,9 +145,9 @@ def test_evaluate_notes_treats_missing_position_as_incorrect_fingering():
     assert metrics.precision == 1.0
     assert metrics.recall == 1.0
     assert metrics.f1 == 1.0
-    assert metrics.fingering_correct == 0
-    assert metrics.fingering_matched == 1
-    assert metrics.fingering_accuracy == 0.0
+    assert metrics.position_correct == 0
+    assert metrics.position_matched == 1
+    assert metrics.position_accuracy == 0.0
 
 
 def _write_wav(
@@ -381,6 +382,7 @@ def test_evaluate_clip_runs_real_analysis_pipeline_and_reports_metrics(tmp_path:
     assert evaluation.expected_grid == "1/8"
     assert evaluation.actual_grid == "1/8"
     assert evaluation.grid_correct is True
+    assert evaluation.grid_accuracy == 1.0
     assert evaluation.duration_seconds == pytest.approx(3.0)
     assert evaluation.metrics.true_positives == 2
     assert evaluation.metrics.false_positives == 0
@@ -388,7 +390,7 @@ def test_evaluate_clip_runs_real_analysis_pipeline_and_reports_metrics(tmp_path:
     assert evaluation.metrics.precision == 1.0
     assert evaluation.metrics.recall == 1.0
     assert evaluation.metrics.f1 == 1.0
-    assert evaluation.metrics.fingering_accuracy == 1.0
+    assert evaluation.metrics.position_accuracy == 1.0
     assert len(transcriber.calls) == 1
     assert transcriber.calls[0].existed is True
 
@@ -414,6 +416,7 @@ def test_evaluate_clip_reports_grid_mismatch(tmp_path: Path):
     assert evaluation.actual_grid == "1/8"
     assert evaluation.expected_grid == "1/16"
     assert evaluation.grid_correct is False
+    assert evaluation.grid_accuracy == 0.0
     assert evaluation.metrics.f1 == 1.0
 
 
@@ -448,6 +451,7 @@ def test_evaluate_manifest_aggregates_per_clip_and_grid_accuracy(tmp_path: Path)
     assert report.skipped == ()
     assert [clip.clip_id for clip in report.clips] == ["clean-riff-a", "clean-riff-b"]
     assert [clip.grid_correct for clip in report.clips] == [True, False]
+    assert [clip.grid_accuracy for clip in report.clips] == [1.0, 0.0]
     assert report.aggregate is not None
     assert report.aggregate.clip_count == 2
     assert report.aggregate.true_positives == 4
@@ -489,9 +493,9 @@ def test_aggregate_evaluations_pools_counts_and_recomputes_metrics():
                 precision=2 / 3,
                 recall=1.0,
                 f1=0.8,
-                fingering_correct=1,
-                fingering_matched=2,
-                fingering_accuracy=0.5,
+                position_correct=1,
+                position_matched=2,
+                position_accuracy=0.5,
             ),
         ),
         ClipEvaluation(
@@ -506,9 +510,9 @@ def test_aggregate_evaluations_pools_counts_and_recomputes_metrics():
                 precision=1.0,
                 recall=1 / 3,
                 f1=0.5,
-                fingering_correct=1,
-                fingering_matched=1,
-                fingering_accuracy=1.0,
+                position_correct=1,
+                position_matched=1,
+                position_accuracy=1.0,
             ),
         ),
     ]
@@ -524,9 +528,9 @@ def test_aggregate_evaluations_pools_counts_and_recomputes_metrics():
     assert aggregate.precision == pytest.approx(0.75)
     assert aggregate.recall == pytest.approx(0.6)
     assert aggregate.f1 == pytest.approx(2 / 3)
-    assert aggregate.fingering_correct == 2
-    assert aggregate.fingering_matched == 3
-    assert aggregate.fingering_accuracy == pytest.approx(2 / 3)
+    assert aggregate.position_correct == 2
+    assert aggregate.position_matched == 3
+    assert aggregate.position_accuracy == pytest.approx(2 / 3)
     assert aggregate.grid_correct == 1
     assert aggregate.grid_accuracy == pytest.approx(0.5)
 
@@ -581,6 +585,8 @@ def test_evaluate_accuracy_cli_runs_default_runner_and_emits_json(
     assert payload["aggregate"]["gridAccuracy"] == 1.0
     assert payload["clips"][0]["id"] == "clean-riff"
     assert payload["clips"][0]["gridCorrect"] is True
+    assert payload["clips"][0]["gridAccuracy"] == 1.0
+    assert payload["clips"][0]["positionAccuracy"] == 1.0
 
 
 def test_evaluate_accuracy_cli_prints_per_clip_and_aggregate_text(
@@ -615,7 +621,7 @@ def test_evaluate_accuracy_cli_prints_per_clip_and_aggregate_text(
     assert "clean-riff" in output
     assert "1/8" in output
     assert "F1" in output
-    assert "Fingering" in output
+    assert "Position" in output
     assert "Grid" in output
     assert "Aggregate" in output
 
