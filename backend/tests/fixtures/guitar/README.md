@@ -73,6 +73,9 @@ Manifest fields:
   - `endSeconds`: end time in the source audio, greater than `startSeconds`;
   - `string`: guitar string `1–6` (`1` is the thinnest/highest string);
   - `fret`: fret `0–24`.
+- `tuning`: optional Tuning object with `id`, `name`, and `strings` (one
+  `{"string": 1..6, "openPitch": 0..127}` entry per string). Defaults to standard E when
+  omitted.
 
 Times are performance times in the source audio, not quantized beats. Additional fields are
 rejected with a validation error.
@@ -95,8 +98,8 @@ recordings, but any valid manifest with one or more clips is evaluated.
 ## Metrics
 
 The report runs the real analysis pipeline (`BasicPitchTranscriber` + `detect_tempo` +
-`analyze_transcription` with standard tuning and quantization grid selection enabled) against
-each clip:
+`analyze_transcription` with the clip's optional `tuning` or standard E by default, and
+quantization grid selection enabled) against each clip:
 
 - **Note matching**: predicted Notes are converted back to source-audio seconds. A predicted
   Note matches a ground-truth event only when the MIDI pitch is exact and the onset difference

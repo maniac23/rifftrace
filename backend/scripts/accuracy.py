@@ -22,6 +22,7 @@ from app.models.project import (
     Grid,
     QuantizationSettings,
     Tempo,
+    Tuning,
 )
 from app.services.analysis import analyze_transcription
 from app.services.tempo import detect_tempo
@@ -105,6 +106,7 @@ class FixtureClip(BaseModel):
     license: str = Field(min_length=1)
     expectedGrid: Grid
     events: list[FixtureEvent] = Field(min_length=1)
+    tuning: Tuning | None = None
 
     @field_validator("id", "attribution", "license", mode="after")
     @classmethod
@@ -413,7 +415,7 @@ def evaluate_clip(
         resolved_transcriber,
         AnalysisSettings(),
         tempo,
-        default_tuning(),
+        clip.tuning or default_tuning(),
         DEFAULT_TIME_SIGNATURE,
         QuantizationSettings(enabled=True),
     )

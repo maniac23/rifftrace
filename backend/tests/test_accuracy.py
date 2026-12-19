@@ -395,6 +395,50 @@ def test_evaluate_clip_runs_real_analysis_pipeline_and_reports_metrics(tmp_path:
     assert transcriber.calls[0].existed is True
 
 
+def test_evaluate_clip_uses_optional_manifest_tuning(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(
+        _clip_manifest(
+            _valid_clip_payload(
+                events=[
+                    {
+                        "pitch": 38,
+                        "startSeconds": 0.5,
+                        "endSeconds": 1.0,
+                        "string": 6,
+                        "fret": 0,
+                    }
+                ],
+                tuning={
+                    "id": "d-standard",
+                    "name": "D standard",
+                    "strings": [
+                        {"string": 1, "openPitch": 62},
+                        {"string": 2, "openPitch": 57},
+                        {"string": 3, "openPitch": 53},
+                        {"string": 4, "openPitch": 48},
+                        {"string": 5, "openPitch": 43},
+                        {"string": 6, "openPitch": 38},
+                    ],
+                },
+            )
+        )
+    ).clips[0]
+    transcriber = FixtureTranscriber(events=[transcribed_note(38, 0.5, 1.0)])
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    assert evaluation.metrics.true_positives == 1
+    assert evaluation.metrics.position_accuracy == 1.0
+
+
 def test_evaluate_clip_reports_grid_mismatch(tmp_path: Path):
     audio_path = tmp_path / "clean-riff.wav"
     _write_wav(audio_path, 3.0)
