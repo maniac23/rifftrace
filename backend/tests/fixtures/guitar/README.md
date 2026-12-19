@@ -123,6 +123,27 @@ quantization grid selection enabled) against each clip:
 `gridCorrect`/`gridAccuracy` are reported alongside the ratios for each clip and in
 aggregate.
 
+### Diagnostic details (`--details`)
+
+`--details` adds per-clip diagnostics without changing the primary metrics:
+
+- **Onset tolerance curve**: Note precision, recall, and F1 when matching at `±25 ms`,
+  `±50 ms` (the primary metric), and `±75 ms`.
+- **Repeat recall**: matched ground-truth Notes that have a same-pitch predecessor less than
+  `250 ms` earlier, over all such repeated events in the clip.
+- **Duplicate-pitch truth**: ground-truth events that share a pitch with another event starting
+  within `50 ms` (for example unison strings or doubled chord tones).
+- **Harmonic-window false positives**: unmatched predictions whose pitch is a configured
+  harmonic interval above another detected Note starting within the harmonic-suppression
+  window.
+- **Pipeline stages**: raw, onset-refined, harmonic-suppressed, merged, confidence-gated,
+  final detected, trimmed, and unpositioned Note counts.
+- **Grid candidates**: each candidate Rhythmic Grid's mean residual, density penalty, triplet
+  bias, total score, and selected marker.
+
+The underlying evaluation helpers also accept `AnalysisSettings` and `AnalysisPipelineConfig`
+overrides for controlled experiments; the CLI uses default production settings.
+
 ## Running the report
 
 From the repository root:
@@ -137,6 +158,10 @@ The script defaults to `backend/tests/fixtures/guitar/manifest.json`. Options:
 ```bash
 # Machine-readable JSON (includes per-clip metrics, skipped clips, and aggregate)
 uv run python scripts/evaluate_accuracy.py --json
+
+# Include diagnostic details in text or JSON output
+uv run python scripts/evaluate_accuracy.py --details
+uv run python scripts/evaluate_accuracy.py --json --details
 
 # Evaluate another manifest
 uv run python scripts/evaluate_accuracy.py --manifest /path/to/manifest.json

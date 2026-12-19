@@ -19,7 +19,7 @@ from scripts.accuracy import (  # noqa: E402
 )
 
 
-def format_text_report(report: EvaluationReport) -> str:
+def format_text_report(report: EvaluationReport, *, include_details: bool = False) -> str:
     lines = [f"Fixture manifest: {report.manifest_path}"]
     for message in report.skipped:
         lines.append(f"SKIP: {message}")
@@ -62,7 +62,48 @@ def format_text_report(report: EvaluationReport) -> str:
             f"FN={aggregate.false_negatives}; "
             f"Position exact={aggregate.position_correct}/{aggregate.position_matched}"
         )
+    if include_details:
+        lines.extend(_format_details(report))
     return "\n".join(lines)
+
+
+def _format_details(report: EvaluationReport) -> list[str]:
+    lines: list[str] = []
+    for clip in report.clips:
+        diagnostics = clip.diagnostics
+        if diagnostics is None:
+            continue
+        lines.append("")
+        lines.append(f"Diagnostics for {clip.clip_id}:")
+        tolerances = ", ".join(
+            f"±{item.tolerance_ms}ms F1={item.f1:.3f} (P={item.precision:.3f} R={item.recall:.3f})"
+            for item in diagnostics.onset_tolerances
+        )
+        lines.append(f"  Onset tolerances: {tolerances}")
+        lines.append(
+            f"  Repeat recall: {diagnostics.repeat_matched}/{diagnostics.repeat_truth}; "
+            f"duplicate-pitch truth: {diagnostics.duplicate_pitch_truth}; "
+            f"harmonic-window FPs: {diagnostics.harmonic_false_positives}"
+        )
+        stages = diagnostics.stages
+        lines.append(
+            "  Stages: "
+            f"raw={stages.raw_detected} refined={stages.after_onset_refinement} "
+            f"harmonics={stages.harmonics_suppressed} merged={stages.merged_notes} "
+            f"gate={stages.gate_removed} final={stages.final_detected_notes} "
+            f"trimmed={stages.trimmed_notes} unpositioned={stages.unpositioned_notes}"
+        )
+        if stages.grid_candidates:
+            candidates = ", ".join(
+                f"{candidate.grid}={candidate.total_score:.4f}"
+                f"{'*' if candidate.selected else ''} "
+                f"(residual={candidate.mean_residual_beats:.4f}, "
+                f"density={candidate.density_penalty:.4f}, "
+                f"triplet={candidate.triplet_bias:.4f})"
+                for candidate in stages.grid_candidates
+            )
+            lines.append(f"  Grid candidates (* selected): {candidates}")
+    return lines
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -83,6 +124,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Emit machine-readable JSON instead of the text table",
     )
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="Include diagnostics such as onset tolerances, stages, and grid candidates",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -92,9 +138,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     if args.json:
-        print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                report.to_dict(include_details=args.details),
+                indent=2,
+                sort_keys=True,
+            )
+        )
     else:
-        print(format_text_report(report))
+        print(format_text_report(report, include_details=args.details))
     return 0
 
 

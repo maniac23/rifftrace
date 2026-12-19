@@ -44,6 +44,7 @@ def transcribed_note(
     end_seconds: float,
     confidence: float = 0.9,
     bend: BendContour | None = None,
+    onset_strength: float | None = None,
 ) -> TranscribedNote:
     return TranscribedNote(
         pitch=pitch,
@@ -51,6 +52,7 @@ def transcribed_note(
         end_seconds=end_seconds,
         confidence=confidence,
         bend=bend,
+        onset_strength=onset_strength,
     )
 
 

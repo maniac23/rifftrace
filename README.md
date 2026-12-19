@@ -55,9 +55,10 @@ cd backend
 uv run python scripts/evaluate_accuracy.py
 ```
 
-Add `--json` for machine-readable output or `--manifest <path>` for another manifest. If a
-manifest or its referenced fixtures are absent, the report prints `SKIP:` and exits `0`. It
-is not part of `./scripts/check` or `./scripts/check-e2e`.
+Add `--json` for machine-readable output, `--details` for onset-tolerance, repeat, stage, and
+grid-candidate diagnostics, or `--manifest <path>` for another manifest. If a manifest or its
+referenced fixtures are absent, the report prints `SKIP:` and exits `0`. It is not part of
+`./scripts/check` or `./scripts/check-e2e`.
 
 ## Documentation
 

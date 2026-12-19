@@ -40,6 +40,7 @@ from app.services.transcription import (
     confidence_gate_threshold,
     deduplicate_same_pitch,
     detect_percussive_onsets,
+    extract_onset_strength,
     merge_legato_vibrato,
     notes_from_events,
     refine_onsets,
@@ -338,6 +339,15 @@ def test_onset_refinement_snaps_start_to_nearest_peak_preserving_duration() -> N
     ]
 
 
+def test_refine_onsets_preserves_onset_strength_evidence() -> None:
+    note = transcribed_note(60, 1.02, 1.5, onset_strength=0.77)
+
+    refined = refine_onsets([note], [1.0])
+
+    assert refined[0].start_seconds == pytest.approx(1.0)
+    assert refined[0].onset_strength == pytest.approx(0.77)
+
+
 def test_onset_refinement_tolerance_bounds_and_non_negative_start() -> None:
     on_boundary = transcribed_note(60, 1.2, 1.4, confidence=0.8)
     just_outside = transcribed_note(62, 2.0401, 2.2, confidence=0.8)
@@ -453,6 +463,51 @@ def test_deduplicate_same_pitch_collapses_fragments_without_distinct_reattack() 
     later = transcribed_note(64, 0.534, 0.789, confidence=0.62)
 
     assert deduplicate_same_pitch([earlier, later], onset_peaks=[0.5341]) == [later]
+
+
+@pytest.mark.parametrize("spacing", [0.12, 0.18])
+def test_deduplicate_same_pitch_preserves_fast_reattacks_with_strong_onset_evidence(
+    spacing: float,
+) -> None:
+    first = transcribed_note(64, 0.0, 0.4, confidence=0.9, onset_strength=0.8)
+    second = transcribed_note(
+        64,
+        spacing,
+        spacing + 0.4,
+        confidence=0.8,
+        onset_strength=0.7,
+    )
+
+    assert deduplicate_same_pitch([first, second], onset_peaks=[spacing]) == [first, second]
+    assert deduplicate_same_pitch([first, second]) == [first, second]
+
+
+def test_deduplicate_same_pitch_fast_reattack_requires_strong_onset_evidence() -> None:
+    first = transcribed_note(64, 0.0, 0.4, confidence=0.9, onset_strength=0.8)
+    weak_second = transcribed_note(64, 0.12, 0.5, confidence=0.8, onset_strength=0.2)
+    no_evidence_second = transcribed_note(64, 0.12, 0.5, confidence=0.8)
+
+    assert deduplicate_same_pitch([first, weak_second]) == [first]
+    assert deduplicate_same_pitch([first, no_evidence_second]) == [first]
+    assert deduplicate_same_pitch([first, weak_second], onset_peaks=[0.12]) == [first]
+
+
+def test_fast_reattack_respects_refractory_floor_even_with_strong_onset() -> None:
+    first = transcribed_note(64, 0.0, 0.3, confidence=0.9, onset_strength=0.9)
+    too_close = transcribed_note(64, 0.07, 0.3, confidence=0.8, onset_strength=0.9)
+
+    assert deduplicate_same_pitch([first, too_close], onset_peaks=[0.07]) == [first]
+
+
+def test_extract_onset_strength_reads_posterior_window_for_note_pitch() -> None:
+    output = {"onset": np.zeros((12, 88), dtype=np.float32)}
+    output["onset"][5, 39] = 0.73
+    output["onset"][6, 39] = 0.31
+    start = 5 * 256 / 22050
+
+    assert extract_onset_strength(output, start_seconds=start, pitch=60) == pytest.approx(0.73)
+    assert extract_onset_strength(output, start_seconds=start, pitch=61) == pytest.approx(0.0)
+    assert extract_onset_strength({}, start_seconds=start, pitch=60) is None
 
 
 def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:

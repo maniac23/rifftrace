@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from app.models.project import AnalysisSettings
+from app.services.analysis_pipeline import AnalysisPipelineConfig, HarmonicSuppressionConfig
 from scripts.accuracy import (
     ClipEvaluation,
     DetectedNote,
@@ -439,6 +441,51 @@ def test_evaluate_clip_uses_optional_manifest_tuning(tmp_path: Path):
     assert evaluation.metrics.position_accuracy == 1.0
 
 
+def test_evaluate_clip_accepts_analysis_and_pipeline_config_overrides(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from scripts import accuracy
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(_clip_manifest(_manifest_clip())).clips[0]
+    analysis_settings = AnalysisSettings(onsetThreshold=0.42)
+    pipeline_config = AnalysisPipelineConfig(
+        harmonicSuppression=HarmonicSuppressionConfig(windowMs=30)
+    )
+    captured: dict[str, object] = {}
+    original = accuracy.analyze_transcription
+
+    def wrapped(*args: object, **kwargs: object):
+        captured["analysis"] = args[2]
+        captured["pipeline_config"] = kwargs.get(
+            "pipeline_config", args[7] if len(args) > 7 else None
+        )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(accuracy, "analyze_transcription", wrapped)
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 1.0),
+            transcribed_note(64, 1.5, 2.0),
+        ]
+    )
+
+    evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+        analysis_settings=analysis_settings,
+        pipeline_config=pipeline_config,
+    )
+
+    assert captured["analysis"] == analysis_settings
+    assert captured["pipeline_config"] == pipeline_config
+
+
 def test_evaluate_clip_reports_grid_mismatch(tmp_path: Path):
     audio_path = tmp_path / "clean-riff.wav"
     _write_wav(audio_path, 3.0)
@@ -682,3 +729,109 @@ def test_evaluate_accuracy_cli_returns_nonzero_for_invalid_manifest(tmp_path: Pa
     assert exit_code == 1
     assert captured.out == ""
     assert "ERROR:" in captured.err
+
+
+def test_evaluate_clip_reports_onset_tolerance_repeat_and_harmonic_diagnostics(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(
+        _clip_manifest(
+            _valid_clip_payload(
+                events=[
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.5,
+                        "endSeconds": 0.56,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.65,
+                        "endSeconds": 0.72,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.66,
+                        "endSeconds": 0.73,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 64,
+                        "startSeconds": 1.5,
+                        "endSeconds": 1.8,
+                        "string": 1,
+                        "fret": 0,
+                    },
+                ]
+            )
+        )
+    ).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 1.2),
+            transcribed_note(64, 1.53, 1.8),
+            transcribed_note(72, 0.52, 0.7),
+        ]
+    )
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    diagnostics = evaluation.diagnostics
+    assert diagnostics is not None
+    tolerances = {item.tolerance_ms: item for item in diagnostics.onset_tolerances}
+    assert tolerances[25].f1 < tolerances[50].f1
+    assert tolerances[50].f1 == tolerances[75].f1
+    assert diagnostics.repeat_truth == 3
+    assert diagnostics.repeat_matched == 1
+    assert diagnostics.duplicate_pitch_truth == 2
+    assert diagnostics.harmonic_false_positives >= 1
+    assert diagnostics.stages.raw_detected == 3
+    assert diagnostics.stages.final_detected_notes == 3
+    assert diagnostics.stages.grid_candidates
+    assert sum(candidate.selected for candidate in diagnostics.stages.grid_candidates) == 1
+
+
+def test_evaluate_accuracy_cli_details_emits_diagnostics_json_and_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+):
+    from scripts.evaluate_accuracy import main
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(_clip_manifest(_manifest_clip())), encoding="utf-8")
+    monkeypatch.setattr(
+        "scripts.accuracy.BasicPitchTranscriber",
+        lambda: FixtureTranscriber(
+            events=[
+                transcribed_note(60, 0.5, 1.0),
+                transcribed_note(64, 1.5, 2.0),
+            ]
+        ),
+    )
+    monkeypatch.setattr("scripts.accuracy.detect_tempo", fake_tempo_detector)
+
+    assert main(["--manifest", str(manifest_path), "--json", "--details"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    diagnostics = payload["clips"][0]["diagnostics"]
+    assert [item["toleranceMs"] for item in diagnostics["onsetTolerances"]] == [25, 50, 75]
+    assert diagnostics["stages"]["finalDetectedNotes"] == 2
+    assert diagnostics["stages"]["gridCandidates"]
+
+    assert main(["--manifest", str(manifest_path), "--details"]) == 0
+    output = capsys.readouterr().out
+    assert "Diagnostics for clean-riff" in output
+    assert "Onset tolerances" in output
+    assert "Grid candidates" in output

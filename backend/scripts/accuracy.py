@@ -24,13 +24,16 @@ from app.models.project import (
     Tempo,
     Tuning,
 )
-from app.services.analysis import analyze_transcription
+from app.services.analysis import AnalysisDiagnosticsMetrics, analyze_transcription
+from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, AnalysisPipelineConfig
 from app.services.tempo import detect_tempo
 from app.services.transcription import BasicPitchTranscriber, Transcriber
 from app.services.tunings import default_tuning
 
 ONSET_TOLERANCE_SECONDS = 0.05
 _TOLERANCE_EPSILON = 1e-9
+DIAGNOSTIC_ONSET_TOLERANCES_MS = (25, 50, 75)
+REPEAT_MAX_SPACING_SECONDS = 0.25
 DEFAULT_FIXTURE_MANIFEST = (
     Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "guitar" / "manifest.json"
 )
@@ -250,12 +253,54 @@ def load_fixtures(manifest_path: Path) -> FixtureDataset:
 
 
 @dataclass(frozen=True)
+class OnsetToleranceMetrics:
+    tolerance_ms: int
+    precision: float
+    recall: float
+    f1: float
+
+
+@dataclass(frozen=True)
+class GridCandidateMetrics:
+    grid: Grid
+    mean_residual_beats: float
+    density_penalty: float
+    triplet_bias: float
+    total_score: float
+    selected: bool
+
+
+@dataclass(frozen=True)
+class StageDiagnostics:
+    raw_detected: int
+    after_onset_refinement: int
+    harmonics_suppressed: int
+    merged_notes: int
+    gate_removed: int
+    final_detected_notes: int
+    trimmed_notes: int
+    unpositioned_notes: int
+    grid_candidates: tuple[GridCandidateMetrics, ...]
+
+
+@dataclass(frozen=True)
+class ClipDiagnostics:
+    onset_tolerances: tuple[OnsetToleranceMetrics, ...]
+    repeat_truth: int
+    repeat_matched: int
+    duplicate_pitch_truth: int
+    harmonic_false_positives: int
+    stages: StageDiagnostics
+
+
+@dataclass(frozen=True)
 class ClipEvaluation:
     clip_id: str
     duration_seconds: float
     expected_grid: Grid
     actual_grid: Grid
     metrics: NoteMetrics
+    diagnostics: ClipDiagnostics | None = None
 
     @property
     def grid_correct(self) -> bool:
@@ -289,10 +334,13 @@ class EvaluationReport:
     skipped: tuple[str, ...]
     aggregate: AggregateMetrics | None
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self, *, include_details: bool = False) -> dict[str, object]:
         return {
             "manifest": str(self.manifest_path),
-            "clips": [_clip_evaluation_to_dict(clip) for clip in self.clips],
+            "clips": [
+                _clip_evaluation_to_dict(clip, include_details=include_details)
+                for clip in self.clips
+            ],
             "skipped": list(self.skipped),
             "aggregate": (
                 _aggregate_metrics_to_dict(self.aggregate) if self.aggregate is not None else None
@@ -325,8 +373,53 @@ def _common_metrics_payload(
     }
 
 
-def _clip_evaluation_to_dict(clip: ClipEvaluation) -> dict[str, object]:
+def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
+    stages = diagnostics.stages
     return {
+        "onsetTolerances": [
+            {
+                "toleranceMs": item.tolerance_ms,
+                "notePrecision": item.precision,
+                "noteRecall": item.recall,
+                "noteF1": item.f1,
+            }
+            for item in diagnostics.onset_tolerances
+        ],
+        "repeatTruth": diagnostics.repeat_truth,
+        "repeatMatched": diagnostics.repeat_matched,
+        "repeatRecall": _ratio(diagnostics.repeat_matched, diagnostics.repeat_truth),
+        "duplicatePitchTruth": diagnostics.duplicate_pitch_truth,
+        "harmonicFalsePositives": diagnostics.harmonic_false_positives,
+        "stages": {
+            "rawDetected": stages.raw_detected,
+            "afterOnsetRefinement": stages.after_onset_refinement,
+            "harmonicsSuppressed": stages.harmonics_suppressed,
+            "mergedNotes": stages.merged_notes,
+            "gateRemoved": stages.gate_removed,
+            "finalDetectedNotes": stages.final_detected_notes,
+            "trimmedNotes": stages.trimmed_notes,
+            "unpositionedNotes": stages.unpositioned_notes,
+            "gridCandidates": [
+                {
+                    "grid": candidate.grid,
+                    "meanResidualBeats": candidate.mean_residual_beats,
+                    "densityPenalty": candidate.density_penalty,
+                    "tripletBias": candidate.triplet_bias,
+                    "totalScore": candidate.total_score,
+                    "selected": candidate.selected,
+                }
+                for candidate in stages.grid_candidates
+            ],
+        },
+    }
+
+
+def _clip_evaluation_to_dict(
+    clip: ClipEvaluation,
+    *,
+    include_details: bool = False,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
         "id": clip.clip_id,
         "durationSeconds": clip.duration_seconds,
         "expectedGrid": clip.expected_grid,
@@ -345,6 +438,9 @@ def _clip_evaluation_to_dict(clip: ClipEvaluation) -> dict[str, object]:
             position_accuracy=clip.metrics.position_accuracy,
         ),
     }
+    if include_details and clip.diagnostics is not None:
+        payload["diagnostics"] = _diagnostics_to_dict(clip.diagnostics)
+    return payload
 
 
 def _aggregate_metrics_to_dict(aggregate: AggregateMetrics) -> dict[str, object]:
@@ -396,6 +492,103 @@ def aggregate_evaluations(
     )
 
 
+def _build_clip_diagnostics(
+    truth_notes: Sequence[GroundTruthNote],
+    detected_notes: Sequence[DetectedNote],
+    *,
+    metrics: NoteMetrics,
+    analysis_diagnostics: AnalysisDiagnosticsMetrics,
+    pipeline_config: AnalysisPipelineConfig,
+) -> ClipDiagnostics:
+    tolerance_metrics = []
+    for tolerance_ms in DIAGNOSTIC_ONSET_TOLERANCES_MS:
+        tolerance_result = evaluate_notes(
+            truth_notes,
+            detected_notes,
+            onset_tolerance_seconds=tolerance_ms / 1000.0,
+        )
+        tolerance_metrics.append(
+            OnsetToleranceMetrics(
+                tolerance_ms=tolerance_ms,
+                precision=tolerance_result.precision,
+                recall=tolerance_result.recall,
+                f1=tolerance_result.f1,
+            )
+        )
+    matching = match_notes(truth_notes, detected_notes)
+    repeat_indices = _repeat_truth_indices(truth_notes)
+    matched_truth_indices = {pair.truth_index for pair in matching.matches}
+    harmonic_intervals = tuple(pipeline_config.harmonicSuppression.intervalSemitones)
+    harmonic_false_positives = 0
+    for extra_index in matching.extras:
+        extra = detected_notes[extra_index]
+        if any(
+            other_index != extra_index
+            and extra.pitch - other.pitch in harmonic_intervals
+            and abs(extra.start_seconds - other.start_seconds)
+            <= pipeline_config.harmonicSuppression.windowMs / 1000.0
+            for other_index, other in enumerate(detected_notes)
+        ):
+            harmonic_false_positives += 1
+    counts = analysis_diagnostics.counts
+    grid_candidates = tuple(
+        GridCandidateMetrics(
+            grid=candidate.grid,
+            mean_residual_beats=candidate.meanResidualBeats,
+            density_penalty=candidate.densityPenalty,
+            triplet_bias=candidate.tripletBias,
+            total_score=candidate.totalScore,
+            selected=candidate.selected,
+        )
+        for candidate in analysis_diagnostics.grid_selection.candidates
+    )
+    return ClipDiagnostics(
+        onset_tolerances=tuple(tolerance_metrics),
+        repeat_truth=len(repeat_indices),
+        repeat_matched=len(repeat_indices & matched_truth_indices),
+        duplicate_pitch_truth=_duplicate_pitch_truth_count(truth_notes),
+        harmonic_false_positives=harmonic_false_positives,
+        stages=StageDiagnostics(
+            raw_detected=counts.rawDetected,
+            after_onset_refinement=counts.afterOnsetRefinement,
+            harmonics_suppressed=counts.harmonicsSuppressed,
+            merged_notes=counts.mergedNotes,
+            gate_removed=counts.gateRemoved,
+            final_detected_notes=counts.finalDetectedNotes,
+            trimmed_notes=counts.trimmedNotes,
+            unpositioned_notes=counts.unpositionedNotes,
+            grid_candidates=grid_candidates,
+        ),
+    )
+
+
+def _repeat_truth_indices(truth: Sequence[GroundTruthNote]) -> set[int]:
+    repeat_indices: set[int] = set()
+    for index, note in enumerate(truth):
+        for previous_index in range(index):
+            previous = truth[previous_index]
+            if (
+                previous.pitch == note.pitch
+                and 0 < note.start_seconds - previous.start_seconds < REPEAT_MAX_SPACING_SECONDS
+            ):
+                repeat_indices.add(index)
+                repeat_indices.add(previous_index)
+    return repeat_indices
+
+
+def _duplicate_pitch_truth_count(truth: Sequence[GroundTruthNote]) -> int:
+    return sum(
+        1
+        for index, note in enumerate(truth)
+        if any(
+            other_index != index
+            and other.pitch == note.pitch
+            and abs(other.start_seconds - note.start_seconds) <= ONSET_TOLERANCE_SECONDS
+            for other_index, other in enumerate(truth)
+        )
+    )
+
+
 def evaluate_clip(
     clip: FixtureClip,
     audio_path: Path,
@@ -403,21 +596,27 @@ def evaluate_clip(
     duration_seconds: float | None = None,
     transcriber: Transcriber | None = None,
     tempo_detector: TempoDetector | None = None,
+    analysis_settings: AnalysisSettings | None = None,
+    pipeline_config: AnalysisPipelineConfig | None = None,
 ) -> ClipEvaluation:
     resolved_duration = (
         duration_seconds if duration_seconds is not None else validate_fixture_wav(audio_path)
     )
     resolved_tempo_detector = tempo_detector or detect_tempo
     resolved_transcriber = transcriber or BasicPitchTranscriber()
+    resolved_analysis_settings = analysis_settings or AnalysisSettings()
+    resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
     tempo = resolved_tempo_detector(audio_path)
-    notes, _measures, quantization = analyze_transcription(
+    notes, _measures, quantization, analysis_diagnostics = analyze_transcription(
         audio_path,
         resolved_transcriber,
-        AnalysisSettings(),
+        resolved_analysis_settings,
         tempo,
         clip.tuning or default_tuning(),
         DEFAULT_TIME_SIGNATURE,
         QuantizationSettings(enabled=True),
+        resolved_pipeline_config,
+        include_diagnostics=True,
     )
     seconds_per_beat = 60.0 / tempo.bpm
     detected_notes = [
@@ -434,12 +633,21 @@ def evaluate_clip(
         for note in notes
     ]
     truth_notes = [event.to_ground_truth() for event in clip.events]
+    metrics = evaluate_notes(truth_notes, detected_notes)
+    diagnostics = _build_clip_diagnostics(
+        truth_notes,
+        detected_notes,
+        metrics=metrics,
+        analysis_diagnostics=analysis_diagnostics,
+        pipeline_config=resolved_pipeline_config,
+    )
     return ClipEvaluation(
         clip_id=clip.id,
         duration_seconds=resolved_duration,
         expected_grid=clip.expectedGrid,
         actual_grid=quantization.grid,
-        metrics=evaluate_notes(truth_notes, detected_notes),
+        metrics=metrics,
+        diagnostics=diagnostics,
     )
 
 
@@ -448,6 +656,8 @@ def evaluate_manifest(
     *,
     transcriber: Transcriber | None = None,
     tempo_detector: TempoDetector | None = None,
+    analysis_settings: AnalysisSettings | None = None,
+    pipeline_config: AnalysisPipelineConfig | None = None,
 ) -> EvaluationReport:
     dataset = load_fixtures(manifest_path)
     resolved_transcriber = transcriber
@@ -460,6 +670,8 @@ def evaluate_manifest(
             duration_seconds=loaded.duration_seconds,
             transcriber=resolved_transcriber,
             tempo_detector=tempo_detector,
+            analysis_settings=analysis_settings,
+            pipeline_config=pipeline_config,
         )
         for loaded in dataset.clips
     )

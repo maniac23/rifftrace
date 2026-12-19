@@ -7,7 +7,7 @@ import statistics
 import tempfile
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -34,9 +34,13 @@ from app.services.quantization import convert_seconds_to_beats
 DEFAULT_VELOCITY = 100
 MAX_SIMULTANEOUS_NOTES = 6
 BASIC_PITCH_SAMPLE_RATE = 22050
+_BASIC_PITCH_FFT_HOP = 256
 _ONSET_HOP_LENGTH = 512
+_ONSET_LOOKAROUND_FRAMES = 2
 _BOUNDARY_EPSILON = 1e-9
 _SAME_PITCH_REATTACK_MIN_SPACING_SECONDS = 0.25
+_FAST_REATTACK_MIN_SPACING_SECONDS = 0.10
+_STRONG_REATTACK_ONSET_STRENGTH = 0.65
 _REATTACK_ONSET_TOLERANCE_SECONDS = 0.04
 _NoteLike = TypeVar("_NoteLike")
 
@@ -48,6 +52,7 @@ class TranscribedNote:
     end_seconds: float
     confidence: float
     bend: BendContour | None = None
+    onset_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +157,35 @@ def detect_percussive_onsets(
     return sorted(float(frame) * _ONSET_HOP_LENGTH / sample_rate for frame in frames)
 
 
+def extract_onset_strength(
+    model_output: Any,
+    *,
+    start_seconds: float,
+    pitch: int,
+    sample_rate: int = BASIC_PITCH_SAMPLE_RATE,
+) -> float | None:
+    if not isinstance(model_output, Mapping):
+        return None
+    onset = model_output.get("onset")
+    if onset is None:
+        return None
+    import numpy as np
+
+    array = np.asarray(onset)
+    if array.ndim != 2 or array.shape[1] <= 87:
+        return None
+    pitch_index = pitch - 21
+    if pitch_index < 0 or pitch_index >= 88 or array.shape[0] == 0:
+        return None
+    frame = round(start_seconds * sample_rate / _BASIC_PITCH_FFT_HOP)
+    left = max(0, frame - _ONSET_LOOKAROUND_FRAMES)
+    right = min(array.shape[0], frame + _ONSET_LOOKAROUND_FRAMES + 1)
+    if left >= right:
+        return None
+    value = float(np.max(array[left:right, pitch_index]))
+    return max(0.0, min(1.0, value))
+
+
 def _write_harmonic_wav(wav_path: Path, harmonic: Any) -> None:
     import numpy as np
     import soundfile
@@ -190,7 +224,7 @@ class BasicPitchTranscriber:
             harmonic_path = Path(temp_dir) / "harmonic.wav"
             _write_harmonic_wav(harmonic_path, components.harmonic)
             with contextlib.redirect_stdout(io.StringIO()):
-                _model_output, _midi_data, note_events = predict(
+                model_output, _midi_data, note_events = predict(
                     harmonic_path,
                     model,
                     onset_threshold=analysis.onsetThreshold,
@@ -218,6 +252,11 @@ class BasicPitchTranscriber:
                     end_seconds=float(end_time),
                     confidence=max(0.0, min(1.0, float(amplitude))),
                     bend=bend,
+                    onset_strength=extract_onset_strength(
+                        model_output,
+                        start_seconds=float(start_time),
+                        pitch=int(pitch),
+                    ),
                 )
             )
         onset_peaks = tuple(detect_percussive_onsets(components.percussive))
@@ -242,8 +281,13 @@ def _is_distinct_reattack(
     onset_peaks: Sequence[float],
 ) -> bool:
     spacing = note.start_seconds - previous.start_seconds
-    if spacing + _BOUNDARY_EPSILON < _SAME_PITCH_REATTACK_MIN_SPACING_SECONDS:
+    if spacing + _BOUNDARY_EPSILON < _FAST_REATTACK_MIN_SPACING_SECONDS:
         return False
+    strong_onset = (
+        note.onset_strength is not None and note.onset_strength >= _STRONG_REATTACK_ONSET_STRENGTH
+    )
+    if spacing + _BOUNDARY_EPSILON < _SAME_PITCH_REATTACK_MIN_SPACING_SECONDS:
+        return strong_onset
     return any(
         previous.start_seconds + _BOUNDARY_EPSILON < peak <= note.start_seconds + _BOUNDARY_EPSILON
         and note.start_seconds - peak <= _REATTACK_ONSET_TOLERANCE_SECONDS + _BOUNDARY_EPSILON
@@ -356,6 +400,7 @@ def limit_simultaneous_notes(
                     end_seconds=right,
                     confidence=note.confidence,
                     bend=bend,
+                    onset_strength=note.onset_strength,
                 )
             )
     return limited
@@ -403,6 +448,7 @@ def refine_onsets(
                 end_seconds=new_start + duration,
                 confidence=note.confidence,
                 bend=note.bend,
+                onset_strength=note.onset_strength,
             )
         )
     return refined
@@ -515,6 +561,8 @@ def merge_legato_vibrato(
                     continue
                 if abs(first.start_seconds - second.start_seconds) <= _BOUNDARY_EPSILON:
                     continue
+            if pitch_difference == 0 and _is_distinct_reattack(first, second, peaks):
+                continue
             if _has_intervening_onset(first, second, peaks):
                 continue
             union(first_index, second_index)
@@ -538,6 +586,9 @@ def merge_legato_vibrato(
             merged_start,
             merged_end,
         )
+        onset_strengths = [
+            note.onset_strength for note in members if note.onset_strength is not None
+        ]
         merged.append(
             TranscribedNote(
                 pitch=target.pitch,
@@ -545,6 +596,7 @@ def merge_legato_vibrato(
                 end_seconds=merged_end,
                 confidence=max(note.confidence for note in members),
                 bend=merged_bend,
+                onset_strength=max(onset_strengths) if onset_strengths else None,
             )
         )
 
