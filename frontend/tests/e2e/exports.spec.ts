@@ -30,6 +30,8 @@ interface ImportedGp7Note {
   realValue: number
   isTieOrigin: boolean
   isTieDestination: boolean
+  bendType?: number
+  bendPoints?: Array<{ offset: number; value: number }> | null
 }
 
 interface ImportedGp7Beat {
@@ -455,6 +457,16 @@ test('downloads a Guitar Pro 7 file that re-imports with tuning, timing, ties, a
               realValue: note.realValue,
               isTieOrigin: note.isTieOrigin,
               isTieDestination: note.isTieDestination,
+              ...(note.hasBend
+                ? {
+                    bendType: note.bendType,
+                    bendPoints:
+                      note.bendPoints?.map((point) => ({
+                        offset: point.offset,
+                        value: point.value,
+                      })) ?? null,
+                  }
+                : {}),
             })),
           })),
         })),
@@ -553,6 +565,142 @@ test('downloads a Guitar Pro 7 file that re-imports with tuning, timing, ties, a
         URL.createObjectURL = testWindow.__rifftraceCreateObjectURL
       }
     })
+  } finally {
+    await stopBackend(backend)
+  }
+})
+
+test('exports tuplet-timed bends to MusicXML, MIDI, and Guitar Pro 7 while leaving bend-free notes unchanged', async ({
+  page,
+}) => {
+  const { backend, projectId } = await startExportFixture(
+    page,
+    'rifftrace-e2e-export-bends-',
+    'export-bends-fixture.wav',
+  )
+
+  try {
+    const renameResponse = await page.request.patch(
+      `${BACKEND_URL}/api/projects/${projectId}`,
+      { data: { title: PROJECT_TITLE } },
+    )
+    expect(renameResponse.ok()).toBe(true)
+
+    const seededProject = await replaceProjectNotes(page, projectId, [
+      { pitch: 64, startBeat: 0, durationBeats: 1 / 3 },
+      { pitch: 59, startBeat: 1, durationBeats: 1 },
+    ])
+    const restoreResponse = await page.request.put(
+      `${BACKEND_URL}/api/projects/${projectId}`,
+      {
+        data: {
+          ...seededProject,
+          quantization: { enabled: true, grid: '1/8T' },
+          notes: seededProject.notes.map((note) =>
+            note.pitch === 64
+              ? {
+                  ...note,
+                  position: { string: 1, fret: 0, locked: true },
+                  bend: {
+                    points: [
+                      { offsetBeats: 0, semitones: 0 },
+                      { offsetBeats: note.durationBeats / 2, semitones: 2 },
+                      { offsetBeats: note.durationBeats, semitones: 0 },
+                    ],
+                  },
+                }
+              : {
+                  ...note,
+                  position: { string: 2, fret: 0, locked: true },
+                },
+          ),
+        },
+      },
+    )
+    if (!restoreResponse.ok()) {
+      throw new Error(await restoreResponse.text())
+    }
+
+    await page.reload()
+    await openProjectFromLibrary(page, projectId)
+    const viewport = page.getByTestId('tablature-viewport')
+    await waitForScoreRendered(viewport, 1)
+
+    await page.getByTestId('export-menu-trigger').click()
+    const menu = page.getByTestId('export-menu')
+    await expect(menu).toBeVisible()
+
+    const musicxmlDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-musicxml').click()
+    const musicxmlDownload = await musicxmlDownloadPromise
+    const musicxmlPath = await musicxmlDownload.path()
+    expect(musicxmlPath).toBeTruthy()
+    const musicxmlText = readFileSync(musicxmlPath!, 'utf8')
+    expect(musicxmlText).toContain('<time-modification>')
+    expect(musicxmlText).toContain('<bend shape="curved" first-beat="0" last-beat="50">')
+    expect(musicxmlText).toContain('<bend-alter>2</bend-alter>')
+    expect(musicxmlText).toContain('<release offset="4" />')
+    expect(musicxmlText.match(/<bend /g)).toHaveLength(2)
+
+    const midiDownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-mid').click()
+    const midiDownload = await midiDownloadPromise
+    const midiPath = await midiDownload.path()
+    expect(midiPath).toBeTruthy()
+    const midiBytes = readFileSync(midiPath!)
+    expect(midiBytes.subarray(0, 4).toString('ascii')).toBe('MThd')
+    expect(midiBytes.length).toBeGreaterThan(100)
+
+    const gp7DownloadPromise = page.waitForEvent('download')
+    await menu.getByTestId('export-gp7').click()
+    const gp7Download = await gp7DownloadPromise
+    const gp7Path = await gp7Download.path()
+    expect(gp7Path).toBeTruthy()
+    const gp7Bytes = readFileSync(gp7Path!)
+    expect(Array.from(gp7Bytes.subarray(0, 2))).toEqual([0x50, 0x4b])
+
+    await page.addScriptTag({ path: ALPHATAB_BROWSER_BUNDLE })
+    const imported = await page.evaluate((base64) => {
+      const alphaTab = (
+        window as unknown as {
+          alphaTab: {
+            importer: {
+              ScoreLoader: { loadScoreFromBytes: (data: Uint8Array) => ImportedGp7Score }
+            }
+          }
+        }
+      ).alphaTab
+      const binary = atob(base64)
+      const data = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+      const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(data)
+      const staff = score.tracks[0]!.staves[0]!
+      return staff.bars.flatMap((bar) =>
+        bar.voices[0]!.beats.flatMap((beat) =>
+          beat.notes.map((note) => ({
+            string: note.string,
+            fret: note.fret,
+            realValue: note.realValue,
+            bendPoints:
+              note.bendPoints?.map((point) => ({
+                offset: point.offset,
+                value: point.value,
+              })) ?? null,
+          })),
+        ),
+      )
+    }, gp7Bytes.toString('base64'))
+
+    const bentNote = imported.find((note) => note.realValue === 64)
+    if (!bentNote) {
+      throw new Error(JSON.stringify(imported))
+    }
+    expect(bentNote.bendPoints).toBeTruthy()
+    expect(bentNote.bendPoints?.map((point) => point.offset)).toEqual(
+      expect.arrayContaining([0, 60]),
+    )
+    expect(bentNote.bendPoints?.some((point) => point.value === 4)).toBe(true)
+    const plainNote = imported.find((note) => note.realValue === 59)
+    expect(plainNote?.bendPoints).toBeNull()
   } finally {
     await stopBackend(backend)
   }

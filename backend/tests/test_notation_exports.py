@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 from app.models.project import (
     AnalysisSettings,
     AudioMetadata,
+    BendCurve,
+    BendPoint,
     Measure,
     Note,
     Position,
@@ -39,6 +41,12 @@ STANDARD_TUNING = Tuning(
 )
 
 
+def _bend(points: list[tuple[float, float]]) -> BendCurve:
+    return BendCurve(
+        points=[BendPoint(offsetBeats=offset, semitones=semitones) for offset, semitones in points]
+    )
+
+
 def _note(
     note_id: str,
     pitch: int,
@@ -48,6 +56,7 @@ def _note(
     string: int | None = None,
     fret: int | None = None,
     flags: list[str] | None = None,
+    bend: BendCurve | None = None,
 ) -> Note:
     position = (
         Position(string=string, fret=fret) if string is not None and fret is not None else None
@@ -63,6 +72,7 @@ def _note(
         reviewStatus="unreviewed",
         editedByUser=False,
         position=position,
+        bend=bend,
         flags=flags or [],
     )
 
@@ -506,6 +516,115 @@ def test_projection_preserves_single_voice_ties_when_triplet_notes_overlap() -> 
     assert [tie.attrib["type"] for tie in long_notes[0].findall("tie")] == ["start"]
     assert [tie.attrib["type"] for tie in long_notes[1].findall("tie")] == ["stop"]
     assert all(note.find("time-modification") is not None for note in long_notes)
+
+
+def test_projection_scales_bend_control_points_to_projected_note_timing() -> None:
+    grid_note = _note(
+        "grid_bend",
+        64,
+        0.65,
+        0.3,
+        string=1,
+        fret=0,
+        bend=_bend([(0.0, 0.0), (0.15, 1.5), (0.3, 0.0)]),
+    )
+    projection = build_notation_projection(_project([grid_note]))
+    span = projection.notes[0]
+    assert (span.start_units, span.end_units) == (9, 12)
+    assert [point.offset_units for point in span.bend_points] == pytest.approx([0.0, 1.5, 3.0])
+    assert [point.semitones for point in span.bend_points] == pytest.approx([0.0, 1.5, 0.0])
+
+    tuplet_note = _note(
+        "tuplet_bend",
+        64,
+        1 / 3,
+        1 / 3,
+        string=1,
+        fret=0,
+        bend=_bend([(0.0, 0.0), (1 / 6, 2.0), (1 / 3, 0.0)]),
+    )
+    tuplet_project = _project(
+        [tuplet_note],
+        quantization=QuantizationSettings(enabled=True, grid="1/8T"),
+    )
+    tuplet_span = build_notation_projection(tuplet_project).notes[0]
+    assert (tuplet_span.start_units, tuplet_span.end_units) == (4, 8)
+    assert [point.offset_units for point in tuplet_span.bend_points] == pytest.approx(
+        [0.0, 2.0, 4.0]
+    )
+    assert [point.semitones for point in tuplet_span.bend_points] == pytest.approx([0.0, 2.0, 0.0])
+
+
+def test_musicxml_emits_native_bend_articulations_scaled_to_projected_timing() -> None:
+    bend_note = _note(
+        "bend",
+        64,
+        0.0,
+        1.0,
+        string=1,
+        fret=0,
+        bend=_bend([(0.0, 0.0), (0.5, 2.0), (1.0, 0.0)]),
+    )
+    project = _project([bend_note])
+    root = ET.fromstring(export_musicxml(project))  # noqa: S314
+    emitted = _note_children(root.find("part/measure"))  # type: ignore[arg-type]
+    bend_note_xml = emitted[0]
+    technical = bend_note_xml.find("notations/technical")
+    assert technical is not None
+    assert technical.findtext("string") == "1"
+    assert technical.findtext("fret") == "0"
+    bends = technical.findall("bend")
+    assert len(bends) == 2
+    assert [(bend.attrib["shape"], bend.findtext("bend-alter")) for bend in bends] == [
+        ("curved", "2"),
+        ("curved", "-2"),
+    ]
+    assert bends[0].attrib["first-beat"] == "0"
+    assert bends[0].attrib["last-beat"] == "50"
+    assert bends[1].attrib["first-beat"] == "50"
+    assert bends[1].attrib["last-beat"] == "100"
+    assert bends[1].find("release") is not None
+    assert bends[1].find("release").attrib["offset"] == "6"  # type: ignore[union-attr]
+
+    tuplet_note = _note(
+        "tuplet_bend",
+        64,
+        1 / 3,
+        1 / 3,
+        string=1,
+        fret=0,
+        bend=_bend([(0.0, 0.0), (1 / 6, 2.0), (1 / 3, 0.0)]),
+    )
+    tuplet_project = _project(
+        [tuplet_note],
+        quantization=QuantizationSettings(enabled=True, grid="1/8T"),
+    )
+    tuplet_root = ET.fromstring(export_musicxml(tuplet_project))  # noqa: S314
+    tuplet_notes = [
+        note
+        for note in _note_children(tuplet_root.find("part/measure"))  # type: ignore[arg-type]
+        if note.findtext("pitch/step") == "E"
+    ]
+    assert len(tuplet_notes) == 1
+    assert tuplet_notes[0].findtext("notations/technical/bend/bend-alter") == "2"
+    assert tuplet_notes[0].find("notations/technical/bend") is not None
+    assert tuplet_notes[0].find("notations/technical/bend").attrib["last-beat"] == "50"  # type: ignore[union-attr]
+
+    unpositioned_bend = _note(
+        "unpositioned_bend",
+        64,
+        0.0,
+        1.0,
+        bend=_bend([(0.0, 0.0), (0.5, 2.0), (1.0, 0.0)]),
+    )
+    unpositioned_root = ET.fromstring(export_musicxml(_project([unpositioned_bend])))  # noqa: S314
+    unpositioned_notes = [
+        note
+        for note in _note_children(unpositioned_root.find("part/measure"))  # type: ignore[arg-type]
+        if note.findtext("pitch/step") == "E"
+    ]
+    assert len(unpositioned_notes) == 1
+    assert unpositioned_notes[0].find("notations/technical") is None
 
 
 def test_ascii_tab_renders_tuplet_group_legend_and_triplet_slots() -> None:

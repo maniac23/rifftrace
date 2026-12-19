@@ -30,6 +30,10 @@ const VOICE_COUNT = 1
 const MIN_SCORE_END_TICK = 2
 const TRACK_NAME = 'Guitar'
 const TUPLET_RATIO = [3, 2] as const
+const BEND_POSITION_MAX = 60
+const BEND_VALUE_MAX = 12
+const BEND_VALUE_PER_SEMITONE = 2
+const BEND_NOTE_EFFECT_TYPE = 'custom'
 
 const DURATION_STEPS = [
   { units: 48, value: 1, dots: 0, tuplet: false },
@@ -49,12 +53,18 @@ const DURATION_STEPS = [
 ] as const
 
 type DurationStep = (typeof DURATION_STEPS)[number]
+type ProjectedBendPoint = {
+  offsetUnits: number
+  semitones: number
+}
+
 type NoteSpan = {
   note: Note
   startUnits: number
   endUnits: number
   string: number
   fret: number
+  bendPoints: ProjectedBendPoint[]
 }
 
 function projectionGridUnits(quantization: QuantizationSettings): number {
@@ -155,6 +165,43 @@ function durationSuffix(step: DurationStep): string {
   return `.${step.value}${dots}${tuplet}`
 }
 
+function projectBendPoints(
+  note: Note,
+  durationUnits: number,
+): ProjectedBendPoint[] {
+  if (!note.bend) return []
+  const scale = durationUnits / note.durationBeats
+  return note.bend.points.map((point) => ({
+    offsetUnits: point.offsetBeats * scale,
+    semitones: point.semitones,
+  }))
+}
+
+function bendEffect(span: NoteSpan): string {
+  if (span.bendPoints.length === 0 || span.endUnits <= span.startUnits) {
+    return ''
+  }
+  const spanUnits = span.endUnits - span.startUnits
+  const pairs = span.bendPoints.map((point) => {
+    const offset = Math.max(
+      0,
+      Math.min(
+        BEND_POSITION_MAX,
+        Math.round((point.offsetUnits / spanUnits) * BEND_POSITION_MAX),
+      ),
+    )
+    const value = Math.max(
+      -BEND_VALUE_MAX,
+      Math.min(
+        BEND_VALUE_MAX,
+        Math.round(point.semitones * BEND_VALUE_PER_SEMITONE),
+      ),
+    )
+    return `${offset} ${value}`
+  })
+  return `{be ${BEND_NOTE_EFFECT_TYPE} (${pairs.join(' ')})}`
+}
+
 function buildSpans(
   notes: Note[],
   quantization: QuantizationSettings,
@@ -174,6 +221,7 @@ function buildSpans(
       endUnits: startUnits + durationUnits,
       string: note.position.string,
       fret: note.position.fret,
+      bendPoints: projectBendPoints(note, durationUnits),
     })
   }
   return spans.sort(compareSpans)
@@ -227,7 +275,8 @@ export function projectToAlphaTex(project: Project): AlphaTexResult {
       } else {
         const tokens = activeSpans.map((span) => {
           const tie = partStart > span.startUnits ? '{t}' : ''
-          return `${span.fret}.${span.string}${tie}`
+          const bend = partStart === span.startUnits ? bendEffect(span) : ''
+          return `${span.fret}.${span.string}${tie}${bend}`
         })
         const body = tokens.length === 1 ? tokens[0]! : `(${tokens.join(' ')})`
         bars[barIndex]!.push(`${body}${suffix}`)

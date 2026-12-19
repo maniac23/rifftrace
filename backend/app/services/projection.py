@@ -28,10 +28,21 @@ TUPLET_GROUP_SIZE = 3
 
 
 @dataclass(frozen=True)
+class ProjectedBendPoint:
+    offset_units: float
+    semitones: float
+
+
+@dataclass(frozen=True)
 class ProjectedNote:
     note: Note
     start_units: int
     end_units: int
+    bend_points: tuple[ProjectedBendPoint, ...] = ()
+
+    @property
+    def span_units(self) -> int:
+        return self.end_units - self.start_units
 
 
 @dataclass(frozen=True)
@@ -149,6 +160,19 @@ def _span_sort_key(span: ProjectedNote) -> tuple[int, int, int, int, str]:
     return (0, position.string, position.fret, span.note.pitch, span.note.id)
 
 
+def _project_bend_points(note: Note, duration_units: int) -> tuple[ProjectedBendPoint, ...]:
+    if note.bend is None:
+        return ()
+    scale = duration_units / note.durationBeats
+    return tuple(
+        ProjectedBendPoint(
+            offset_units=point.offsetBeats * scale,
+            semitones=point.semitones,
+        )
+        for point in note.bend.points
+    )
+
+
 def build_notation_projection(
     project: Project,
     *,
@@ -167,6 +191,7 @@ def build_notation_projection(
                 note=note,
                 start_units=start_units,
                 end_units=start_units + duration_units,
+                bend_points=_project_bend_points(note, duration_units),
             )
         )
     spans.sort(key=_span_sort_key)

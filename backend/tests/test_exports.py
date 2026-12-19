@@ -244,6 +244,111 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
     ]
 
 
+def test_midi_export_routes_string_channels_and_emits_bend_wheel_with_reset(
+    client: TestClient,
+    upload_wav: Any,
+    transcriber: Any,
+) -> None:
+    project = _customize_project(client, upload_wav, transcriber)
+    body = copy.deepcopy(project)
+    body["notes"] = [
+        {
+            **project["notes"][0],
+            "id": "note_bend_a",
+            "pitch": 64,
+            "startBeat": 0.0,
+            "durationBeats": 1.0,
+            "velocity": 100,
+            "position": {"string": 1, "fret": 2, "locked": True},
+            "bend": {
+                "points": [
+                    {"offsetBeats": 0, "semitones": 0},
+                    {"offsetBeats": 0.5, "semitones": 2},
+                    {"offsetBeats": 1, "semitones": 0},
+                ]
+            },
+        },
+        {
+            **project["notes"][0],
+            "id": "note_overlap_same_string",
+            "pitch": 67,
+            "startBeat": 0.25,
+            "durationBeats": 1.5,
+            "velocity": 90,
+            "position": {"string": 1, "fret": 5, "locked": True},
+            "bend": None,
+        },
+        {
+            **project["notes"][1],
+            "id": "note_bend_b",
+            "pitch": 54,
+            "startBeat": 0.5,
+            "durationBeats": 1.0,
+            "velocity": 80,
+            "position": {"string": 3, "fret": 0, "locked": True},
+            "bend": {
+                "points": [
+                    {"offsetBeats": 0, "semitones": 0},
+                    {"offsetBeats": 0.5, "semitones": 1},
+                    {"offsetBeats": 1, "semitones": 1},
+                ]
+            },
+        },
+        {
+            **project["notes"][2],
+            "id": "note_unpositioned",
+            "pitch": 0,
+            "startBeat": 1.0,
+            "durationBeats": 0.25,
+            "velocity": 1,
+            "position": None,
+            "bend": None,
+        },
+    ]
+    update_response = client.put(f"/api/projects/{project['id']}", json=body)
+    assert update_response.status_code == 200, update_response.text
+
+    response = client.get(f"/api/projects/{project['id']}/export", params={"format": "mid"})
+    assert response.status_code == 200
+    midi = mido.MidiFile(file=io.BytesIO(response.content))
+    guitar = midi.tracks[1]
+
+    programs = [
+        (message.channel, message.program) for message in guitar if message.type == "program_change"
+    ]
+    assert programs == [(0, 30), (2, 30), (6, 30)]
+
+    rpn_by_channel: dict[int, list[tuple[int, int]]] = {}
+    for message in guitar:
+        if message.type == "control_change":
+            rpn_by_channel.setdefault(message.channel, []).append((message.control, message.value))
+    assert rpn_by_channel == {
+        0: [(101, 0), (100, 0), (6, 12), (38, 0)],
+        2: [(101, 0), (100, 0), (6, 12), (38, 0)],
+        6: [(101, 0), (100, 0), (6, 12), (38, 0)],
+    }
+
+    absolute_ticks = 0
+    note_channels: dict[int, set[int]] = {}
+    pitch_wheels: list[tuple[int, int, int]] = []
+    for message in guitar:
+        absolute_ticks += message.time
+        if message.type in {"note_on", "note_off"}:
+            note_channels.setdefault(message.note, set()).add(message.channel)
+        elif message.type == "pitchwheel":
+            pitch_wheels.append((absolute_ticks, message.channel, message.pitch))
+    assert note_channels == {64: {0}, 67: {0}, 54: {2}, 0: {6}}
+    assert sorted(pitch_wheels, key=lambda item: (item[0], item[1])) == [
+        (0, 0, 0),
+        (240, 0, 1365),
+        (240, 2, 0),
+        (480, 0, 0),
+        (480, 2, 683),
+        (720, 2, 683),
+        (720, 2, 0),
+    ]
+
+
 def test_export_rejects_unsupported_formats_and_missing_projects(
     client: TestClient,
     upload_wav: Any,

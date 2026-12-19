@@ -293,6 +293,126 @@ describe('projectToAlphaTex projection', () => {
     expect(beatsByBar(score)[0]![0]!.notes).toHaveLength(2)
   })
 
+  it('emits explicit alphaTab bend points scaled to projected note timing', () => {
+    const project = makeProject({
+      notes: [
+        makeNote({
+          id: 'bent',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 0.3,
+          position: makePosition(1, 0),
+          bend: {
+            points: [
+              { offsetBeats: 0, semitones: 0 },
+              { offsetBeats: 0.15, semitones: 1.5 },
+              { offsetBeats: 0.3, semitones: 0 },
+            ],
+          },
+        }),
+      ],
+    })
+
+    const result = projectToAlphaTex(project)
+    expect(result.tex).toContain('0.1{be custom (0 0 30 3 60 0)}.16')
+    const score = loadScore(result.tex)
+    const note = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats[0]!.notes[0]!
+    expect(note.hasBend).toBe(true)
+    expect(note.bendType).toBe(alphaTab.model.BendType.BendRelease)
+    expect(note.bendPoints?.map((point) => [point.offset, point.value])).toEqual([
+      [0, 0],
+      [30, 3],
+      [30, 3],
+      [60, 0],
+    ])
+  })
+
+  it('preserves tuplet-aware bend points relative to projected note timing', () => {
+    const step = 1 / 3
+    const project = makeProject({
+      quantization: { enabled: true, grid: '1/8T' },
+      notes: [
+        makeNote({
+          id: 'tuplet-bend',
+          pitch: 64,
+          startBeat: step,
+          durationBeats: step,
+          position: makePosition(1, 0),
+          bend: {
+            points: [
+              { offsetBeats: 0, semitones: 0 },
+              { offsetBeats: step / 2, semitones: 2 },
+              { offsetBeats: step, semitones: 0 },
+            ],
+          },
+        }),
+      ],
+    })
+
+    const result = projectToAlphaTex(project)
+    expect(result.tex).toContain('0.1{be custom (0 0 30 4 60 0)}.8{tu 3 2}')
+    const score = loadScore(result.tex)
+    const beats = beatsByBar(score)[0]!
+    const bendBeat = beats.find((beat) => beat.notes.length > 0)!
+    expect(bendBeat.playbackDuration).toBe(320)
+    const scoreNote =
+      score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats.find(
+        (beat) => beat.notes.length > 0,
+      )!.notes[0]!
+    expect(scoreNote.bendPoints?.map((point) => [point.offset, point.value])).toEqual([
+      [0, 0],
+      [30, 4],
+      [30, 4],
+      [60, 0],
+    ])
+  })
+
+  it('attaches a bend only to the first tied segment and leaves bend-free notes unchanged', () => {
+    const project = makeProject({
+      notes: [
+        makeNote({
+          id: 'tied-bend',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 1.25,
+          position: makePosition(1, 0),
+          bend: {
+            points: [
+              { offsetBeats: 0, semitones: 0 },
+              { offsetBeats: 0.625, semitones: 2 },
+              { offsetBeats: 1.25, semitones: 0 },
+            ],
+          },
+        }),
+        makeNote({
+          id: 'plain',
+          pitch: 59,
+          startBeat: 2,
+          durationBeats: 1,
+          position: makePosition(2, 0),
+        }),
+      ],
+    })
+
+    const result = projectToAlphaTex(project)
+    expect(result.tex.match(/\{be /g)).toHaveLength(1)
+    expect(result.tex).toContain(
+      '0.1{be custom (0 0 30 4 60 0)}.4 0.1{t}.16 r.8{d} 0.2.4',
+    )
+    const plainBendless = makeProject({
+      notes: [
+        makeNote({
+          id: 'plain',
+          pitch: 59,
+          startBeat: 2,
+          durationBeats: 1,
+          position: makePosition(2, 0),
+        }),
+      ],
+    })
+    expect(projectToAlphaTex(plainBendless).tex).not.toContain('{be')
+  })
+
   it('keeps the standard tuning fixture unchanged when projected twice', () => {
     const project = makeProject({
       tuning: STANDARD_TUNING,
