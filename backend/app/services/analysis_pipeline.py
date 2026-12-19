@@ -61,6 +61,18 @@ class BendSimplificationConfig(PipelineModel):
     maxPoints: int = Field(default=16, ge=2)
 
 
+class SolverConfig(PipelineModel):
+    onsetWindowMs: float = Field(default=30.0, ge=0)
+    maxFret: int = Field(default=24, ge=0, le=24)
+    fretWeight: float = Field(default=1.0, ge=0)
+    stringWeight: float = Field(default=0.5, ge=0)
+    preferredZoneMaxFret: int = Field(default=9, ge=0, le=24)
+    zoneWeight: float = Field(default=0.25, ge=0)
+    handSpanLimit: int = Field(default=4, ge=0)
+    spanWeight: float = Field(default=12.0, ge=0)
+    zigzagWeight: float = Field(default=0.5, ge=0)
+
+
 class AnalysisPipelineConfig(PipelineModel):
     filter: FilterConfig = Field(default_factory=FilterConfig)
     hpss: HpssConfig = Field(default_factory=HpssConfig)
@@ -72,6 +84,7 @@ class AnalysisPipelineConfig(PipelineModel):
     merging: MergingConfig = Field(default_factory=MergingConfig)
     confidenceGate: ConfidenceGateConfig = Field(default_factory=ConfidenceGateConfig)
     bendSimplification: BendSimplificationConfig = Field(default_factory=BendSimplificationConfig)
+    solver: SolverConfig = Field(default_factory=SolverConfig)
 
 
 DEFAULT_PIPELINE_CONFIG = AnalysisPipelineConfig()

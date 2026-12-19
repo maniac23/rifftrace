@@ -92,5 +92,7 @@ def analyze_transcription(
         tuning,
         analysis.lowConfidenceThreshold,
         time_signature,
+        tempo.bpm,
+        pipeline_config.solver,
     )
     return notes, measures, selected_quantization

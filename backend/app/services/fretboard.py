@@ -1,9 +1,33 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from itertools import product
+from typing import TypeAlias
 
 from app.models.project import FlagType, Note, Position, Tuning
+from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, SolverConfig
 from app.services.note_order import note_order_key
+
+PositionTuple: TypeAlias = tuple[int, int]
+HandAnchor: TypeAlias = tuple[int, int]  # (string, fret)
+ActivePosition: TypeAlias = tuple[int, int, int]  # (canonical rank, string, fret)
+StateKey: TypeAlias = tuple[
+    tuple[ActivePosition, ...],
+    tuple[int, ...],
+    HandAnchor | None,
+    int,
+]
+PathValue: TypeAlias = tuple[int, float, tuple[PositionTuple, ...]]
+
+_UNPOSITIONED: PositionTuple = (-1, -1)
+
+
+@dataclass(frozen=True)
+class _GroupAssignment:
+    positions: tuple[PositionTuple | None, ...]
+    preferred_cost: float
+    anchor: HandAnchor | None
 
 
 def calculate_hand_span(candidate_fret: int, overlapping_frets: Iterable[int]) -> int:
@@ -27,81 +51,276 @@ def is_low_confidence_note(note: Note, threshold: float) -> bool:
     )
 
 
+def _conflicting_ranks(
+    notes: list[Note],
+    ordered: list[int],
+    positioned: dict[int, PositionTuple],
+    locked_ranks: set[int],
+) -> set[int]:
+    flagged: set[int] = set()
+    for rank, position in sorted(positioned.items()):
+        note = notes[ordered[rank]]
+        note_is_locked = rank in locked_ranks
+        for other_rank, other_position in positioned.items():
+            if other_rank == rank or other_position[0] != position[0]:
+                continue
+            if not _overlaps(note, notes[ordered[other_rank]]):
+                continue
+            other_is_locked = other_rank in locked_ranks
+            if note_is_locked:
+                if other_is_locked and other_rank < rank:
+                    flagged.add(rank)
+                    break
+            elif other_is_locked or other_rank < rank:
+                flagged.add(rank)
+                break
+    return flagged
+
+
+def _note_candidates(
+    note: Note,
+    tuning: Tuning,
+    config: SolverConfig,
+) -> list[PositionTuple | None]:
+    if note.position is not None and note.position.locked:
+        return [(note.position.string, note.position.fret)]
+
+    candidates: set[PositionTuple] = set()
+    for entry in tuning.strings:
+        fret = note.pitch - entry.openPitch
+        if 0 <= fret <= config.maxFret:
+            candidates.add((entry.string, fret))
+    if not candidates:
+        return [None]
+    return sorted(candidates)
+
+
+def _group_assignments(
+    notes: list[Note],
+    ordered: list[int],
+    group_ranks: list[int],
+    options: list[list[PositionTuple | None]],
+    config: SolverConfig,
+) -> list[_GroupAssignment]:
+    assignments: list[_GroupAssignment] = []
+    for combination in product(*options):
+        positions = tuple(combination)
+        fretted = [position for position in positions if position is not None and position[1] > 0]
+        anchor = min(fretted, key=lambda position: (position[1], -position[0])) if fretted else None
+        preferred_cost = sum(
+            max(0, position[1] - config.preferredZoneMaxFret) * config.zoneWeight
+            for position in positions
+            if position is not None and position[1] > 0
+        )
+
+        assignments.append(
+            _GroupAssignment(
+                positions=positions,
+                preferred_cost=preferred_cost,
+                anchor=anchor,
+            )
+        )
+    return assignments
+
+
 def solve_positions(
     notes: list[Note],
     tuning: Tuning,
     low_confidence_threshold: float,
+    tempo_bpm: float = 120.0,
+    solver_config: SolverConfig | None = None,
 ) -> list[Note]:
-    positions: list[Position | None] = [None] * len(notes)
-    assigned: list[tuple[Note, Position]] = []
-    overlap_indices: set[int] = set()
-    out_of_range_indices: set[int] = set()
+    if not notes:
+        return []
 
-    locked_indices: list[int] = []
-    unlocked_indices: list[int] = []
-    for index, note in enumerate(notes):
-        if note.position is not None and note.position.locked:
-            locked_indices.append(index)
-        else:
-            unlocked_indices.append(index)
-    locked_indices.sort(key=lambda index: note_order_key(notes[index]))
-    unlocked_indices.sort(key=lambda index: note_order_key(notes[index]))
+    config = solver_config or DEFAULT_PIPELINE_CONFIG.solver
+    ordered = sorted(range(len(notes)), key=lambda index: note_order_key(notes[index]))
+    total_notes = len(ordered)
 
-    for index in locked_indices:
-        note = notes[index]
-        assert note.position is not None
-        position = note.position.model_copy(update={"locked": True})
-        positions[index] = position
-        if any(
-            other_position.string == position.string and _overlaps(note, other_note)
-            for other_note, other_position in assigned
+    window_beats = config.onsetWindowMs * tempo_bpm / 60_000.0
+    groups: list[list[int]] = []
+    current_group: list[int] = []
+    group_start: float | None = None
+    for rank, input_index in enumerate(ordered):
+        start_beat = notes[input_index].startBeat
+        if (
+            current_group
+            and group_start is not None
+            and start_beat - group_start > window_beats + 1e-9
         ):
-            overlap_indices.add(index)
-        assigned.append((note, position))
+            groups.append(current_group)
+            current_group = []
+            group_start = None
+        if not current_group:
+            group_start = start_beat
+        current_group.append(rank)
+    if current_group:
+        groups.append(current_group)
 
-    for index in unlocked_indices:
-        note = notes[index]
-        candidates: list[tuple[int, int]] = []
-        for entry in tuning.strings:
-            fret = note.pitch - entry.openPitch
-            if 0 <= fret <= 24:
-                candidates.append((entry.string, fret))
+    locked_ranks = {
+        rank
+        for rank, input_index in enumerate(ordered)
+        if notes[input_index].position is not None and notes[input_index].position.locked
+    }
+    initial_positions = tuple(_UNPOSITIONED for _ in range(total_notes))
+    states: dict[StateKey, PathValue] = {
+        ((), (), None, 0): (0, 0.0, initial_positions),
+    }
 
-        if not candidates:
-            positions[index] = None
-            out_of_range_indices.add(index)
-            continue
+    for group_index, group_ranks in enumerate(groups):
+        next_group_start = (
+            notes[ordered[groups[group_index + 1][0]]].startBeat
+            if group_index + 1 < len(groups)
+            else None
+        )
+        options = [_note_candidates(notes[ordered[rank]], tuning, config) for rank in group_ranks]
+        assignments = _group_assignments(notes, ordered, group_ranks, options, config)
 
-        best_key: tuple[int, int, int, int] | None = None
-        best_position: Position | None = None
-        best_overlap_count = 0
-        overlapping = [
-            other_position for other_note, other_position in assigned if _overlaps(note, other_note)
-        ]
-        overlapping_frets = [position.fret for position in overlapping]
-        for string_number, fret in candidates:
-            overlap_count = sum(1 for position in overlapping if position.string == string_number)
-            hand_span = calculate_hand_span(fret, overlapping_frets)
-            cost = (overlap_count, fret, hand_span, string_number)
-            if best_key is None or cost < best_key:
-                best_key = cost
-                best_position = Position(string=string_number, fret=fret, locked=False)
-                best_overlap_count = overlap_count
+        rank_start = group_ranks[0]
+        rank_end = group_ranks[-1]
+        next_states: dict[StateKey, PathValue] = {}
 
-        assert best_position is not None
-        positions[index] = best_position
-        if best_overlap_count > 0:
-            overlap_indices.add(index)
-        assigned.append((note, best_position))
+        for (
+            active_records,
+            previous_flagged,
+            previous_anchor,
+            previous_direction,
+        ), (
+            previous_conflicts,
+            previous_cost,
+            previous_positions,
+        ) in states.items():
+            active_frets = [fret for _, _, fret in active_records if fret > 0]
+            for assignment in assignments:
+                union_positions = {
+                    active_rank: (active_string, active_fret)
+                    for active_rank, active_string, active_fret in active_records
+                }
+                for index, position in enumerate(assignment.positions):
+                    if position is not None:
+                        union_positions[group_ranks[index]] = position
+                flagged_now = _conflicting_ranks(
+                    notes,
+                    ordered,
+                    union_positions,
+                    locked_ranks,
+                )
+                previous_flagged_set = set(previous_flagged)
+                new_flag_count = len(flagged_now - previous_flagged_set)
+                all_flagged = flagged_now | previous_flagged_set
 
-    solved: list[Note] = []
-    for index, note in enumerate(notes):
+                transition_cost = 0.0
+                new_direction = previous_direction
+                if previous_anchor is not None and assignment.anchor is not None:
+                    previous_fret = previous_anchor[1]
+                    new_fret = assignment.anchor[1]
+                    transition_cost = abs(new_fret - previous_fret) * config.fretWeight
+                    transition_cost += (
+                        abs(assignment.anchor[0] - previous_anchor[0]) * config.stringWeight
+                    )
+                    if new_fret != previous_fret:
+                        direction = 1 if new_fret > previous_fret else -1
+                        if previous_direction != 0 and direction != previous_direction:
+                            transition_cost += config.zigzagWeight
+                        new_direction = direction
+                elif previous_anchor is None and assignment.anchor is not None:
+                    new_direction = 0
+
+                new_anchor = assignment.anchor if assignment.anchor is not None else previous_anchor
+
+                fretted_frets = list(active_frets)
+                fretted_frets.extend(
+                    position[1]
+                    for position in assignment.positions
+                    if position is not None and position[1] > 0
+                )
+                span_cost = 0.0
+                if fretted_frets:
+                    span = calculate_hand_span(fretted_frets[0], fretted_frets[1:])
+                    excess = span - config.handSpanLimit
+                    if excess > 0:
+                        span_cost = excess * config.spanWeight
+
+                total_cost = round(
+                    previous_cost + assignment.preferred_cost + transition_cost + span_cost,
+                    9,
+                )
+                slot_positions = tuple(
+                    position if position is not None else _UNPOSITIONED
+                    for position in assignment.positions
+                )
+                positions = (
+                    previous_positions[:rank_start]
+                    + slot_positions
+                    + previous_positions[rank_end + 1 :]
+                )
+
+                next_active: list[ActivePosition] = []
+                if next_group_start is not None:
+                    for active_rank, active_string, active_fret in active_records:
+                        active_note = notes[ordered[active_rank]]
+                        if active_note.startBeat + active_note.durationBeats > next_group_start:
+                            next_active.append((active_rank, active_string, active_fret))
+                    for index, position in enumerate(assignment.positions):
+                        if position is None:
+                            continue
+                        rank = group_ranks[index]
+                        note = notes[ordered[rank]]
+                        if note.startBeat + note.durationBeats > next_group_start:
+                            next_active.append((rank, position[0], position[1]))
+                next_active.sort(key=lambda item: item[0])
+                next_active_ranks = {rank for rank, _, _ in next_active}
+                next_flagged = tuple(sorted(all_flagged & next_active_ranks))
+
+                key: StateKey = (
+                    tuple(next_active),
+                    next_flagged,
+                    new_anchor,
+                    new_direction,
+                )
+                value: PathValue = (
+                    previous_conflicts + new_flag_count,
+                    total_cost,
+                    positions,
+                )
+                existing = next_states.get(key)
+                if existing is None or value < existing:
+                    next_states[key] = value
+
+        states = next_states
+
+    best_positions = min(states.values(), key=lambda value: (value[0], value[1], value[2]))[2]
+
+    position_by_input: dict[int, Position | None] = {}
+    flags_by_input: dict[int, list[FlagType]] = {}
+    final_positioned = {
+        rank: position for rank, position in enumerate(best_positions) if position != _UNPOSITIONED
+    }
+    final_conflicts = _conflicting_ranks(notes, ordered, final_positioned, locked_ranks)
+    for rank, input_index in enumerate(ordered):
+        note = notes[input_index]
+        position_tuple = best_positions[rank]
         flags: list[FlagType] = []
         if is_low_confidence_note(note, low_confidence_threshold):
             flags.append("low-confidence")
-        if index in out_of_range_indices:
+
+        if position_tuple == _UNPOSITIONED:
+            position: Position | None = None
             flags.append("out-of-range")
-        if index in overlap_indices:
-            flags.append("string-overlap")
-        solved.append(note.model_copy(update={"position": positions[index], "flags": flags}))
-    return solved
+        else:
+            locked = rank in locked_ranks
+            position = Position(string=position_tuple[0], fret=position_tuple[1], locked=locked)
+            if rank in final_conflicts:
+                flags.append("string-overlap")
+        position_by_input[input_index] = position
+        flags_by_input[input_index] = flags
+
+    return [
+        note.model_copy(
+            update={
+                "position": position_by_input[index],
+                "flags": flags_by_input[index],
+            }
+        )
+        for index, note in enumerate(notes)
+    ]

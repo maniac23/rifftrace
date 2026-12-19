@@ -27,6 +27,7 @@ from app.services.analysis_pipeline import (
     HpssConfig,
     MergingConfig,
     OnsetRefinementConfig,
+    SolverConfig,
 )
 from app.services.transcription import (
     BasicPitchTranscriber,
@@ -72,6 +73,17 @@ def test_default_analysis_settings_and_pipeline_config() -> None:
         deadbandSemitones=0.5,
         toleranceSemitones=0.25,
         maxPoints=16,
+    )
+    assert config.solver == SolverConfig(
+        onsetWindowMs=30.0,
+        maxFret=24,
+        fretWeight=1.0,
+        stringWeight=0.5,
+        preferredZoneMaxFret=9,
+        zoneWeight=0.25,
+        handSpanLimit=4,
+        spanWeight=12.0,
+        zigzagWeight=0.5,
     )
 
 

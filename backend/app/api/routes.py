@@ -518,7 +518,12 @@ def replace_project(
             "updatedAt": _next_updated_at(stored.updatedAt),
         }
     )
-    updated = rebuild_project_notes(prepared, candidate.notes, prepared.updatedAt)
+    updated = rebuild_project_notes(
+        prepared,
+        candidate.notes,
+        prepared.updatedAt,
+        request.app.state.pipeline_config.solver,
+    )
     store.save_project(updated)
     return updated
 
@@ -633,6 +638,7 @@ def update_project_tuning(
         project,
         resolved_tuning,
         _next_updated_at(project.updatedAt),
+        request.app.state.pipeline_config.solver,
     )
     store.save_project(updated)
     return updated
@@ -669,7 +675,12 @@ def quantize_project(
                 }
             )
         )
-    updated = rebuild_project_notes(with_settings, snapped_notes, updated_at)
+    updated = rebuild_project_notes(
+        with_settings,
+        snapped_notes,
+        updated_at,
+        request.app.state.pipeline_config.solver,
+    )
     store.save_project(updated)
     return updated
 
@@ -708,6 +719,7 @@ def create_note(project_id: str, payload: NoteCreate, request: Request) -> Proje
         project,
         [*project.notes, note],
         _next_updated_at(project.updatedAt),
+        request.app.state.pipeline_config.solver,
     )
     store.save_project(updated)
     return updated
@@ -779,6 +791,7 @@ def update_note(
         project,
         notes,
         _next_updated_at(project.updatedAt),
+        request.app.state.pipeline_config.solver,
     )
     store.save_project(updated)
     return updated
@@ -795,6 +808,7 @@ def delete_note(project_id: str, note_id: str, request: Request) -> Project:
         project,
         remaining_notes,
         _next_updated_at(project.updatedAt),
+        request.app.state.pipeline_config.solver,
     )
     store.save_project(updated)
     return updated

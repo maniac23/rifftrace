@@ -12,6 +12,7 @@ from app.models.project import (
     QuantizationSettings,
     Tuning,
 )
+from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, SolverConfig
 from app.services.derivation import derive_arrangement
 from app.services.fretboard import is_low_confidence_note
 from app.services.quantization import GRID_BEATS, grid_step_beats, snap_to_grid
@@ -96,12 +97,15 @@ def rebuild_project_notes(
     project: Project,
     notes: list[Note],
     updated_at: str,
+    solver_config: SolverConfig | None = None,
 ) -> Project:
     solved_notes, measures = derive_arrangement(
         notes,
         project.tuning,
         project.analysis.lowConfidenceThreshold,
         project.timeSignature,
+        project.tempo.bpm,
+        solver_config or DEFAULT_PIPELINE_CONFIG.solver,
     )
     return project.model_copy(
         update={
@@ -116,7 +120,13 @@ def change_project_tuning(
     project: Project,
     tuning: Tuning,
     updated_at: str,
+    solver_config: SolverConfig | None = None,
 ) -> Project:
     prepared_notes = clear_invalid_tuning_locks(project.notes, tuning)
     retuned_project = project.model_copy(update={"tuning": tuning})
-    return rebuild_project_notes(retuned_project, prepared_notes, updated_at)
+    return rebuild_project_notes(
+        retuned_project,
+        prepared_notes,
+        updated_at,
+        solver_config,
+    )
