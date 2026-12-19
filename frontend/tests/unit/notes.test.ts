@@ -10,6 +10,7 @@ import {
   findOverlapPartners,
   flagRationale,
   formatBeat,
+  formatBendSemitones,
   formatConfidence,
   formatCountLabel,
   formatMeasureCountLabel,
@@ -36,6 +37,7 @@ function makeNote(overrides: Partial<Note> = {}): Note {
     reviewStatus: 'unreviewed',
     editedByUser: false,
     position: { string: 1, fret: 0, locked: false },
+    bend: null,
     flags: [],
     ...overrides,
   }
@@ -85,6 +87,11 @@ describe('note presentation helpers', () => {
       'String 6 · Fret 12 · Locked',
     )
     expect(formatPosition(null)).toBe('Unpositioned')
+
+    expect(formatBendSemitones(0)).toBe('0 st')
+    expect(formatBendSemitones(1)).toBe('+1 st')
+    expect(formatBendSemitones(-0.5)).toBe('-0.5 st')
+    expect(formatBendSemitones(0.666666)).toBe('+0.67 st')
 
     expect(noteOriginLabel(makeNote())).toBe('Detected')
     expect(noteOriginLabel(makeNote({ source: 'user', confidence: null }))).toBe('Added by you')

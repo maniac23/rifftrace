@@ -46,6 +46,7 @@ NOTE_KEYS = {
     "reviewStatus",
     "editedByUser",
     "position",
+    "bend",
     "flags",
 }
 ANALYSIS_FAILED_ENVELOPE = {
@@ -128,6 +129,7 @@ def test_create_transcribes_converts_and_persists_unsnapped_notes(
                 "reviewStatus": "unreviewed",
                 "editedByUser": False,
                 "position": {"string": 1, "fret": 0, "locked": False},
+                "bend": None,
                 "flags": ["low-confidence"],
             },
             {
@@ -138,6 +140,7 @@ def test_create_transcribes_converts_and_persists_unsnapped_notes(
                 "reviewStatus": "unreviewed",
                 "editedByUser": False,
                 "position": {"string": 6, "fret": 0, "locked": False},
+                "bend": None,
                 "flags": [],
             },
         ]

@@ -7,6 +7,8 @@ import {
   confidencePercent as toConfidencePercent,
   findOverlapPartners,
   flagRationale,
+  formatBeat,
+  formatBendSemitones,
   formatConfidence,
   formatOverlapPartnerLabel,
   isDetectedBelowThreshold,
@@ -253,6 +255,38 @@ function submit(): void {
         {{ confidenceDetail }}
       </p>
     </div>
+
+    <section
+      v-if="props.note.bend !== null"
+      class="mt-3 min-w-0 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-3"
+      aria-labelledby="note-bend-heading"
+      data-testid="note-bend-info"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <h4 id="note-bend-heading" class="text-xs font-semibold text-text-primary">
+          Detected pitch bend
+        </h4>
+        <span class="text-[11px] text-text-muted" data-testid="note-bend-point-count">
+          {{ props.note.bend.points.length }} points
+        </span>
+      </div>
+      <p class="mt-1 text-[11px] leading-relaxed text-text-muted">
+        Read-only detected bend curve. It follows timing edits and cannot be edited manually.
+      </p>
+      <ol class="mt-2 flex min-w-0 flex-col gap-1" data-testid="note-bend-points">
+        <li
+          v-for="(point, index) in props.note.bend.points"
+          :key="index"
+          class="flex items-center justify-between gap-2 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-raised px-2 py-1 text-[11px]"
+          data-testid="note-bend-point"
+        >
+          <span class="text-text-muted">Beat {{ formatBeat(point.offsetBeats) }}</span>
+          <span class="rt-numeric font-medium text-text-primary">
+            {{ formatBendSemitones(point.semitones) }}
+          </span>
+        </li>
+      </ol>
+    </section>
 
     <section
       v-if="props.note.flags.length > 0"

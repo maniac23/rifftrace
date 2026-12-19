@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
 import statistics
 import tempfile
 import uuid
@@ -20,6 +21,13 @@ from app.services.analysis_pipeline import (
     MergingConfig,
     OnsetRefinementConfig,
 )
+from app.services.bends import (
+    BendContour,
+    contour_from_basic_pitch_bins,
+    contour_to_bend_curve,
+    merge_contours,
+    slice_contour,
+)
 from app.services.note_order import note_order_key
 from app.services.quantization import convert_seconds_to_beats
 
@@ -37,6 +45,7 @@ class TranscribedNote:
     start_seconds: float
     end_seconds: float
     confidence: float
+    bend: BendContour | None = None
 
 
 @dataclass(frozen=True)
@@ -190,13 +199,23 @@ class BasicPitchTranscriber:
                 )
 
         notes: list[TranscribedNote] = []
-        for start_time, end_time, pitch, amplitude, _pitch_bends in note_events:
+        bend_config = config.bendSimplification
+        for start_time, end_time, pitch, amplitude, pitch_bends in note_events:
+            bend = contour_from_basic_pitch_bins(
+                pitch_bends,
+                float(start_time),
+                float(end_time),
+                deadband_semitones=bend_config.deadbandSemitones,
+                tolerance_semitones=bend_config.toleranceSemitones,
+                max_points=bend_config.maxPoints,
+            )
             notes.append(
                 TranscribedNote(
                     pitch=int(pitch),
                     start_seconds=float(start_time),
                     end_seconds=float(end_time),
                     confidence=max(0.0, min(1.0, float(amplitude))),
+                    bend=bend,
                 )
             )
         onset_peaks = tuple(detect_percussive_onsets(components.percussive))
@@ -296,12 +315,23 @@ def limit_simultaneous_notes(
             else:
                 merged.append((left, right))
         for left, right in merged:
+            if math.isclose(left, note.start_seconds, abs_tol=_BOUNDARY_EPSILON) and math.isclose(
+                right, note.end_seconds, abs_tol=_BOUNDARY_EPSILON
+            ):
+                bend = note.bend
+            else:
+                bend = slice_contour(
+                    note.bend,
+                    left - note.start_seconds,
+                    right - note.start_seconds,
+                )
             limited.append(
                 TranscribedNote(
                     pitch=note.pitch,
                     start_seconds=left,
                     end_seconds=right,
                     confidence=note.confidence,
+                    bend=bend,
                 )
             )
     return limited
@@ -348,6 +378,7 @@ def refine_onsets(
                 start_seconds=new_start,
                 end_seconds=new_start + duration,
                 confidence=note.confidence,
+                bend=note.bend,
             )
         )
     return refined
@@ -477,12 +508,21 @@ def merge_legato_vibrato(
             zip(indices, members, strict=True),
             key=_merge_target_key,
         )[1]
+        merged_start = min(note.start_seconds for note in members)
+        merged_end = max(note.end_seconds for note in members)
+        merged_bend = merge_contours(
+            [(note.pitch, note.start_seconds, note.end_seconds, note.bend) for note in members],
+            target.pitch,
+            merged_start,
+            merged_end,
+        )
         merged.append(
             TranscribedNote(
                 pitch=target.pitch,
-                start_seconds=min(note.start_seconds for note in members),
-                end_seconds=max(note.end_seconds for note in members),
+                start_seconds=merged_start,
+                end_seconds=merged_end,
                 confidence=max(note.confidence for note in members),
+                bend=merged_bend,
             )
         )
 
@@ -644,6 +684,7 @@ def notes_from_events(
                 reviewStatus="unreviewed",
                 editedByUser=False,
                 position=None,
+                bend=contour_to_bend_curve(event.bend, duration_beats),
                 flags=[],
             )
         )

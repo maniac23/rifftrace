@@ -65,6 +65,7 @@ export function makeNote(overrides: Partial<Note> = {}): Note {
     reviewStatus: 'unreviewed',
     editedByUser: false,
     position: makePosition(1, 0),
+    bend: null,
     flags: [],
     ...overrides,
   }

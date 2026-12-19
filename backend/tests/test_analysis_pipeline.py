@@ -20,6 +20,7 @@ from app.services.analysis_pipeline import (
     DEFAULT_PIPELINE_CONFIG,
     AnalysisPipelineConfig,
     BasicPitchConfig,
+    BendSimplificationConfig,
     ConfidenceGateConfig,
     FilterConfig,
     HarmonicSuppressionConfig,
@@ -67,6 +68,11 @@ def test_default_analysis_settings_and_pipeline_config() -> None:
     )
     assert config.merging == MergingConfig(gapMs=30, semitoneWindow=1)
     assert config.confidenceGate == ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.1)
+    assert config.bendSimplification == BendSimplificationConfig(
+        deadbandSemitones=0.5,
+        toleranceSemitones=0.25,
+        maxPoints=16,
+    )
 
 
 def test_condition_audio_applies_bandpass_then_hpss(

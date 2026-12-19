@@ -55,6 +55,7 @@ const validProject: Project = {
       reviewStatus: 'unreviewed',
       editedByUser: false,
       position: { string: 1, fret: 0, locked: false },
+      bend: null,
       flags: ['low-confidence'],
     },
   ],
@@ -63,6 +64,63 @@ const validProject: Project = {
 describe('canonical Project Zod schemas', () => {
   it('parses a canonical project including notes, positions, and flags', () => {
     expect(projectSchema.parse(validProject)).toEqual(validProject)
+  })
+
+  it('parses nullable bend curves and rejects invalid bend offsets or semitones', () => {
+    const withBend: Project = {
+      ...validProject,
+      notes: [
+        {
+          ...validProject.notes[0]!,
+          bend: {
+            points: [
+              { offsetBeats: 0, semitones: 0 },
+              { offsetBeats: 0.5, semitones: 1 },
+              { offsetBeats: 1, semitones: 0.25 },
+            ],
+          },
+        },
+      ],
+    }
+    expect(projectSchema.parse(withBend)).toEqual(withBend)
+
+    const invalidBends = [
+      {
+        points: [
+          { offsetBeats: 0.25, semitones: 0 },
+          { offsetBeats: 1, semitones: 1 },
+        ],
+      },
+      {
+        points: [
+          { offsetBeats: 0, semitones: 0 },
+          { offsetBeats: 0.5, semitones: 1 },
+          { offsetBeats: 0.5, semitones: 0 },
+          { offsetBeats: 1, semitones: 0 },
+        ],
+      },
+      {
+        points: [
+          { offsetBeats: 0, semitones: 0 },
+          { offsetBeats: 0.5, semitones: 1 },
+        ],
+      },
+      {
+        points: [
+          { offsetBeats: 0, semitones: 0 },
+          { offsetBeats: 1, semitones: 12.5 },
+        ],
+      },
+      { points: [{ offsetBeats: 0, semitones: 0 }] },
+    ]
+    for (const bend of invalidBends) {
+      expect(
+        projectSchema.safeParse({
+          ...validProject,
+          notes: [{ ...validProject.notes[0]!, bend }],
+        }).success,
+      ).toBe(false)
+    }
   })
 
   it('accepts all straight and triplet quantization grids and rejects unsupported values', () => {

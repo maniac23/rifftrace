@@ -43,6 +43,7 @@ from app.services.audio import (
     validate_audio_filename,
     validate_duration,
 )
+from app.services.bends import adjust_bend_for_duration
 from app.services.export import (
     export_ascii_tab,
     export_filename,
@@ -656,7 +657,17 @@ def quantize_project(
     for note in project.notes:
         start_beat, duration_beats = snap_edit_timing(note.startBeat, note.durationBeats, settings)
         snapped_notes.append(
-            note.model_copy(update={"startBeat": start_beat, "durationBeats": duration_beats})
+            note.model_copy(
+                update={
+                    "startBeat": start_beat,
+                    "durationBeats": duration_beats,
+                    "bend": adjust_bend_for_duration(
+                        note.bend,
+                        note.durationBeats,
+                        duration_beats,
+                    ),
+                }
+            )
         )
     updated = rebuild_project_notes(with_settings, snapped_notes, updated_at)
     store.save_project(updated)
@@ -756,6 +767,11 @@ def update_note(
             )
             updates["startBeat"] = snapped_start
             updates["durationBeats"] = snapped_duration
+            updates["bend"] = adjust_bend_for_duration(
+                note.bend,
+                note.durationBeats,
+                snapped_duration,
+            )
 
     updated_note = note.model_copy(update=updates)
     notes = [updated_note if candidate.id == note_id else candidate for candidate in project.notes]

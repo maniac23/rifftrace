@@ -55,6 +55,12 @@ class ConfidenceGateConfig(PipelineModel):
     absoluteFloor: float = Field(default=0.10, ge=0, le=1)
 
 
+class BendSimplificationConfig(PipelineModel):
+    deadbandSemitones: float = Field(default=0.5, ge=0, le=12)
+    toleranceSemitones: float = Field(default=0.25, ge=0, le=12)
+    maxPoints: int = Field(default=16, ge=2)
+
+
 class AnalysisPipelineConfig(PipelineModel):
     filter: FilterConfig = Field(default_factory=FilterConfig)
     hpss: HpssConfig = Field(default_factory=HpssConfig)
@@ -65,6 +71,7 @@ class AnalysisPipelineConfig(PipelineModel):
     )
     merging: MergingConfig = Field(default_factory=MergingConfig)
     confidenceGate: ConfidenceGateConfig = Field(default_factory=ConfidenceGateConfig)
+    bendSimplification: BendSimplificationConfig = Field(default_factory=BendSimplificationConfig)
 
 
 DEFAULT_PIPELINE_CONFIG = AnalysisPipelineConfig()

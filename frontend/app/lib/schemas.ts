@@ -55,19 +55,59 @@ export const analysisSettingsSchema = z.strictObject({
   modelVersion: z.literal('basic-pitch-0.4.0'),
 })
 
-export const noteSchema = z.strictObject({
-  id: z.string().min(1),
-  pitch: z.number().int().min(0).max(127),
-  startBeat: z.number().min(0),
-  durationBeats: z.number().positive(),
-  velocity: z.number().int().min(1).max(127),
-  confidence: z.number().min(0).max(1).nullable(),
-  source: z.enum(['detected', 'user']),
-  reviewStatus: z.enum(['unreviewed', 'confirmed']),
-  editedByUser: z.boolean(),
-  position: positionSchema.nullable(),
-  flags: z.array(flagSchema),
+export const bendPointSchema = z.strictObject({
+  offsetBeats: z.number().finite().min(0),
+  semitones: z.number().finite().min(-12).max(12),
 })
+
+export const bendSchema = z.strictObject({
+  points: z.array(bendPointSchema).min(2),
+})
+
+export const noteSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    pitch: z.number().int().min(0).max(127),
+    startBeat: z.number().min(0),
+    durationBeats: z.number().positive(),
+    velocity: z.number().int().min(1).max(127),
+    confidence: z.number().min(0).max(1).nullable(),
+    source: z.enum(['detected', 'user']),
+    reviewStatus: z.enum(['unreviewed', 'confirmed']),
+    editedByUser: z.boolean(),
+    position: positionSchema.nullable(),
+    bend: bendSchema.nullable(),
+    flags: z.array(flagSchema),
+  })
+  .superRefine((note, context) => {
+    if (note.bend === null) return
+    const points = note.bend.points
+    const first = points[0]!
+    const last = points[points.length - 1]!
+    if (Math.abs(first.offsetBeats) > 1e-9) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Bend must start at offsetBeats 0.',
+        path: ['bend', 'points', 0, 'offsetBeats'],
+      })
+    }
+    for (let index = 1; index < points.length; index += 1) {
+      if (points[index]!.offsetBeats <= points[index - 1]!.offsetBeats) {
+        context.addIssue({
+          code: 'custom',
+          message: 'Bend point offsets must be strictly increasing.',
+          path: ['bend', 'points', index, 'offsetBeats'],
+        })
+      }
+    }
+    if (Math.abs(last.offsetBeats - note.durationBeats) > 1e-9) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Bend must end at the note duration.',
+        path: ['bend', 'points', points.length - 1, 'offsetBeats'],
+      })
+    }
+  })
 
 export const measureSchema = z.strictObject({
   index: z.number().int().min(0),
@@ -144,6 +184,8 @@ export const errorEnvelopeSchema = z.strictObject({
 })
 
 export type Flag = z.infer<typeof flagSchema>
+export type BendPoint = z.infer<typeof bendPointSchema>
+export type BendCurve = z.infer<typeof bendSchema>
 export type Position = z.infer<typeof positionSchema>
 export type TuningString = z.infer<typeof tuningStringSchema>
 export type Tuning = z.infer<typeof tuningSchema>

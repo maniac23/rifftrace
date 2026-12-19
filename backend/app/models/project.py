@@ -8,6 +8,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -159,6 +160,35 @@ class PositionInput(PositionBase):
         return value
 
 
+class BendPoint(ApiModel):
+    offsetBeats: float = Field(ge=0)
+    semitones: float = Field(ge=-12, le=12)
+
+    @field_validator("offsetBeats", "semitones", mode="before")
+    @classmethod
+    def reject_boolean(cls, value: object) -> object:
+        return _reject_bool(value, "bend value")
+
+    @field_validator("offsetBeats", "semitones")
+    @classmethod
+    def require_finite(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("bend value must be finite")
+        return value
+
+
+class BendCurve(ApiModel):
+    points: list[BendPoint] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def validate_strictly_increasing(self) -> BendCurve:
+        offsets = [point.offsetBeats for point in self.points]
+        for previous, current in zip(offsets, offsets[1:], strict=False):
+            if current <= previous:
+                raise ValueError("bend point offsets must be strictly increasing")
+        return self
+
+
 class NoteFields(ApiModel):
     pitch: int = Field(ge=0, le=127)
     startBeat: float = Field(ge=0)
@@ -204,7 +234,26 @@ class Note(NoteFields):
     reviewStatus: ReviewStatus = "unreviewed"
     editedByUser: bool = False
     position: Position | None = None
+    bend: BendCurve | None = None
     flags: list[FlagType] = Field(default_factory=list)
+
+    @field_validator("bend")
+    @classmethod
+    def validate_bend_span(cls, value: BendCurve | None, info: ValidationInfo) -> BendCurve | None:
+        if value is None:
+            return None
+        duration = info.data.get("durationBeats")
+        if duration is None:
+            return value
+        first = value.points[0]
+        last = value.points[-1]
+        if not math.isclose(first.offsetBeats, 0.0, abs_tol=1e-9):
+            raise ValueError("bend must start at offsetBeats 0")
+        if not math.isclose(last.offsetBeats, duration, abs_tol=1e-9):
+            raise ValueError("bend must end at the note duration")
+        if last.offsetBeats > duration + 1e-9:
+            raise ValueError("bend offsets must stay within the note duration")
+        return value
 
 
 class Measure(ApiModel):

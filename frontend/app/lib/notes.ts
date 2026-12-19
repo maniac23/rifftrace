@@ -52,6 +52,14 @@ export function formatPosition(position: Position | null): string {
   return `String ${position.string} · Fret ${position.fret}${lockedSuffix}`
 }
 
+export function formatBendSemitones(semitones: number): string {
+  const safe = Number.isFinite(semitones) ? semitones : 0
+  const rounded = Math.round(safe * 100) / 100
+  if (rounded === 0) return '0 st'
+  const sign = rounded > 0 ? '+' : ''
+  return `${sign}${rounded.toFixed(2).replace(/\.?0+$/, '')} st`
+}
+
 export function formatCountLabel(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`
 }

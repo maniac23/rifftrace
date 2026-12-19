@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.models.project import AnalysisSettings, Tempo
+from app.services.bends import BendContour
 from app.services.transcription import TranscribedNote
 
 
@@ -42,12 +43,14 @@ def transcribed_note(
     start_seconds: float,
     end_seconds: float,
     confidence: float = 0.9,
+    bend: BendContour | None = None,
 ) -> TranscribedNote:
     return TranscribedNote(
         pitch=pitch,
         start_seconds=start_seconds,
         end_seconds=end_seconds,
         confidence=confidence,
+        bend=bend,
     )
 
 
