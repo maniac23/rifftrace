@@ -425,7 +425,7 @@ def test_configured_solver_reaches_every_rebuild_flow(data_dir, transcriber):
 
         created = client.post(
             f"/api/projects/{project['id']}/notes",
-            json={"pitch": 69, "startBeat": 1.0, "durationBeats": 0.25, "velocity": 100},
+            json={"pitch": 70, "startBeat": 1.0, "durationBeats": 0.25, "velocity": 100},
         )
         assert created.status_code == 200, created.text
         edited_id = created.json()["notes"][-1]["id"]
@@ -444,14 +444,78 @@ def test_configured_solver_reaches_every_rebuild_flow(data_dir, transcriber):
             json={"tempo": {"bpm": 90, "source": "manual"}},
         )
         assert retimed.status_code == 200, retimed.text
+
+        tuned = client.post(
+            f"/api/projects/{project['id']}/tuning",
+            json={
+                "tuning": {
+                    "id": "custom",
+                    "name": "High E Sharp",
+                    "strings": [
+                        {"string": 6, "openPitch": 40},
+                        {"string": 5, "openPitch": 45},
+                        {"string": 4, "openPitch": 50},
+                        {"string": 3, "openPitch": 55},
+                        {"string": 2, "openPitch": 59},
+                        {"string": 1, "openPitch": 65},
+                    ],
+                }
+            },
+        )
+        assert tuned.status_code == 200, tuned.text
+        tuned_notes = {note["pitch"]: note for note in tuned.json()["notes"]}
+        assert tuned_notes[69]["position"] == {"string": 1, "fret": 4, "locked": False}
+        assert tuned_notes[70]["position"] is None
+        assert tuned_notes[70]["flags"] == ["out-of-range"]
+
         restored = client.put(
             f"/api/projects/{project['id']}",
-            json=retimed.json(),
+            json=tuned.json(),
         )
         assert restored.status_code == 200, restored.text
-        for note in restored.json()["notes"]:
-            assert note["position"] is None
-            assert "out-of-range" in note["flags"]
+        restored_notes = {note["pitch"]: note for note in restored.json()["notes"]}
+        assert restored_notes[69]["position"] == {
+            "string": 1,
+            "fret": 4,
+            "locked": False,
+        }
+        assert restored_notes[70]["position"] is None
+        assert restored_notes[70]["flags"] == ["out-of-range"]
+
+        transcriber.events = [transcribed_note(70, 0.0, 0.5)]
+        reanalyzed = client.post(
+            f"/api/projects/{project['id']}/analyze",
+            json={},
+        )
+        assert reanalyzed.status_code == 200, reanalyzed.text
+        reanalyzed_notes = reanalyzed.json()["notes"]
+        assert len(reanalyzed_notes) == 1
+        assert reanalyzed_notes[0]["pitch"] == 70
+        assert reanalyzed_notes[0]["position"] is None
+        assert reanalyzed_notes[0]["flags"] == ["out-of-range"]
+
+
+def test_configured_onset_window_reaches_grid_selection(data_dir, transcriber):
+    app = create_app(
+        data_dir=data_dir,
+        tempo_detector=fake_tempo_detector,
+        transcriber=transcriber,
+        pipeline_config=AnalysisPipelineConfig(solver=SolverConfig(onsetWindowMs=10.0)),
+    )
+    transcriber.events = [
+        transcribed_note(46, 0.0, 0.5),
+        transcribed_note(54, 0.02, 0.5),
+        transcribed_note(66, 1 / 12, 0.5),
+    ]
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/projects",
+            files={"audio": ("riff.wav", make_wav_bytes(1.0), "audio/wav")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        project = uploaded.json()
+        assert project["quantization"] == {"enabled": True, "grid": "1/8"}
+        assert [note["pitch"] for note in project["notes"]] == [46, 54, 66]
 
 
 def test_patch_project_time_signature_rebuilds_measures_and_preserves_note_beats(

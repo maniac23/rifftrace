@@ -8,6 +8,7 @@ Key code and test locations for implementation and review work.
 - Product-facing analysis behavior → `docs/product-spec.md` §4.1
 - Server pipeline configuration and diagnostics → `docs/api.md`
 - Analysis architecture and storage flow → `docs/architecture.md` §5–§6
+- Arrangement derivation triggers and shared inputs (solver config, tempo) → `backend/tests/test_projects.py::test_configured_solver_reaches_every_rebuild_flow` and `backend/tests/test_projects.py::test_configured_onset_window_reaches_grid_selection`; route triggers live in `backend/app/api/routes.py` (upload, analyze, tempo PATCH, tuning, quantize, note edits, `PUT` restore), with grid selection in `backend/app/services/analysis.py` → `quantization.py`
 
 ## Backend
 
