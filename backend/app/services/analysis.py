@@ -86,6 +86,7 @@ def analyze_transcription(
         quantization,
         notes,
         tempo_bpm=tempo.bpm,
+        strum_window_seconds=pipeline_config.solver.onsetWindowMs / 1000.0,
     )
     notes, measures = derive_arrangement(
         notes,

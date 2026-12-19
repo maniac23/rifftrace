@@ -518,11 +518,12 @@ def replace_project(
             "updatedAt": _next_updated_at(stored.updatedAt),
         }
     )
+    pipeline_config = request.app.state.pipeline_config
     updated = rebuild_project_notes(
         prepared,
         candidate.notes,
         prepared.updatedAt,
-        request.app.state.pipeline_config.solver,
+        pipeline_config.solver,
     )
     store.save_project(updated)
     return updated
@@ -531,6 +532,7 @@ def replace_project(
 @router.patch("/projects/{project_id}", response_model=Project)
 def update_project(project_id: str, payload: ProjectUpdate, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
+    pipeline_config = request.app.state.pipeline_config
     project = store.load_project(project_id)
     provided = payload.model_fields_set
     if not provided:
@@ -572,6 +574,13 @@ def update_project(project_id: str, payload: ProjectUpdate, request: Request) ->
             resolved_analysis.lowConfidenceThreshold,
         )
     updated = project.model_copy(update=updates)
+    if "tempo" in provided:
+        updated = rebuild_project_notes(
+            updated,
+            updated.notes,
+            updated_at,
+            pipeline_config.solver,
+        )
     store.save_project(updated)
     return updated
 
@@ -633,12 +642,13 @@ def update_project_tuning(
 ) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
+    solver_config = request.app.state.pipeline_config.solver
     resolved_tuning = _resolve_tuning_switch(payload)
     updated = change_project_tuning(
         project,
         resolved_tuning,
         _next_updated_at(project.updatedAt),
-        request.app.state.pipeline_config.solver,
+        solver_config,
     )
     store.save_project(updated)
     return updated
@@ -652,6 +662,7 @@ def quantize_project(
 ) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
+    pipeline_config = request.app.state.pipeline_config
     settings = _validate_quantization_value(payload)
     updated_at = _next_updated_at(project.updatedAt)
     with_settings = project.model_copy(update={"quantization": settings})
@@ -679,7 +690,7 @@ def quantize_project(
         with_settings,
         snapped_notes,
         updated_at,
-        request.app.state.pipeline_config.solver,
+        pipeline_config.solver,
     )
     store.save_project(updated)
     return updated
@@ -696,6 +707,7 @@ def delete_project(project_id: str, request: Request) -> Response:
 def create_note(project_id: str, payload: NoteCreate, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
+    solver_config = request.app.state.pipeline_config.solver
     start_beat, duration_beats = snap_edit_timing(
         payload.startBeat,
         payload.durationBeats,
@@ -719,7 +731,7 @@ def create_note(project_id: str, payload: NoteCreate, request: Request) -> Proje
         project,
         [*project.notes, note],
         _next_updated_at(project.updatedAt),
-        request.app.state.pipeline_config.solver,
+        solver_config,
     )
     store.save_project(updated)
     return updated
@@ -734,6 +746,7 @@ def update_note(
 ) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
+    solver_config = request.app.state.pipeline_config.solver
     note = next((candidate for candidate in project.notes if candidate.id == note_id), None)
     if note is None:
         raise ApiError("NOTE_NOT_FOUND")
@@ -791,7 +804,7 @@ def update_note(
         project,
         notes,
         _next_updated_at(project.updatedAt),
-        request.app.state.pipeline_config.solver,
+        solver_config,
     )
     store.save_project(updated)
     return updated
@@ -801,6 +814,7 @@ def update_note(
 def delete_note(project_id: str, note_id: str, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     project = store.load_project(project_id)
+    solver_config = request.app.state.pipeline_config.solver
     if not any(candidate.id == note_id for candidate in project.notes):
         raise ApiError("NOTE_NOT_FOUND")
     remaining_notes = [candidate for candidate in project.notes if candidate.id != note_id]
@@ -808,7 +822,7 @@ def delete_note(project_id: str, note_id: str, request: Request) -> Project:
         project,
         remaining_notes,
         _next_updated_at(project.updatedAt),
-        request.app.state.pipeline_config.solver,
+        solver_config,
     )
     store.save_project(updated)
     return updated

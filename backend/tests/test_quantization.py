@@ -321,6 +321,16 @@ def test_onset_group_beats_clusters_strummed_notes_within_project_tempo_window()
     assert onset_group_beats(notes, tempo_bpm=120.0) == [0.0, 0.12, 0.5]
 
 
+def test_onset_group_beats_uses_configured_window():
+    notes = [
+        _note(0.0, pitch=64, note_id="a"),
+        _note(0.05, pitch=67, note_id="b"),
+    ]
+
+    assert onset_group_beats(notes, tempo_bpm=120.0) == [0.0]
+    assert onset_group_beats(notes, tempo_bpm=120.0, strum_window_seconds=0.01) == [0.0, 0.05]
+
+
 def test_create_with_quantization_enabled_selects_and_persists_grid(
     client, upload_wav, transcriber
 ):

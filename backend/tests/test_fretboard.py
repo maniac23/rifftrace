@@ -35,11 +35,6 @@ def _note(
 
 
 def test_assignment_keeps_open_strings_bounds_and_smooth_hand_movement():
-    unison = Tuning(
-        id="custom",
-        name="Unison",
-        strings=[TuningString(string=number, openPitch=40) for number in range(1, 7)],
-    )
     notes = [
         _note("open", 64, 0.0),
         _note("fifth", 69, 1.0),
@@ -67,7 +62,7 @@ def test_assignment_keeps_open_strings_bounds_and_smooth_hand_movement():
     isolated = solve_positions([_note("fifth-only", 69, 0.0)], default_tuning(), 0.5)
     assert isolated[0].position == Position(string=1, fret=5, locked=False)
 
-    unison_solved = solve_positions([_note("tie", 42, 0.0)], unison, 0.5)
+    unison_solved = solve_positions([_note("tie", 42, 0.0)], _unison_tuning(), 0.5)
     assert unison_solved[0].position == Position(string=1, fret=2, locked=False)
 
 
@@ -282,6 +277,25 @@ def _two_zone_tuning() -> Tuning:
             *[TuningString(string=number, openPitch=0) for number in range(3, 7)],
         ],
     )
+
+
+def test_first_fretted_note_has_no_initial_anchor_movement_cost():
+    tuning = Tuning(
+        id="inverted",
+        name="Inverted",
+        strings=[
+            TuningString(string=1, openPitch=50),
+            TuningString(string=2, openPitch=59),
+            *[TuningString(string=number, openPitch=0) for number in range(3, 7)],
+        ],
+    )
+    solved = solve_positions(
+        [_note("first", 60, 0.0)],
+        tuning,
+        0.5,
+        solver_config=SolverConfig(zoneWeight=0),
+    )
+    assert solved[0].position == Position(string=1, fret=10, locked=False)
 
 
 def test_fret_movement_cost_matches_default_weight():

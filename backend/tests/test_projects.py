@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.main import create_app
 from app.models.project import Project, Tempo
+from app.services.analysis_pipeline import AnalysisPipelineConfig, SolverConfig
 from tests.conftest import fake_tempo_detector, make_wav_bytes, transcribed_note
 
 
@@ -378,6 +379,79 @@ def test_patch_project_tempo_override_sets_manual_preserves_note_beats(
     assert second.json()["tempo"] == {"bpm": 110.0, "source": "manual", "confidence": None}
     assert second.json()["updatedAt"] > updated["updatedAt"]
     assert second.json()["notes"] == project["notes"]
+
+
+def test_patch_project_tempo_rebuilds_positions_for_tempo_dependent_onset_window(
+    client, transcriber, upload_wav
+):
+    transcriber.events = [
+        transcribed_note(46, 0.0, 0.5),
+        transcribed_note(54, 0.025, 0.5),
+    ]
+    project = upload_wav().json()
+    by_pitch = {note["pitch"]: note["position"] for note in project["notes"]}
+    assert by_pitch[46] == {"string": 5, "fret": 1, "locked": False}
+    assert by_pitch[54] == {"string": 4, "fret": 4, "locked": False}
+
+    response = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"tempo": {"bpm": 60, "source": "manual"}},
+    )
+
+    assert response.status_code == 200, response.text
+    updated = response.json()
+    by_pitch = {note["pitch"]: note["position"] for note in updated["notes"]}
+    assert by_pitch[46] == {"string": 6, "fret": 6, "locked": False}
+    assert by_pitch[54] == {"string": 4, "fret": 4, "locked": False}
+
+
+def test_configured_solver_reaches_every_rebuild_flow(data_dir, transcriber):
+    app = create_app(
+        data_dir=data_dir,
+        tempo_detector=fake_tempo_detector,
+        transcriber=transcriber,
+        pipeline_config=AnalysisPipelineConfig(solver=SolverConfig(maxFret=4)),
+    )
+    transcriber.events = [transcribed_note(69, 0.0, 0.5)]
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/projects",
+            files={"audio": ("riff.wav", make_wav_bytes(1.0), "audio/wav")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        project = uploaded.json()
+        assert project["notes"][0]["position"] is None
+        assert project["notes"][0]["flags"] == ["out-of-range"]
+
+        created = client.post(
+            f"/api/projects/{project['id']}/notes",
+            json={"pitch": 69, "startBeat": 1.0, "durationBeats": 0.25, "velocity": 100},
+        )
+        assert created.status_code == 200, created.text
+        edited_id = created.json()["notes"][-1]["id"]
+        edited = client.patch(
+            f"/api/projects/{project['id']}/notes/{edited_id}",
+            json={"durationBeats": 0.5},
+        )
+        assert edited.status_code == 200, edited.text
+        quantized = client.post(
+            f"/api/projects/{project['id']}/quantize",
+            json={"enabled": True, "grid": "1/16"},
+        )
+        assert quantized.status_code == 200, quantized.text
+        retimed = client.patch(
+            f"/api/projects/{project['id']}",
+            json={"tempo": {"bpm": 90, "source": "manual"}},
+        )
+        assert retimed.status_code == 200, retimed.text
+        restored = client.put(
+            f"/api/projects/{project['id']}",
+            json=retimed.json(),
+        )
+        assert restored.status_code == 200, restored.text
+        for note in restored.json()["notes"]:
+            assert note["position"] is None
+            assert "out-of-range" in note["flags"]
 
 
 def test_patch_project_time_signature_rebuilds_measures_and_preserves_note_beats(

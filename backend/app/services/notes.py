@@ -12,7 +12,7 @@ from app.models.project import (
     QuantizationSettings,
     Tuning,
 )
-from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, SolverConfig
+from app.services.analysis_pipeline import SolverConfig
 from app.services.derivation import derive_arrangement
 from app.services.fretboard import is_low_confidence_note
 from app.services.quantization import GRID_BEATS, grid_step_beats, snap_to_grid
@@ -105,7 +105,7 @@ def rebuild_project_notes(
         project.analysis.lowConfidenceThreshold,
         project.timeSignature,
         project.tempo.bpm,
-        solver_config or DEFAULT_PIPELINE_CONFIG.solver,
+        solver_config,
     )
     return project.model_copy(
         update={

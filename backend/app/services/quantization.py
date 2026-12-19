@@ -81,10 +81,17 @@ def apply_grid_selection(
     notes: Iterable[Note],
     *,
     tempo_bpm: float,
+    strum_window_seconds: float = DEFAULT_STRUM_WINDOW_SECONDS,
 ) -> QuantizationSettings:
     if not quantization.enabled:
         return quantization
-    selected_grid = select_rhythmic_grid(onset_group_beats(notes, tempo_bpm=tempo_bpm))
+    selected_grid = select_rhythmic_grid(
+        onset_group_beats(
+            notes,
+            tempo_bpm=tempo_bpm,
+            strum_window_seconds=strum_window_seconds,
+        )
+    )
     if selected_grid is None:
         return quantization
     return quantization.model_copy(update={"grid": selected_grid})

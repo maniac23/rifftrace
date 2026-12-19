@@ -96,9 +96,6 @@ def _note_candidates(
 
 
 def _group_assignments(
-    notes: list[Note],
-    ordered: list[int],
-    group_ranks: list[int],
     options: list[list[PositionTuple | None]],
     config: SolverConfig,
 ) -> list[_GroupAssignment]:
@@ -174,7 +171,7 @@ def solve_positions(
             else None
         )
         options = [_note_candidates(notes[ordered[rank]], tuning, config) for rank in group_ranks]
-        assignments = _group_assignments(notes, ordered, group_ranks, options, config)
+        assignments = _group_assignments(options, config)
 
         rank_start = group_ranks[0]
         rank_end = group_ranks[-1]
