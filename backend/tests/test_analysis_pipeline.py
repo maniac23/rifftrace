@@ -69,10 +69,10 @@ def test_default_analysis_settings_and_pipeline_config() -> None:
     assert config.harmonicSuppression == HarmonicSuppressionConfig(
         windowMs=75,
         intervalSemitones=[12, 19, 24, 28, 31, 34, 36],
-        maxConfidenceRatio=0.65,
+        maxConfidenceRatio=0.85,
     )
     assert config.merging == MergingConfig(gapMs=30, semitoneWindow=1)
-    assert config.confidenceGate == ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.1)
+    assert config.confidenceGate == ConfidenceGateConfig(ratio=0.70, absoluteFloor=0.1)
     assert config.bendSimplification == BendSimplificationConfig(
         deadbandSemitones=0.5,
         toleranceSemitones=0.25,
@@ -236,7 +236,7 @@ def test_condition_audio_components_returns_harmonic_and_percussive(
 
     result = condition_audio_components(tmp_path / "source.wav")
 
-    assert result == ConditionedAudio(harmonic=harmonic, percussive=percussive)
+    assert result == ConditionedAudio(harmonic=harmonic, percussive=percussive, raw=source)
 
 
 def test_detect_percussive_onsets_finds_click_times_and_handles_silence() -> None:
@@ -271,6 +271,7 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
 
     from app.services import transcription
 
+    raw_audio = np.linspace(-0.5, 0.5, 256, dtype=np.float32)
     harmonic_audio = np.sin(np.linspace(0, 2 * np.pi, 256)).astype(np.float32)
     percussive_audio = np.linspace(0, 1, 256, dtype=np.float32)
     observed: dict[str, Any] = {}
@@ -281,6 +282,7 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
         lambda _path, _config: ConditionedAudio(
             harmonic=harmonic_audio,
             percussive=percussive_audio,
+            raw=raw_audio,
         ),
     )
 
@@ -294,10 +296,13 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
         pass
 
     def fake_predict(audio_path: Any, model: Any, **kwargs: Any) -> tuple[None, None, list[Any]]:
+        import soundfile
+
         observed["audio_path"] = audio_path
         observed["model"] = model
         observed["kwargs"] = kwargs
         observed["exists"] = Path(audio_path).exists()
+        observed["audio"] = soundfile.read(str(audio_path))[0]
         return None, None, [(0.1, 0.4, 64, 0.8, None)]
 
     transcriber = BasicPitchTranscriber()
@@ -314,7 +319,8 @@ def test_basic_pitch_transcriber_conditions_audio_and_sets_frequency_bounds(
     )
 
     assert observed["exists"] is True
-    assert Path(observed["audio_path"]).name == "harmonic.wav"
+    assert Path(observed["audio_path"]).name == "model_input.wav"
+    assert observed["audio"] == pytest.approx(raw_audio, abs=2e-4)
     assert observed["kwargs"] == {
         "onset_threshold": 0.6,
         "frame_threshold": 0.4,
@@ -606,7 +612,7 @@ def test_harmonic_phantom_suppression_boundaries() -> None:
     outside_window = transcribed_note(69, 1.0751, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, outside_window]) == [parent, outside_window]
 
-    equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.65)
+    equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.85)
     assert suppress_harmonic_phantoms([parent, equal_ratio]) == [parent, equal_ratio]
 
     twelfth = transcribed_note(76, 1.01, 1.3, confidence=0.2)
@@ -633,7 +639,7 @@ def test_harmonic_phantom_suppression_covers_all_default_intervals(interval: int
 def test_harmonic_phantom_suppression_removes_delayed_tail_overtones() -> None:
     parent = transcribed_note(57, 1.0, 1.5, confidence=0.9)
     tail_overtone = transcribed_note(69, 1.25, 1.45, confidence=0.4)
-    equal_ratio_tail = transcribed_note(69, 1.25, 1.45, confidence=0.9 * 0.65)
+    equal_ratio_tail = transcribed_note(69, 1.25, 1.45, confidence=0.9 * 0.85)
     after_parent = transcribed_note(69, 1.51, 1.6, confidence=0.4)
 
     assert suppress_harmonic_phantoms([parent, tail_overtone]) == [parent]
@@ -683,16 +689,16 @@ def test_confidence_gate_uses_median_threshold_and_absolute_floor() -> None:
         transcribed_note(65, 0.0, 0.5, confidence=0.19),
         transcribed_note(67, 0.0, 0.5, confidence=0.05),
     ]
-    # Median 0.78 -> threshold max(0.10, 0.195) = 0.195.
+    # Median 0.78 -> threshold max(0.10, 0.70 * 0.78) = 0.546.
     assert apply_confidence_gate(notes) == notes[:3]
 
     floor_dominated = [
-        transcribed_note(60, 0.0, 0.5, confidence=0.2),
-        transcribed_note(62, 0.0, 0.5, confidence=0.2),
-        transcribed_note(64, 0.0, 0.5, confidence=0.1),
+        transcribed_note(60, 0.0, 0.5, confidence=0.12),
+        transcribed_note(62, 0.0, 0.5, confidence=0.12),
+        transcribed_note(64, 0.0, 0.5, confidence=0.11),
         transcribed_note(65, 0.0, 0.5, confidence=0.09),
     ]
-    # Median 0.2 -> 0.25 * median = 0.05, so the absolute 0.10 floor applies.
+    # Median 0.115 -> 0.70 * median = 0.0805, so the absolute 0.10 floor applies.
     assert confidence_gate_threshold(floor_dominated) == pytest.approx(0.10)
     assert apply_confidence_gate(floor_dominated) == floor_dominated[:3]
 
@@ -733,14 +739,14 @@ def test_confidence_gate_handles_empty_zero_median_and_user_notes() -> None:
         SimpleNamespace(source="detected", confidence=0.15),
     ]
     all_notes = [*user_notes, *confirmed_notes, *edited_notes, *detected]
-    # User, confirmed, and edited Notes are excluded from the median (0.8 -> 0.20);
-    # the 0.15 detection drops.
-    assert confidence_gate_threshold(all_notes) == pytest.approx(0.20)
+    # User, confirmed, and edited Notes are excluded from the median (0.8 -> 0.56);
+    # the 0.2 and 0.15 detections drop.
+    assert confidence_gate_threshold(all_notes) == pytest.approx(0.56)
     assert apply_confidence_gate(all_notes) == [
         *user_notes,
         *confirmed_notes,
         *edited_notes,
-        *detected[:4],
+        *detected[:3],
     ]
 
     missing_confidence = SimpleNamespace(source="detected", confidence=None)

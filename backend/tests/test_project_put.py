@@ -14,8 +14,8 @@ ERROR_MESSAGE = "Invalid project settings."
 
 def _upload(client: TestClient, upload_wav: Any, transcriber: Any) -> dict[str, Any]:
     transcriber.events = [
-        transcribed_note(64, 0.0, 0.5, confidence=0.3),
-        transcribed_note(60, 0.5, 1.0, confidence=0.9),
+        transcribed_note(64, 0.0, 0.5, confidence=0.45),
+        transcribed_note(60, 0.5, 1.0, confidence=0.8),
     ]
     response = upload_wav()
     assert response.status_code == 201
@@ -127,7 +127,7 @@ def test_put_restores_full_project_ignoring_derived_fields_and_preserving_locks(
     assert set(restored_notes) == set(snapshot_notes)
     confirmed = restored_notes[low_confidence_id]
     assert confirmed["source"] == "detected"
-    assert confirmed["confidence"] == 0.3
+    assert confirmed["confidence"] == 0.45
     assert confirmed["reviewStatus"] == "confirmed"
     assert confirmed["editedByUser"] is False
     assert confirmed["flags"] == []

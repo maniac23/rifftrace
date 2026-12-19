@@ -207,9 +207,9 @@ Returns structured metrics from the latest analysis run, read from the project's
     "hpss": { "margin": 1.0, "kernelSize": 31 },
     "basicPitch": { "minimumFrequency": 60, "maximumFrequency": 5000 },
     "onsetRefinement": { "toleranceMs": 40 },
-    "harmonicSuppression": { "windowMs": 75, "intervalSemitones": [12, 19, 24, 28, 31, 34, 36], "maxConfidenceRatio": 0.65 },
+    "harmonicSuppression": { "windowMs": 75, "intervalSemitones": [12, 19, 24, 28, 31, 34, 36], "maxConfidenceRatio": 0.85 },
     "merging": { "gapMs": 30, "semitoneWindow": 1 },
-    "confidenceGate": { "ratio": 0.25, "absoluteFloor": 0.10 },
+    "confidenceGate": { "ratio": 0.70, "absoluteFloor": 0.10 },
     "gridSelection": { "densityPenalty": 0.04, "tripletBias": 0.015 },
     "solver": { "onsetWindowMs": 30, "fretWeight": 1.0, "stringWeight": 0.5, "zoneWeight": 0.25, "spanWeight": 12.0, "zigzagWeight": 0.5 }
   },

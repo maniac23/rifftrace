@@ -45,7 +45,7 @@ class HarmonicSuppressionConfig(PipelineModel):
         default_factory=lambda: [12, 19, 24, 28, 31, 34, 36],
         min_length=1,
     )
-    maxConfidenceRatio: float = Field(default=0.65, ge=0, le=1)
+    maxConfidenceRatio: float = Field(default=0.85, ge=0, le=1)
 
 
 class MergingConfig(PipelineModel):
@@ -54,7 +54,7 @@ class MergingConfig(PipelineModel):
 
 
 class ConfidenceGateConfig(PipelineModel):
-    ratio: float = Field(default=0.25, ge=0)
+    ratio: float = Field(default=0.70, ge=0)
     absoluteFloor: float = Field(default=0.10, ge=0, le=1)
 
 

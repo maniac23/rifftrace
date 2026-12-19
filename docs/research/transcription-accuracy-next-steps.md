@@ -436,9 +436,9 @@ an ensemble until latency headroom is known.
 
 ## Implementation status (2026-12-19)
 
-The measurement foundation, posterior-cache research harness, and first-pass diagnostics for
-items 1–3 are implemented; no production pipeline thresholds or model defaults changed. This is
-partial progress, not completion of every research question in the note.
+The measurement foundation, posterior-cache research harness, diagnostics, and a first
+experiment-backed pipeline adjustment for items 1–3 are implemented. This is partial progress,
+not completion of every research question in the note.
 
 - `backend/scripts/accuracy.py` now reports per-clip macro averages, deterministic clip
   bootstrap 95% intervals, onset-tolerance curves, repeat buckets, false-negative removal-stage
@@ -447,31 +447,41 @@ partial progress, not completion of every research question in the note.
   the 3–8 s research-duration check.
 - `backend/scripts/posterior_cache.py` caches Basic Pitch `note`/`onset`/`contour` arrays by
   input/configuration hash and decodes them across threshold, `melodia_trick`, onset-inference,
-  and conditioning-mode options without rerunning the model.
-- Frozen benchmark results (bundled 4 CC0 clips / local 2 private clips / EGSet12 first-8 s):
-  Note F1 `.488 / .492 / .708`, macro F1 `.501 / .464 / .754`, Position `.400 / .200 / .633`,
-  Grid `3/4 / 1/2 / 8/12`. Position-oracle ceiling on truth Notes is `45/53 (84.9%)`,
-  `24/48 (50.0%)`, and `333/416 (80.0%)`; the local gap is Chasing Cars choosing playable
-  open-string alternatives for repeated attacks, not an oracle failure.
+  and conditioning-mode options without rerunning the model, and can replay cached decoder output
+  through the full post-processing pipeline.
+- Frozen pre-experiment benchmark results (bundled 4 CC0 clips / local 2 private clips /
+  EGSet12 first-8 s): Note F1 `.488 / .492 / .708`, macro F1 `.501 / .464 / .754`, Position
+  `.400 / .200 / .633`, Grid `3/4 / 1/2 / 8/12`. Position-oracle ceiling on truth Notes is
+  `45/53 (84.9%)`, `24/48 (50.0%)`, and `333/416 (80.0%)`; the local gap is Chasing Cars
+  choosing playable open-string alternatives for repeated attacks, not an oracle failure.
 - Attribution shows the dominant remaining missed-note class is `not_decoded` (`4/13` bundled,
   `17/18` local, `99/146` EGSet12), while harmonics/subharmonics remain a large FP share on
   clean/distorted fixtures (`27/71` bundled, `19/44` local, `33/77` EGSet12). EGSet12-04
   `100–249 ms` repeat recall is `15/36`; EGSet12-06 still loses 7 duplicate-pitch events in
   final matching.
 - Quick experiments already rejected in the prior pass (independent-onset harmonic protection,
-  global gate `.60/.30`, triplet bias `.018`, phase-invariant grid scoring) remain off. The
-  posterior cache and rich reports are the prerequisite for the next accepted-change gate:
-  conditioning/onset ablations, spectral-evidence subharmonic cleanup, and a held-out
-  verifier/reranker.
+  global gate `.60/.30`, triplet bias `.018`, phase-invariant grid scoring) remain off.
 - Subsequent instrumentation adds raw onset/frame peaks and prior spacing to each missed-note
   record, splits deduplication from the 6-Note cap in the trace, separates harmonic,
   subharmonic, and harmonic-tail FP counts, adds playable-sequence Position alternatives, and
   extends the posterior cache with onset-posterior peaks and full post-processing replay.
+- Conditioning/decoder ablations across all 18 clips showed raw model input improves pooled
+  Note F1 over harmonic input (`.686` vs `.648`), driven by EGSet12 (`.769` vs `.708`) and
+  Position (`.637` vs `.550`) but slightly worse on the bundled clips; decoder threshold,
+  onset-inference, `melodia_trick`, and onset-peak variations did not beat the baseline. The
+  first production change therefore switches `BasicPitchTranscriber` to raw model-rate input
+  while retaining bandpass/HPSS for percussive onset peaks, widens harmonic-suppression ratio to
+  `.85`, and raises the confidence-gate ratio to `.70`. The resulting full-report metrics are:
+  bundled Note F1 `.507`, Position `.368`, Grid `3/4`; local `.508`, `.273`, `1/2`; EGSet12
+  `.782`, `.652`, `9/12` (pooled `.708`, Position `214/364=.588`, Grid `13/18`). Trade-off:
+  bundled recall `.755 -> .717` and Position `.400 -> .368`; EGSet12 Position improves
+  `.633 -> .652` and Grid `8/12 -> 9/12`, but these parameters were selected after inspecting
+  all three benchmark groups, so they still require independent held-out confirmation.
 - **Still open:** full chord / acoustic-vs-electric / player-grouped slices and bootstrap;
   string/fret-zone Position breakdowns and a playable voiced/unison capacity oracle; learned
   verifier and string/fret reranker training; full-length EGSet12 evaluation; and tempo/phase
-  error analysis before any Grid scoring redesign. Sequence-shift affects Position accuracy on four bundled
-  local truth events, so those numbers are annotation-limited.
+  error analysis before any Grid scoring redesign. Sequence-shift affects Position accuracy on
+  four bundled local truth events, so those numbers are annotation-limited.
 
 ## Sources
 

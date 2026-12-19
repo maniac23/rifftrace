@@ -95,7 +95,7 @@ def test_create_transcribes_converts_and_persists_unsnapped_notes(
     data_dir: Path,
 ):
     events = [
-        transcribed_note(64, 0.10, 0.22, confidence=0.4),
+        transcribed_note(64, 0.10, 0.22, confidence=0.49),
         transcribed_note(40, 0.5, 1.0, confidence=0.9),
     ]
     client, transcriber = _client_with_events(data_dir, events)
@@ -124,7 +124,7 @@ def test_create_transcribes_converts_and_persists_unsnapped_notes(
             {
                 "pitch": 64,
                 "velocity": 100,
-                "confidence": 0.4,
+                "confidence": 0.49,
                 "source": "detected",
                 "reviewStatus": "unreviewed",
                 "editedByUser": False,
@@ -325,12 +325,12 @@ def test_more_than_six_simultaneous_detections_trim_to_highest_confidence_per_re
     data_dir: Path,
 ):
     pitches = [40, 42, 44, 46, 48, 50, 53]
-    confidences = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
+    confidences = [0.49, 0.48, 0.47, 0.46, 0.45, 0.44, 0.43]
     events = [
         transcribed_note(pitch, 0.0, 0.5, confidence=confidence)
         for pitch, confidence in zip(pitches, confidences, strict=True)
     ]
-    events.append(transcribed_note(67, 2.0, 2.5, confidence=0.2))
+    events.append(transcribed_note(67, 2.0, 2.5, confidence=0.42))
     client, _ = _client_with_events(data_dir, events)
     with client:
         response = _post_project(client)
@@ -352,7 +352,7 @@ def test_more_than_six_simultaneous_detections_trim_to_highest_confidence_per_re
 
 
 def test_simultaneous_trim_keeps_non_peak_regions_of_quieter_notes(data_dir: Path):
-    events = [transcribed_note(40, 0.0, 1.0, confidence=0.3)]
+    events = [transcribed_note(40, 0.0, 1.0, confidence=0.64)]
     events.extend(
         transcribed_note(pitch, 0.25, 0.75, confidence=0.9) for pitch in (45, 50, 55, 59, 64, 69)
     )
@@ -363,6 +363,7 @@ def test_simultaneous_trim_keeps_non_peak_regions_of_quieter_notes(data_dir: Pat
             data={
                 "tempo": json.dumps(120),
                 "quantization": json.dumps({"enabled": False, "grid": "1/16"}),
+                "analysis": json.dumps({"lowConfidenceThreshold": 0.8}),
             },
         )
 
@@ -381,12 +382,15 @@ def test_simultaneous_trim_keeps_non_peak_regions_of_quieter_notes(data_dir: Pat
 def test_create_applies_solver_flags_and_never_drops_flagged_notes(data_dir: Path):
     events = [
         transcribed_note(20, 0.0, 0.5, confidence=0.9),
-        transcribed_note(41, 0.0, 0.5, confidence=0.3),
+        transcribed_note(41, 0.0, 0.5, confidence=0.64),
         transcribed_note(40, 0.0, 0.5, confidence=0.9),
     ]
     client, _ = _client_with_events(data_dir, events)
     with client:
-        response = _post_project(client)
+        response = _post_project(
+            client,
+            data={"analysis": json.dumps({"lowConfidenceThreshold": 0.7})},
+        )
 
     assert response.status_code == 201, response.text
     notes = response.json()["notes"]

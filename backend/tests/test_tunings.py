@@ -120,10 +120,10 @@ def test_tuning_change_preserves_note_fields_and_re_evaluates_locks_and_position
     transcriber: FixtureTranscriber,
 ) -> None:
     events = [
-        transcribed_note(64, 0.0, 0.25, confidence=0.4),
-        transcribed_note(40, 0.5, 0.75, confidence=0.9),
-        transcribed_note(59, 1.0, 1.25, confidence=0.9),
-        transcribed_note(55, 1.5, 1.75, confidence=0.2),
+        transcribed_note(64, 0.0, 0.25, confidence=0.45),
+        transcribed_note(40, 0.5, 0.75, confidence=0.55),
+        transcribed_note(59, 1.0, 1.25, confidence=0.55),
+        transcribed_note(55, 1.5, 1.75, confidence=0.45),
     ]
     project = _upload_with_events(upload_wav, transcriber, events)
     project_id = project["id"]

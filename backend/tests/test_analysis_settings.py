@@ -83,9 +83,9 @@ def test_patch_analysis_low_confidence_threshold_immediately_reevaluates_flags(
 ):
     transcriber.events.extend(
         [
-            transcribed_note(64, 0.0, 0.5, confidence=0.4),
-            transcribed_note(62, 0.5, 1.0, confidence=0.6),
-            transcribed_note(60, 1.0, 1.5, confidence=0.2),
+            transcribed_note(64, 0.0, 0.5, confidence=0.42),
+            transcribed_note(62, 0.5, 1.0, confidence=0.52),
+            transcribed_note(60, 1.0, 1.5, confidence=0.48),
         ]
     )
     project = _upload_project(upload_wav, data=_analysis_data(lowConfidenceThreshold=0.5))
@@ -227,7 +227,7 @@ def test_rerun_analysis_replaces_notes_with_fresh_derived_content_and_preserves_
 
     transcriber.events[:] = [
         transcribed_note(38, 0.0, 0.6, confidence=0.85),
-        transcribed_note(64, 2.6, 3.3, confidence=0.4),
+        transcribed_note(64, 2.6, 3.3, confidence=0.46),
     ]
     calls_before = len(transcriber.calls)
 
@@ -271,7 +271,7 @@ def test_rerun_analysis_replaces_notes_with_fresh_derived_content_and_preserves_
     assert second["pitch"] == 64
     assert second["startBeat"] == pytest.approx(4.16)
     assert second["durationBeats"] == pytest.approx(1.12)
-    assert second["confidence"] == pytest.approx(0.4)
+    assert second["confidence"] == pytest.approx(0.46)
     assert second["flags"] == ["low-confidence"]
     assert [measure["index"] for measure in updated["measures"]] == [0, 1]
     assert all(measure["durationBeats"] == pytest.approx(3.0) for measure in updated["measures"])

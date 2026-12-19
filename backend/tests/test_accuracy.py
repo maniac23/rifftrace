@@ -955,7 +955,7 @@ def test_evaluate_clip_attributes_false_negatives_false_positives_and_oracle(tmp
         events=[
             transcribed_note(60, 0.5, 0.8, confidence=0.9),
             transcribed_note(72, 0.52, 0.8, confidence=0.2),
-            transcribed_note(65, 1.52, 1.8, confidence=0.4),
+            transcribed_note(65, 1.52, 1.8, confidence=0.5),
         ]
     )
 
@@ -1119,7 +1119,7 @@ def test_evaluate_clip_reports_raw_repeat_evidence_and_taxonomy_counts(tmp_path:
                 frame_strength=0.81,
             ),
             transcribed_note(64, 1.5, 2.0, confidence=0.9),
-            transcribed_note(88, 1.8, 1.9, confidence=0.7),
+            transcribed_note(88, 1.8, 1.9, confidence=0.8),
             transcribed_note(76, 2.4, 2.8, confidence=0.9),
             transcribed_note(52, 2.42, 2.6, confidence=0.7),
         ]
@@ -1145,7 +1145,7 @@ def test_evaluate_clip_reports_raw_repeat_evidence_and_taxonomy_counts(tmp_path:
     extras = {item.pitch: item for item in diagnostics.false_positives}
     assert extras[88].category == "harmonic"
     assert extras[88].related_pitch == 64
-    assert extras[88].parent_confidence_ratio == pytest.approx(0.7 / 0.9)
+    assert extras[88].parent_confidence_ratio == pytest.approx(0.8 / 0.9)
     assert extras[88].while_parent_tail is True
     assert extras[52].category == "subharmonic"
     assert extras[52].related_pitch == 76

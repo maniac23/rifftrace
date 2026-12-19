@@ -60,6 +60,7 @@ class TranscribedNote:
 class ConditionedAudio:
     harmonic: Any
     percussive: Any
+    raw: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,7 @@ def condition_audio_components(
         mono=True,
     )
     if samples.size == 0:
-        return ConditionedAudio(harmonic=samples, percussive=samples)
+        return ConditionedAudio(harmonic=samples, percussive=samples, raw=samples)
 
     filtered = bandpass_filter(samples, sample_rate, pipeline_config)
     harmonic, percussive = librosa.effects.hpss(
@@ -129,7 +130,7 @@ def condition_audio_components(
         margin=pipeline_config.hpss.margin,
         kernel_size=pipeline_config.hpss.kernelSize,
     )
-    return ConditionedAudio(harmonic=harmonic, percussive=percussive)
+    return ConditionedAudio(harmonic=harmonic, percussive=percussive, raw=samples)
 
 
 # Compatibility wrapper retained for harmonic-only callers.
@@ -137,7 +138,7 @@ def condition_audio(  # noqa: V103
     wav_path: Path,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
 ) -> Any:
-    """Bandpass-filter source audio and return the harmonic component for Basic Pitch."""
+    """Bandpass-filter source audio and return its harmonic component."""
     return condition_audio_components(wav_path, pipeline_config).harmonic
 
 
@@ -239,11 +240,11 @@ def extract_frame_strength(
     )
 
 
-def _write_harmonic_wav(wav_path: Path, harmonic: Any) -> None:
+def _write_model_input_wav(wav_path: Path, model_input: Any) -> None:
     import numpy as np
     import soundfile
 
-    clipped = np.clip(harmonic, -1.0, 1.0)
+    clipped = np.clip(model_input, -1.0, 1.0)
     soundfile.write(str(wav_path), clipped, BASIC_PITCH_SAMPLE_RATE, subtype="PCM_16")
 
 
@@ -272,13 +273,14 @@ class BasicPitchTranscriber:
 
         config = pipeline_config or self._pipeline_config
         components = condition_audio_components(wav_path, config)
+        model_input = components.raw if components.raw is not None else components.harmonic
         model = self._get_model()
         with tempfile.TemporaryDirectory() as temp_dir:
-            harmonic_path = Path(temp_dir) / "harmonic.wav"
-            _write_harmonic_wav(harmonic_path, components.harmonic)
+            model_input_path = Path(temp_dir) / "model_input.wav"
+            _write_model_input_wav(model_input_path, model_input)
             with contextlib.redirect_stdout(io.StringIO()):
                 model_output, _midi_data, note_events = predict(
-                    harmonic_path,
+                    model_input_path,
                     model,
                     onset_threshold=analysis.onsetThreshold,
                     frame_threshold=analysis.frameThreshold,

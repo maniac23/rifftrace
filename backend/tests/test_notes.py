@@ -327,8 +327,8 @@ def test_pitch_only_edit_clears_locked_position_and_resolves_playable(client, up
 def test_review_flow_on_detected_low_confidence_out_of_range_note(client, upload_wav, transcriber):
     transcriber.events.extend(
         [
-            transcribed_note(pitch=5, start_seconds=0, end_seconds=0.5, confidence=0.2),
-            transcribed_note(pitch=64, start_seconds=0, end_seconds=0.5, confidence=0.9),
+            transcribed_note(pitch=5, start_seconds=0, end_seconds=0.5, confidence=0.45),
+            transcribed_note(pitch=64, start_seconds=0, end_seconds=0.5, confidence=0.8),
         ]
     )
     project = _project(upload_wav)
@@ -386,8 +386,8 @@ def test_review_status_preserves_string_overlap_and_reopen_restores_low_confiden
 ):
     transcriber.events.extend(
         [
-            transcribed_note(pitch=40, start_seconds=0.0, end_seconds=0.5, confidence=0.2),
-            transcribed_note(pitch=64, start_seconds=2.0, end_seconds=2.5, confidence=0.9),
+            transcribed_note(pitch=40, start_seconds=0.0, end_seconds=0.5, confidence=0.45),
+            transcribed_note(pitch=64, start_seconds=2.0, end_seconds=2.5, confidence=0.8),
         ]
     )
     project = _project(upload_wav)
