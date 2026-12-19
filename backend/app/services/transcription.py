@@ -487,6 +487,8 @@ def merge_legato_vibrato(
                 continue
             pitch_difference = abs(first.pitch - second.pitch)
             if pitch_difference == 0:
+                if _has_intervening_onset(first, second, peaks):
+                    continue
                 union(first_index, second_index)
                 continue
             if not 1 <= pitch_difference <= window:

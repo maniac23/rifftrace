@@ -58,14 +58,14 @@ def test_default_analysis_settings_and_pipeline_config() -> None:
         "modelVersion",
     }
     config = DEFAULT_PIPELINE_CONFIG
-    assert config.filter == FilterConfig(lowHz=75, highHz=5000, order=4)
+    assert config.filter == FilterConfig(lowHz=60, highHz=5000, order=4)
     assert config.hpss == HpssConfig(margin=1.0, kernelSize=31)
-    assert config.basicPitch == BasicPitchConfig(minimumFrequency=75, maximumFrequency=5000)
+    assert config.basicPitch == BasicPitchConfig(minimumFrequency=60, maximumFrequency=5000)
     assert config.onsetRefinement == OnsetRefinementConfig(toleranceMs=40)
     assert config.harmonicSuppression == HarmonicSuppressionConfig(
-        windowMs=25,
-        intervalSemitones=[12, 19],
-        maxConfidenceRatio=0.45,
+        windowMs=75,
+        intervalSemitones=[12, 19, 24, 28, 31, 34, 36],
+        maxConfidenceRatio=0.65,
     )
     assert config.merging == MergingConfig(gapMs=30, semitoneWindow=1)
     assert config.confidenceGate == ConfidenceGateConfig(ratio=0.25, absoluteFloor=0.1)
@@ -125,7 +125,7 @@ def test_condition_audio_applies_bandpass_then_hpss(
     result = condition_audio(tmp_path / "source.wav")
 
     assert calls["load"] == (str(tmp_path / "source.wav"), 22050, True)
-    assert calls["butter"] == (4, [75.0 / (22050 / 2), 5000.0 / (22050 / 2)], "bandpass", "sos")
+    assert calls["butter"] == (4, [60.0 / (22050 / 2), 5000.0 / (22050 / 2)], "bandpass", "sos")
     assert calls["sosfiltfilt"] == ([], source)
     assert calls["hpss"] == (filtered, 1.0, 31)
     assert result is harmonic
@@ -429,6 +429,16 @@ def test_merge_legato_vibrato_semitone_window_rules() -> None:
     ]
 
 
+def test_merge_legato_vibrato_keeps_same_pitch_reattacks_separate() -> None:
+    first = transcribed_note(64, 0.0, 0.3, confidence=0.9)
+    second = transcribed_note(64, 0.28, 0.6, confidence=0.8)
+
+    assert merge_legato_vibrato([first, second], onset_peaks=[0.28]) == [first, second]
+    assert merge_legato_vibrato([first, second], onset_peaks=[0.0]) == [
+        TranscribedNote(pitch=64, start_seconds=0.0, end_seconds=0.6, confidence=0.9)
+    ]
+
+
 def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:
     between = [
         transcribed_note(60, 1.0, 1.5, confidence=0.8),
@@ -493,13 +503,13 @@ def test_merge_legato_vibrato_target_selection_and_deterministic_order() -> None
 def test_harmonic_phantom_suppression_boundaries() -> None:
     parent = transcribed_note(57, 1.0, 1.5, confidence=0.9)
 
-    at_window = transcribed_note(69, 1.025, 1.3, confidence=0.4)
+    at_window = transcribed_note(69, 1.07, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, at_window]) == [parent]
 
-    outside_window = transcribed_note(69, 1.0251, 1.3, confidence=0.4)
+    outside_window = transcribed_note(69, 1.08, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, outside_window]) == [parent, outside_window]
 
-    equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.45)
+    equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.65)
     assert suppress_harmonic_phantoms([parent, equal_ratio]) == [parent, equal_ratio]
 
     twelfth = transcribed_note(76, 1.01, 1.3, confidence=0.2)
@@ -508,14 +518,17 @@ def test_harmonic_phantom_suppression_boundaries() -> None:
     sixteenth = transcribed_note(73, 1.01, 1.3, confidence=0.2)
     assert suppress_harmonic_phantoms([parent, sixteenth]) == [parent, sixteenth]
 
-    other_interval = transcribed_note(69 + 24, 1.0, 1.3, confidence=0.1)
-    assert suppress_harmonic_phantoms([parent, other_interval]) == [parent, other_interval]
+    high_overtone = transcribed_note(57 + 34, 1.0, 1.3, confidence=0.1)
+    assert suppress_harmonic_phantoms([parent, high_overtone]) == [parent]
+
+    non_harmonic = transcribed_note(57 + 7, 1.0, 1.3, confidence=0.1)
+    assert suppress_harmonic_phantoms([parent, non_harmonic]) == [parent, non_harmonic]
 
 
 def test_harmonic_suppression_removes_strongest_first_and_preserves_order() -> None:
-    strongest = transcribed_note(52, 0.0, 0.5, confidence=0.9)
-    removed_parent = transcribed_note(64, 0.01, 0.5, confidence=0.4)
-    would_be_grandchild = transcribed_note(76, 0.02, 0.5, confidence=0.05)
+    strongest = transcribed_note(50, 0.0, 0.5, confidence=0.9)
+    removed_parent = transcribed_note(69, 0.01, 0.5, confidence=0.4)
+    would_be_grandchild = transcribed_note(88, 0.02, 0.5, confidence=0.05)
     unrelated = transcribed_note(55, 0.5, 1.0, confidence=0.1)
 
     result = suppress_harmonic_phantoms([unrelated, would_be_grandchild, removed_parent, strongest])

@@ -8,7 +8,7 @@ class PipelineModel(BaseModel):
 
 
 class FilterConfig(PipelineModel):
-    lowHz: float = Field(default=75.0, gt=0)
+    lowHz: float = Field(default=60.0, gt=0)
     highHz: float = Field(default=5000.0, gt=0)
     order: int = Field(default=4, ge=1)
 
@@ -25,7 +25,7 @@ class HpssConfig(PipelineModel):
 
 
 class BasicPitchConfig(PipelineModel):
-    minimumFrequency: float = Field(default=75.0, gt=0)
+    minimumFrequency: float = Field(default=60.0, gt=0)
     maximumFrequency: float = Field(default=5000.0, gt=0)
 
     @model_validator(mode="after")
@@ -40,9 +40,12 @@ class OnsetRefinementConfig(PipelineModel):
 
 
 class HarmonicSuppressionConfig(PipelineModel):
-    windowMs: float = Field(default=25.0, ge=0)
-    intervalSemitones: list[int] = Field(default_factory=lambda: [12, 19], min_length=1)
-    maxConfidenceRatio: float = Field(default=0.45, ge=0, le=1)
+    windowMs: float = Field(default=75.0, ge=0)
+    intervalSemitones: list[int] = Field(
+        default_factory=lambda: [12, 19, 24, 28, 31, 34, 36],
+        min_length=1,
+    )
+    maxConfidenceRatio: float = Field(default=0.65, ge=0, le=1)
 
 
 class MergingConfig(PipelineModel):

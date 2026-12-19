@@ -203,11 +203,11 @@ Returns structured metrics from the latest analysis run, read from the project's
 {
   "generatedAt": "2026-12-18T10:00:02Z",
   "config": {
-    "filter": { "lowHz": 75, "highHz": 5000, "order": 4 },
+    "filter": { "lowHz": 60, "highHz": 5000, "order": 4 },
     "hpss": { "margin": 1.0, "kernelSize": 31 },
-    "basicPitch": { "minimumFrequency": 75, "maximumFrequency": 5000 },
+    "basicPitch": { "minimumFrequency": 60, "maximumFrequency": 5000 },
     "onsetRefinement": { "toleranceMs": 40 },
-    "harmonicSuppression": { "windowMs": 25, "intervalSemitones": [12, 19], "maxConfidenceRatio": 0.45 },
+    "harmonicSuppression": { "windowMs": 75, "intervalSemitones": [12, 19, 24, 28, 31, 34, 36], "maxConfidenceRatio": 0.65 },
     "merging": { "gapMs": 30, "semitoneWindow": 1 },
     "confidenceGate": { "ratio": 0.25, "absoluteFloor": 0.10 },
     "gridSelection": { "densityPenalty": 0.04, "tripletBias": 0.015 },

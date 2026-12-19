@@ -324,7 +324,7 @@ def test_overlapping_same_pitch_detections_merge_without_touching_other_pitches(
 def test_more_than_six_simultaneous_detections_trim_to_highest_confidence_per_region(
     data_dir: Path,
 ):
-    pitches = [40, 45, 50, 55, 59, 64, 69]
+    pitches = [40, 42, 44, 46, 48, 50, 53]
     confidences = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3]
     events = [
         transcribed_note(pitch, 0.0, 0.5, confidence=confidence)
@@ -339,9 +339,9 @@ def test_more_than_six_simultaneous_detections_trim_to_highest_confidence_per_re
     project = response.json()
     notes = project["notes"]
     assert len(notes) == 7
-    assert sorted(note["pitch"] for note in notes) == [40, 45, 50, 55, 59, 64, 67]
+    assert sorted(note["pitch"] for note in notes) == [40, 42, 44, 46, 48, 50, 67]
     by_pitch = {note["pitch"]: note for note in notes}
-    assert by_pitch[64]["flags"] == ["low-confidence"]
+    assert by_pitch[50]["flags"] == ["low-confidence"]
     assert by_pitch[67]["startBeat"] == 4.0
     assert by_pitch[67]["flags"] == ["low-confidence"]
     assert by_pitch[67]["position"] == {"string": 1, "fret": 3, "locked": False}
