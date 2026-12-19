@@ -223,11 +223,8 @@ def merge_contours(
     deduped: list[tuple[float, float]] = []
     group_offsets: list[float] = []
     group_values: list[float] = []
-    for offset, semitones in combined:
-        if group_offsets and math.isclose(offset, group_offsets[0], abs_tol=1e-6):
-            group_offsets.append(offset)
-            group_values.append(semitones)
-            continue
+
+    def flush_group() -> None:
         if group_values:
             deduped.append(
                 (
@@ -235,15 +232,16 @@ def merge_contours(
                     sum(group_values) / len(group_values),
                 )
             )
+
+    for offset, semitones in combined:
+        if group_offsets and math.isclose(offset, group_offsets[0], abs_tol=1e-6):
+            group_offsets.append(offset)
+            group_values.append(semitones)
+            continue
+        flush_group()
         group_offsets = [offset]
         group_values = [semitones]
-    if group_values:
-        deduped.append(
-            (
-                sum(group_offsets) / len(group_offsets),
-                sum(group_values) / len(group_values),
-            )
-        )
+    flush_group()
     deduped = _dedupe_points(deduped)
     if deduped[0][0] > _EPSILON:
         deduped.insert(0, (0.0, deduped[0][1]))
@@ -320,12 +318,12 @@ def adjust_bend_for_duration(
 ) -> BendCurve | None:
     if bend is None:
         return None
-    if math.isclose(old_duration_beats, new_duration_beats, abs_tol=1e-9):
+    if math.isclose(old_duration_beats, new_duration_beats, abs_tol=_EPSILON):
         return bend
     if new_duration_beats > old_duration_beats:
         last = bend.points[-1]
         points = list(bend.points)
-        if not math.isclose(last.offsetBeats, new_duration_beats, abs_tol=1e-9):
+        if not math.isclose(last.offsetBeats, new_duration_beats, abs_tol=_EPSILON):
             points.append(
                 BendPoint(
                     offsetBeats=new_duration_beats,
@@ -336,9 +334,9 @@ def adjust_bend_for_duration(
 
     points: list[BendPoint] = []
     for point in bend.points:
-        if point.offsetBeats < new_duration_beats - 1e-9:
+        if point.offsetBeats < new_duration_beats - _EPSILON:
             points.append(point)
-        elif math.isclose(point.offsetBeats, new_duration_beats, abs_tol=1e-9):
+        elif math.isclose(point.offsetBeats, new_duration_beats, abs_tol=_EPSILON):
             points.append(
                 BendPoint(
                     offsetBeats=new_duration_beats,
@@ -348,12 +346,9 @@ def adjust_bend_for_duration(
             break
         else:
             break
-    if not points or not math.isclose(points[-1].offsetBeats, new_duration_beats, abs_tol=1e-9):
+    if not points or not math.isclose(points[-1].offsetBeats, new_duration_beats, abs_tol=_EPSILON):
         value = clamp_semitones(_semitone_at(bend.points, new_duration_beats))
-        if points and math.isclose(points[-1].offsetBeats, new_duration_beats, abs_tol=1e-9):
-            points[-1] = BendPoint(offsetBeats=new_duration_beats, semitones=value)
-        else:
-            points.append(BendPoint(offsetBeats=new_duration_beats, semitones=value))
+        points.append(BendPoint(offsetBeats=new_duration_beats, semitones=value))
     if len(points) < 2:
         return None
     if points[0].offsetBeats > _EPSILON:

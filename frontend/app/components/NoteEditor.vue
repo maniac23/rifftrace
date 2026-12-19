@@ -280,7 +280,7 @@ function submit(): void {
           class="flex items-center justify-between gap-2 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-raised px-2 py-1 text-[11px]"
           data-testid="note-bend-point"
         >
-          <span class="text-text-muted">Beat {{ formatBeat(point.offsetBeats) }}</span>
+          <span class="rt-numeric text-text-muted">Beat {{ formatBeat(point.offsetBeats) }}</span>
           <span class="rt-numeric font-medium text-text-primary">
             {{ formatBendSemitones(point.semitones) }}
           </span>

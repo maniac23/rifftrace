@@ -243,16 +243,12 @@ class Note(NoteFields):
         if value is None:
             return None
         duration = info.data.get("durationBeats")
-        if duration is None:
-            return value
         first = value.points[0]
         last = value.points[-1]
         if not math.isclose(first.offsetBeats, 0.0, abs_tol=1e-9):
             raise ValueError("bend must start at offsetBeats 0")
-        if not math.isclose(last.offsetBeats, duration, abs_tol=1e-9):
+        if duration is not None and not math.isclose(last.offsetBeats, duration, abs_tol=1e-9):
             raise ValueError("bend must end at the note duration")
-        if last.offsetBeats > duration + 1e-9:
-            raise ValueError("bend offsets must stay within the note duration")
         return value
 
 

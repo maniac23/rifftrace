@@ -40,10 +40,14 @@ export function formatConfidence(confidence: number | null): string {
   return percent === null ? '—' : `${percent}%`
 }
 
+function trimmedFixed(value: number): string {
+  return value.toFixed(2).replace(/\.?0+$/, '')
+}
+
 export function formatBeat(value: number): string {
   const safe = Math.max(0, Number.isFinite(value) ? value : 0)
   if (Number.isInteger(safe)) return String(safe)
-  return safe.toFixed(2).replace(/\.?0+$/, '')
+  return trimmedFixed(safe)
 }
 
 export function formatPosition(position: Position | null): string {
@@ -57,7 +61,7 @@ export function formatBendSemitones(semitones: number): string {
   const rounded = Math.round(safe * 100) / 100
   if (rounded === 0) return '0 st'
   const sign = rounded > 0 ? '+' : ''
-  return `${sign}${rounded.toFixed(2).replace(/\.?0+$/, '')} st`
+  return `${sign}${trimmedFixed(rounded)} st`
 }
 
 export function formatCountLabel(count: number, singular: string, plural: string): string {
