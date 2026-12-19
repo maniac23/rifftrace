@@ -3,8 +3,9 @@
 Research note, 2026-12-19, against `main` at `96cccfa`.
 Follow-up to [transcription-accuracy-improvements.md](transcription-accuracy-improvements.md) after the
 frequency, harmonic-suppression, fast-reattack, and diagnostics work through PR #55.
-No code, tests, fixtures, or existing docs were changed for this note. No benchmark was re-run;
-the baseline numbers below are the ones recorded in the prior note for `96cccfa`.
+This note was originally written against `main` at `96cccfa`; the implementation status appendix
+below records the measurement and research-tooling work subsequently added in the same change.
+No production thresholds or model defaults changed in that pass.
 
 ## Bottom line
 
@@ -51,9 +52,10 @@ harmonic experiments; those were already measured and rejected or broke contract
 
 ## Produced by `backend/scripts/accuracy.py` now, and what it still cannot answer
 
-`evaluate_clip` already accepts `analysis_settings` and `pipeline_config` overrides, so research
-comparisons do not need edits to production defaults. The missing pieces are per-note records and
-oracle/robust statistics, not another table column:
+`evaluate_clip` already accepted `analysis_settings` and `pipeline_config` overrides, so research
+comparisons do not need edits to production defaults. The implementation appendix below adds
+stage-attributed missed-note records, a false-positive taxonomy, Position oracles, and uncertainty
+statistics. The following deeper research capabilities remain future work:
 
 - **Missed-note attribution.** A truth note can disappear at Basic Pitch decoding, onset
   refinement, harmonic suppression, legato merge, confidence gate, same-pitch dedup, the 6-note
@@ -434,8 +436,9 @@ an ensemble until latency headroom is known.
 
 ## Implementation status (2026-12-19)
 
-The measurement foundation, posterior-cache research harness, and diagnostics requested for
-items 1–3 are implemented; no production pipeline thresholds or model defaults changed.
+The measurement foundation, posterior-cache research harness, and first-pass diagnostics for
+items 1–3 are implemented; no production pipeline thresholds or model defaults changed. This is
+partial progress, not completion of every research question in the note.
 
 - `backend/scripts/accuracy.py` now reports per-clip macro averages, deterministic clip
   bootstrap 95% intervals, onset-tolerance curves, repeat buckets, false-negative removal-stage
@@ -460,6 +463,14 @@ items 1–3 are implemented; no production pipeline thresholds or model defaults
   posterior cache and rich reports are the prerequisite for the next accepted-change gate:
   conditioning/onset ablations, spectral-evidence subharmonic cleanup, and a held-out
   verifier/reranker.
+- **Still open:** raw onset/frame peak fields and spacing/dip buckets on each missed-note record;
+  splitting same-pitch dedup from the 6-note cap into separate attribution stages; full chord /
+  acoustic-vs-electric / player-grouped slices and bootstrap; playable-sequence Position
+  alternative metrics and string/fret-zone breakdowns; re-running RiffTrace post-processing and
+  onset-strategy comparisons from cached posteriors; calibrated learned verifier and
+  string/fret reranker training; full-length EGSet12 evaluation; and tempo/phase-error analysis
+  before any Grid scoring redesign. Sequence-shift affects Position accuracy on four bundled
+  local truth events, so those numbers are annotation-limited.
 
 ## Sources
 

@@ -182,7 +182,7 @@ class FixtureDataset:
     skipped: tuple[str, ...]
 
 
-def validate_fixture_wav(audio_path: Path, *, enforce_duration: bool = True) -> float:
+def validate_fixture_wav(audio_path: Path, *, allow_long_audio: bool = False) -> float:
     try:
         with wave.open(str(audio_path), "rb") as wav_file:
             channels = wav_file.getnchannels()
@@ -209,10 +209,13 @@ def validate_fixture_wav(audio_path: Path, *, enforce_duration: bool = True) -> 
         raise FixtureValidationError(
             f"Fixture audio {audio_path} must be uncompressed PCM, found {compression_type!r}"
         )
-    if enforce_duration and (frame_count < MIN_FIXTURE_FRAMES or frame_count > MAX_FIXTURE_FRAMES):
+    if frame_count < MIN_FIXTURE_FRAMES or (
+        not allow_long_audio and frame_count > MAX_FIXTURE_FRAMES
+    ):
         duration_seconds = frame_count / sample_rate
+        duration_requirement = "at least 3 seconds" if allow_long_audio else "3-8 seconds"
         raise FixtureValidationError(
-            f"Fixture audio {audio_path} must be 3-8 seconds long, "
+            f"Fixture audio {audio_path} must be {duration_requirement} long, "
             f"found {duration_seconds:.3f} seconds"
         )
     return frame_count / sample_rate
@@ -256,7 +259,7 @@ def load_fixtures(manifest_path: Path, *, allow_long_audio: bool = False) -> Fix
                 f"Skipping clip {clip.id!r}: audio file {clip.file!r} is missing at {audio_path}"
             )
             continue
-        duration_seconds = validate_fixture_wav(audio_path, enforce_duration=not allow_long_audio)
+        duration_seconds = validate_fixture_wav(audio_path, allow_long_audio=allow_long_audio)
         loaded_clips.append(
             LoadedFixtureClip(
                 clip=clip,
@@ -706,14 +709,13 @@ def _build_clip_diagnostics(
     truth_notes: Sequence[GroundTruthNote],
     detected_notes: Sequence[DetectedNote],
     *,
-    metrics: NoteMetrics,
     analysis_diagnostics: AnalysisDiagnosticsMetrics,
     pipeline_config: AnalysisPipelineConfig,
-    trace_stages: Sequence[PipelineTraceStage] = (),
-    tempo_bpm: float = 120.0,
-    tuning: Tuning | None = None,
-    low_confidence_threshold: float = 0.5,
-    solver_config: SolverConfig | None = None,
+    trace_stages: Sequence[PipelineTraceStage],
+    tempo_bpm: float,
+    tuning: Tuning,
+    low_confidence_threshold: float,
+    solver_config: SolverConfig,
 ) -> ClipDiagnostics:
     tolerance_metrics = []
     for tolerance_ms in DIAGNOSTIC_ONSET_TOLERANCES_MS:
@@ -757,10 +759,9 @@ def _build_clip_diagnostics(
         )
         for candidate in analysis_diagnostics.grid_selection.candidates
     )
-    resolved_tuning = tuning or default_tuning()
     position_oracle = _build_position_oracle(
         truth_notes,
-        tuning=resolved_tuning,
+        tuning=tuning,
         tempo_bpm=tempo_bpm,
         low_confidence_threshold=low_confidence_threshold,
         solver_config=solver_config,
@@ -772,7 +773,7 @@ def _build_clip_diagnostics(
         and _is_playable_position(
             detected_notes[pair.detected_index].position,
             truth_notes[pair.truth_index].pitch,
-            resolved_tuning,
+            tuning,
         )
     )
     false_negatives = _build_missed_note_diagnostics(
@@ -1105,7 +1106,6 @@ def _repeat_truth_indices(truth: Sequence[GroundTruthNote]) -> set[int]:
                 and 0 < note.start_seconds - previous.start_seconds < REPEAT_MAX_SPACING_SECONDS
             ):
                 repeat_indices.add(index)
-                repeat_indices.add(previous_index)
     return repeat_indices
 
 
@@ -1173,6 +1173,7 @@ def evaluate_clip(
     resolved_transcriber = transcriber or BasicPitchTranscriber()
     resolved_analysis_settings = analysis_settings or AnalysisSettings()
     resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
+    resolved_tuning = clip.tuning or default_tuning()
     tempo = resolved_tempo_detector(audio_path)
     trace_stages: list[PipelineTraceStage] = []
     notes, _measures, quantization, analysis_diagnostics = analyze_transcription(
@@ -1180,7 +1181,7 @@ def evaluate_clip(
         resolved_transcriber,
         resolved_analysis_settings,
         tempo,
-        clip.tuning or default_tuning(),
+        resolved_tuning,
         DEFAULT_TIME_SIGNATURE,
         QuantizationSettings(enabled=True),
         resolved_pipeline_config,
@@ -1207,12 +1208,11 @@ def evaluate_clip(
     diagnostics = _build_clip_diagnostics(
         truth_notes,
         detected_notes,
-        metrics=metrics,
         analysis_diagnostics=analysis_diagnostics,
         pipeline_config=resolved_pipeline_config,
         trace_stages=trace_stages,
         tempo_bpm=tempo.bpm,
-        tuning=clip.tuning or default_tuning(),
+        tuning=resolved_tuning,
         low_confidence_threshold=resolved_analysis_settings.lowConfidenceThreshold,
         solver_config=resolved_pipeline_config.solver,
     )

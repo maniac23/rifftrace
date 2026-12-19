@@ -794,8 +794,8 @@ def test_evaluate_clip_reports_onset_tolerance_repeat_and_harmonic_diagnostics(t
     tolerances = {item.tolerance_ms: item for item in diagnostics.onset_tolerances}
     assert tolerances[25].f1 < tolerances[50].f1
     assert tolerances[50].f1 == tolerances[75].f1
-    assert diagnostics.repeat_truth == 3
-    assert diagnostics.repeat_matched == 1
+    assert diagnostics.repeat_truth == 2
+    assert diagnostics.repeat_matched == 0
     assert diagnostics.duplicate_pitch_truth == 2
     assert diagnostics.harmonic_false_positives >= 1
     assert diagnostics.stages.raw_detected == 3
@@ -899,7 +899,7 @@ def test_validate_fixture_wav_can_allow_long_research_audio(tmp_path: Path):
 
     with pytest.raises(FixtureValidationError, match="3-8"):
         validate_fixture_wav(audio_path)
-    assert validate_fixture_wav(audio_path, enforce_duration=False) == pytest.approx(9.0)
+    assert validate_fixture_wav(audio_path, allow_long_audio=True) == pytest.approx(9.0)
 
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(
@@ -912,6 +912,11 @@ def test_validate_fixture_wav_can_allow_long_research_audio(tmp_path: Path):
 
     assert len(research_dataset.clips) == 1
     assert research_dataset.clips[0].duration_seconds == pytest.approx(9.0)
+
+    short_path = tmp_path / "short.wav"
+    _write_wav(short_path, 2.0)
+    with pytest.raises(FixtureValidationError, match="at least 3 seconds"):
+        validate_fixture_wav(short_path, allow_long_audio=True)
 
 
 def test_evaluate_clip_attributes_false_negatives_false_positives_and_oracle(tmp_path: Path):

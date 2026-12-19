@@ -11,25 +11,28 @@ from pathlib import Path
 
 import numpy as np
 
-from app.models.project import AnalysisSettings
+from app.models.project import MODEL_VERSION, AnalysisSettings
 from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, AnalysisPipelineConfig
 from app.services.transcription import (
+    BASIC_PITCH_FFT_HOP,
     BASIC_PITCH_SAMPLE_RATE,
+    bandpass_filter,
     extract_onset_strength,
 )
 
 POSTERIOR_CACHE_FORMAT = "basic-pitch-posterior-cache-v1"
 _SUPPORTED_AUDIO_MODES = ("raw", "bandpassed", "harmonic", "blend")
-_BASIC_PITCH_FFT_HOP = 256
+_DEFAULT_ANALYSIS = AnalysisSettings()
+_DEFAULT_BASIC_PITCH = DEFAULT_PIPELINE_CONFIG.basicPitch
 
 
 @dataclass(frozen=True)
 class DecodeOptions:
-    onset_threshold: float = 0.5
-    frame_threshold: float = 0.3
-    minimum_note_length_ms: float = 75.0
-    minimum_frequency: float = 60.0
-    maximum_frequency: float = 5000.0
+    onset_threshold: float = _DEFAULT_ANALYSIS.onsetThreshold
+    frame_threshold: float = _DEFAULT_ANALYSIS.frameThreshold
+    minimum_note_length_ms: float = _DEFAULT_ANALYSIS.minimumNoteLengthMs
+    minimum_frequency: float = _DEFAULT_BASIC_PITCH.minimumFrequency
+    maximum_frequency: float = _DEFAULT_BASIC_PITCH.maximumFrequency
     infer_onsets: bool = True
     melodia_trick: bool = True
 
@@ -50,32 +53,6 @@ class CachedPosteriors:
     metadata: dict[str, object]
     path: Path
     metadata_path: Path
-
-
-def _bandpass_filter(
-    samples: np.ndarray,
-    sample_rate: int,
-    config: AnalysisPipelineConfig,
-) -> np.ndarray:
-    from scipy.signal import butter, sosfiltfilt
-
-    if samples.size == 0:
-        return samples
-    nyquist = sample_rate / 2.0
-    sos = butter(
-        config.filter.order,
-        [config.filter.lowHz / nyquist, config.filter.highHz / nyquist],
-        btype="bandpass",
-        output="sos",
-    )
-    required_length = 3 * (2 * len(sos) + 1) + 1
-    if samples.size >= required_length:
-        return sosfiltfilt(sos, samples)
-    padding = required_length - samples.size
-    pad_left = padding // 2
-    pad_right = padding - pad_left
-    padded = np.pad(samples, (pad_left, pad_right))
-    return sosfiltfilt(sos, padded)[pad_left : pad_left + samples.size]
 
 
 def condition_audio_mode(
@@ -104,7 +81,7 @@ def condition_audio_mode(
         return np.asarray(samples, dtype=np.float32)
     if audio_mode == "bandpassed":
         return np.asarray(
-            _bandpass_filter(samples, sample_rate, pipeline_config),
+            bandpass_filter(samples, sample_rate, pipeline_config),
             dtype=np.float32,
         )
 
@@ -114,28 +91,21 @@ def condition_audio_mode(
     return np.asarray(components.harmonic + components.percussive, dtype=np.float32)
 
 
-def _analysis_payload(analysis: AnalysisSettings) -> dict[str, object]:
-    return analysis.model_dump(mode="json")
-
-
 def cache_key(
     wav_path: Path,
     *,
     audio_mode: str = "harmonic",
-    analysis: AnalysisSettings | None = None,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
-    model_version: str = "basic-pitch-0.4.0",
+    model_key: str = MODEL_VERSION,
 ) -> str:
-    resolved_analysis = analysis or AnalysisSettings()
     digest = hashlib.sha256()
     with Path(wav_path).open("rb") as wav_file:
         for chunk in iter(lambda: wav_file.read(1024 * 1024), b""):
             digest.update(chunk)
     key_payload = {
         "audioMode": audio_mode,
-        "analysis": _analysis_payload(resolved_analysis),
         "pipelineConfig": pipeline_config.model_dump(mode="json"),
-        "modelVersion": model_version,
+        "modelKey": model_key,
         "audioSha256": digest.hexdigest(),
     }
     canonical = json.dumps(key_payload, sort_keys=True, separators=(",", ":")).encode()
@@ -183,7 +153,7 @@ def decode_with_options(
         np.round(
             resolved.minimum_note_length_ms
             / 1000.0
-            * (BASIC_PITCH_SAMPLE_RATE / _BASIC_PITCH_FFT_HOP)
+            * (BASIC_PITCH_SAMPLE_RATE / BASIC_PITCH_FFT_HOP)
         )
     )
     _midi, note_events = model_output_to_notes(
@@ -280,16 +250,19 @@ def capture_or_load_posteriors(
     cache_dir: Path,
     *,
     audio_mode: str = "harmonic",
-    analysis: AnalysisSettings | None = None,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
     model: object | None = None,
 ) -> CachedPosteriors:
-    resolved_analysis = analysis or AnalysisSettings()
+    model_key = (
+        MODEL_VERSION
+        if model is None
+        else f"{MODEL_VERSION}:{type(model).__module__}.{type(model).__qualname__}:{id(model)}"
+    )
     key = cache_key(
         wav_path,
         audio_mode=audio_mode,
-        analysis=resolved_analysis,
         pipeline_config=pipeline_config,
+        model_key=model_key,
     )
     try:
         return load_posterior_cache(cache_dir, key)
@@ -308,9 +281,9 @@ def capture_or_load_posteriors(
         metadata={
             "source": str(wav_path),
             "audioMode": audio_mode,
-            "analysis": _analysis_payload(resolved_analysis),
             "pipelineConfig": pipeline_config.model_dump(mode="json"),
-            "modelVersion": "basic-pitch-0.4.0",
+            "modelKey": model_key,
+            "modelVersion": MODEL_VERSION,
         },
     )
 

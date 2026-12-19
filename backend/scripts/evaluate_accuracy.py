@@ -67,7 +67,11 @@ def format_text_report(report: EvaluationReport, *, include_details: bool = Fals
             bootstrap = aggregate.bootstrap
             lines.append(
                 f"Bootstrap ({bootstrap.samples} samples) 95% CI: "
-                f"Note F1 [{bootstrap.note_f1_ci95[0]:.3f}, "
+                f"Note P [{bootstrap.note_precision_ci95[0]:.3f}, "
+                f"{bootstrap.note_precision_ci95[1]:.3f}]; "
+                f"R [{bootstrap.note_recall_ci95[0]:.3f}, "
+                f"{bootstrap.note_recall_ci95[1]:.3f}]; "
+                f"F1 [{bootstrap.note_f1_ci95[0]:.3f}, "
                 f"{bootstrap.note_f1_ci95[1]:.3f}]; "
                 f"Position accuracy [{bootstrap.position_accuracy_ci95[0]:.3f}, "
                 f"{bootstrap.position_accuracy_ci95[1]:.3f}]"
@@ -186,8 +190,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--allow-long-audio",
         action="store_true",
         help=(
-            "Research mode: relax only the 3-8 second duration check while keeping "
-            "mono 44.1 kHz 16-bit PCM validation"
+            "Research mode: allow audio longer than 8 seconds while keeping the "
+            "at-least-3-second minimum and mono 44.1 kHz 16-bit PCM validation"
         ),
     )
     args = parser.parse_args(argv)

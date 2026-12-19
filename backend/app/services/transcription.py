@@ -34,7 +34,7 @@ from app.services.quantization import convert_seconds_to_beats
 DEFAULT_VELOCITY = 100
 MAX_SIMULTANEOUS_NOTES = 6
 BASIC_PITCH_SAMPLE_RATE = 22050
-_BASIC_PITCH_FFT_HOP = 256
+BASIC_PITCH_FFT_HOP = 256
 _ONSET_HOP_LENGTH = 512
 _ONSET_LOOKAROUND_FRAMES = 2
 _BOUNDARY_EPSILON = 1e-9
@@ -76,21 +76,17 @@ class Transcriber(Protocol):
     ) -> list[TranscribedNote] | TranscriptionResult: ...
 
 
-def condition_audio_components(
-    wav_path: Path,
+def bandpass_filter(
+    samples: Any,
+    sample_rate: int,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
-) -> ConditionedAudio:
-    """Bandpass-filter source audio and separate harmonic and percussive components."""
-    import librosa
+) -> Any:
+    """Apply the configured zero-phase Butterworth bandpass, padding short inputs."""
+    import numpy as np
     from scipy.signal import butter, sosfiltfilt
 
-    samples, sample_rate = librosa.load(
-        str(wav_path),
-        sr=BASIC_PITCH_SAMPLE_RATE,
-        mono=True,
-    )
     if samples.size == 0:
-        return ConditionedAudio(harmonic=samples, percussive=samples)
+        return samples
 
     nyquist = sample_rate / 2.0
     normalized_low = pipeline_config.filter.lowHz / nyquist
@@ -103,16 +99,30 @@ def condition_audio_components(
     )
     required_length = 3 * (2 * len(sos) + 1) + 1
     if samples.size >= required_length:
-        filtered = sosfiltfilt(sos, samples)
-    else:
-        padding = required_length - samples.size
-        pad_left = padding // 2
-        pad_right = padding - pad_left
-        import numpy as np
+        return sosfiltfilt(sos, samples)
+    padding = required_length - samples.size
+    pad_left = padding // 2
+    pad_right = padding - pad_left
+    padded = np.pad(samples, (pad_left, pad_right))
+    return sosfiltfilt(sos, padded)[pad_left : pad_left + samples.size]
 
-        padded = np.pad(samples, (pad_left, pad_right))
-        filtered = sosfiltfilt(sos, padded)[pad_left : pad_left + samples.size]
 
+def condition_audio_components(
+    wav_path: Path,
+    pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
+) -> ConditionedAudio:
+    """Bandpass-filter source audio and separate harmonic and percussive components."""
+    import librosa
+
+    samples, sample_rate = librosa.load(
+        str(wav_path),
+        sr=BASIC_PITCH_SAMPLE_RATE,
+        mono=True,
+    )
+    if samples.size == 0:
+        return ConditionedAudio(harmonic=samples, percussive=samples)
+
+    filtered = bandpass_filter(samples, sample_rate, pipeline_config)
     harmonic, percussive = librosa.effects.hpss(
         filtered,
         margin=pipeline_config.hpss.margin,
@@ -177,7 +187,7 @@ def extract_onset_strength(
     pitch_index = pitch - 21
     if pitch_index < 0 or pitch_index >= 88 or array.shape[0] == 0:
         return None
-    frame = round(start_seconds * sample_rate / _BASIC_PITCH_FFT_HOP)
+    frame = round(start_seconds * sample_rate / BASIC_PITCH_FFT_HOP)
     left = max(0, frame - _ONSET_LOOKAROUND_FRAMES)
     right = min(array.shape[0], frame + _ONSET_LOOKAROUND_FRAMES + 1)
     if left >= right:

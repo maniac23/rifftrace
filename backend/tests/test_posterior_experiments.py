@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.models.project import AnalysisSettings
 from app.services.analysis_pipeline import (
     AnalysisPipelineConfig,
     FilterConfig,
@@ -29,19 +28,13 @@ def _tiny_model_output(onset_value: float = 0.8) -> dict[str, np.ndarray]:
     return {"note": notes, "onset": onsets, "contour": contours}
 
 
-def test_cache_key_changes_with_audio_mode_analysis_and_audio(tmp_path: Path):
+def test_cache_key_changes_with_audio_mode_model_pipeline_and_audio(tmp_path: Path):
     wav_path = _write_wav(tmp_path / "riff.wav", duration_seconds=3.0)
     base = posterior_cache.cache_key(wav_path)
     assert base == posterior_cache.cache_key(wav_path)
 
     assert posterior_cache.cache_key(wav_path, audio_mode="raw") != base
-    assert (
-        posterior_cache.cache_key(
-            wav_path,
-            analysis=AnalysisSettings(onsetThreshold=0.6),
-        )
-        != base
-    )
+    assert posterior_cache.cache_key(wav_path, model_key="custom-model") != base
     assert (
         posterior_cache.cache_key(
             wav_path,
@@ -107,6 +100,15 @@ def test_capture_or_load_posteriors_reuses_cache(tmp_path: Path, monkeypatch):
     assert first.key == second.key
     assert calls == [wav_path]
     np.testing.assert_array_equal(second.arrays["onset"], arrays["onset"])
+
+    custom_model = object()
+    custom = posterior_cache.capture_or_load_posteriors(
+        wav_path,
+        cache_dir,
+        model=custom_model,
+    )
+    assert custom.key != first.key
+    assert len(calls) == 2
 
 
 def test_decode_with_options_maps_events_and_onset_evidence(monkeypatch):

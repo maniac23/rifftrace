@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from app.models.diagnostics import AnalysisCounts, FlagCounts, GridSelectionDiagnostics
 from app.models.project import (
@@ -30,6 +31,24 @@ from app.services.transcription import (
 )
 
 _FLAG_TYPES: tuple[FlagType, ...] = ("low-confidence", "out-of-range", "string-overlap")
+PIPELINE_TRACE_STAGES: tuple[str, ...] = (
+    "raw_decoded",
+    "after_onset_refinement",
+    "after_harmonic_suppression",
+    "after_merging",
+    "after_confidence_gate",
+    "after_normalization",
+    "final_positioned",
+)
+PipelineTraceStageName = Literal[
+    "raw_decoded",
+    "after_onset_refinement",
+    "after_harmonic_suppression",
+    "after_merging",
+    "after_confidence_gate",
+    "after_normalization",
+    "final_positioned",
+]
 
 
 @dataclass(frozen=True)
@@ -40,12 +59,21 @@ class AnalysisDiagnosticsMetrics:
 
 @dataclass(frozen=True)
 class PipelineTraceStage:
-    stage: str
+    stage: PipelineTraceStageName
     notes: tuple[TranscribedNote | Note, ...]
 
     def __post_init__(self) -> None:
-        if not self.stage:
-            raise ValueError("pipeline trace stage must not be empty")
+        if self.stage not in PIPELINE_TRACE_STAGES:
+            raise ValueError(f"unknown pipeline trace stage: {self.stage!r}")
+
+
+def _capture_stage(
+    trace_stages: list[PipelineTraceStage] | None,
+    stage: PipelineTraceStageName,
+    notes: list[TranscribedNote] | list[Note],
+) -> None:
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage=stage, notes=tuple(notes)))
 
 
 def _flag_counts(notes: list[Note]) -> FlagCounts:
@@ -113,34 +141,26 @@ def analyze_transcription(
         events = list(transcription)
         onset_peaks = ()
     raw_detected = len(events)
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="raw_decoded", notes=tuple(events)))
+    _capture_stage(trace_stages, "raw_decoded", events)
     events = refine_onsets(events, onset_peaks, pipeline_config.onsetRefinement)
     after_onset_refinement = len(events)
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="after_onset_refinement", notes=tuple(events)))
+    _capture_stage(trace_stages, "after_onset_refinement", events)
     suppressed = suppress_harmonic_phantoms(events, pipeline_config.harmonicSuppression)
     harmonics_suppressed = len(events) - len(suppressed)
-    if trace_stages is not None:
-        trace_stages.append(
-            PipelineTraceStage(stage="after_harmonic_suppression", notes=tuple(suppressed))
-        )
+    _capture_stage(trace_stages, "after_harmonic_suppression", suppressed)
     merged = merge_legato_vibrato(
         suppressed,
         pipeline_config.merging,
         onset_peaks=onset_peaks,
     )
     merged_notes = len(suppressed) - len(merged)
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="after_merging", notes=tuple(merged)))
+    _capture_stage(trace_stages, "after_merging", merged)
     gated = apply_confidence_gate(merged, pipeline_config.confidenceGate)
     gate_removed = len(merged) - len(gated)
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="after_confidence_gate", notes=tuple(gated)))
+    _capture_stage(trace_stages, "after_confidence_gate", gated)
     notes = notes_from_events(gated, tempo_bpm=tempo.bpm, onset_peaks=onset_peaks)
     final_detected_notes = len(notes)
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="after_normalization", notes=tuple(notes)))
+    _capture_stage(trace_stages, "after_normalization", notes)
     selected_quantization, grid_selection = apply_grid_selection_with_diagnostics(
         quantization,
         notes,
@@ -157,8 +177,7 @@ def analyze_transcription(
         tempo.bpm,
         pipeline_config.solver,
     )
-    if trace_stages is not None:
-        trace_stages.append(PipelineTraceStage(stage="final_positioned", notes=tuple(notes)))
+    _capture_stage(trace_stages, "final_positioned", notes)
     if not include_diagnostics:
         return notes, measures, selected_quantization
     trimmed_notes = sum(

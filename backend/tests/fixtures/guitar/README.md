@@ -131,9 +131,11 @@ aggregate.
 
 - **Onset tolerance curve**: Note precision, recall, and F1 when matching at `±25 ms`,
   `±50 ms` (the primary metric), and `±75 ms`.
-- **Repeat recall**: matched ground-truth Notes that have a same-pitch predecessor less than
-  `250 ms` earlier, over all such repeated events in the clip. Repeat buckets split those
-  events by nearest prior spacing (`under_100ms`, `100_to_249ms`, `250ms_and_over`).
+- **Repeat recall**: ground-truth Notes that have a same-pitch predecessor less than
+  `250 ms` earlier, over all such repeated attacks in the clip. Repeat spacing buckets
+  report matched recall for those repeat events split by nearest prior spacing
+  (`under_100ms`, `100_to_249ms`); the additional `250ms_and_over` bucket counts non-repeat
+  same-pitch spacing for diagnostic context and is excluded from `repeatTruth`.
 - **Duplicate-pitch truth**: ground-truth events that share a pitch with another event starting
   within `50 ms` (for example unison strings or doubled chord tones).
 - **Harmonic-window false positives**: unmatched predictions whose pitch is a configured
@@ -160,8 +162,9 @@ aggregate.
 The underlying evaluation helpers also accept `AnalysisSettings` and `AnalysisPipelineConfig`
 overrides for controlled experiments; the CLI uses default production settings.
 
-For research on full-length recordings, `--allow-long-audio` bypasses only the `3–8 s`
-duration check while keeping the mono/44.1 kHz/16-bit PCM validation and all manifest checks.
+For research on full-length recordings, `--allow-long-audio` relaxes the upper duration
+bound while keeping the `>= 3 s` minimum, mono/44.1 kHz/16-bit PCM validation, and all manifest
+checks.
 The standalone posterior cache in `backend/scripts/posterior_cache.py` stores Basic Pitch
 `note`/`onset`/`contour` arrays by source-audio and configuration hash so decoder thresholds,
 `melodia_trick`, onset inference, and conditioning modes (`raw`, `bandpassed`, `harmonic`,
