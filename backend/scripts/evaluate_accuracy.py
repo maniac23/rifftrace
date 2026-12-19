@@ -60,8 +60,18 @@ def format_text_report(report: EvaluationReport, *, include_details: bool = Fals
         lines.append(
             f"Counts: TP={aggregate.true_positives} FP={aggregate.false_positives} "
             f"FN={aggregate.false_negatives}; "
-            f"Position exact={aggregate.position_correct}/{aggregate.position_matched}"
+            f"Position exact={aggregate.position_correct}/{aggregate.position_matched}; "
+            f"macro Note F1={aggregate.macro_f1:.3f}"
         )
+        if aggregate.bootstrap is not None:
+            bootstrap = aggregate.bootstrap
+            lines.append(
+                f"Bootstrap ({bootstrap.samples} samples) 95% CI: "
+                f"Note F1 [{bootstrap.note_f1_ci95[0]:.3f}, "
+                f"{bootstrap.note_f1_ci95[1]:.3f}]; "
+                f"Position accuracy [{bootstrap.position_accuracy_ci95[0]:.3f}, "
+                f"{bootstrap.position_accuracy_ci95[1]:.3f}]"
+            )
     if include_details:
         lines.extend(_format_details(report))
     return "\n".join(lines)
@@ -85,6 +95,12 @@ def _format_details(report: EvaluationReport) -> list[str]:
             f"duplicate-pitch truth: {diagnostics.duplicate_pitch_truth}; "
             f"harmonic-window FPs: {diagnostics.harmonic_false_positives}"
         )
+        if diagnostics.repeat_buckets:
+            buckets = ", ".join(
+                f"{bucket.label}={bucket.matched}/{bucket.truth}"
+                for bucket in diagnostics.repeat_buckets
+            )
+            lines.append(f"  Repeat buckets: {buckets}")
         stages = diagnostics.stages
         lines.append(
             "  Stages: "
@@ -103,6 +119,40 @@ def _format_details(report: EvaluationReport) -> list[str]:
                 for candidate in stages.grid_candidates
             )
             lines.append(f"  Grid candidates (* selected): {candidates}")
+        if diagnostics.position_oracle is not None:
+            oracle = diagnostics.position_oracle
+            lines.append(
+                "  Position on perfect Notes (solver ceiling): "
+                f"exact={oracle.solver_exact}/{oracle.truth_notes} "
+                f"valid-alternatives={oracle.solver_valid_alternatives} "
+                f"unpositioned={oracle.solver_unpositioned}; "
+                f"matched predicted valid-alternatives={diagnostics.position_valid_alternatives}"
+            )
+        if diagnostics.confidence_calibration is not None:
+            calibration = diagnostics.confidence_calibration
+            lines.append(
+                "  Confidence calibration: "
+                f"notes={calibration.evaluated} ECE={calibration.ece:.3f} "
+                f"Brier={calibration.brier:.3f}"
+            )
+        if diagnostics.false_negatives:
+            lines.append("  False negatives:")
+            for item in diagnostics.false_negatives:
+                lines.append(
+                    f"    - pitch={item.pitch} start={item.start_seconds:.3f}s "
+                    f"category={item.category} last-stage={item.last_matched_stage or 'none'} "
+                    f"removed-by={item.removed_by or 'none'}"
+                )
+        if diagnostics.false_positives:
+            lines.append("  False positives:")
+            for item in diagnostics.false_positives:
+                related = (
+                    f" related-pitch={item.related_pitch}" if item.related_pitch is not None else ""
+                )
+                lines.append(
+                    f"    - pitch={item.pitch} start={item.start_seconds:.3f}s "
+                    f"category={item.category}{related}"
+                )
     return lines
 
 
@@ -127,12 +177,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--details",
         action="store_true",
-        help="Include diagnostics such as onset tolerances, stages, and grid candidates",
+        help=(
+            "Include diagnostics such as onset tolerances, stages, grid candidates, "
+            "Position ceiling, calibration, and per-note FP/FN attribution"
+        ),
+    )
+    parser.add_argument(
+        "--allow-long-audio",
+        action="store_true",
+        help=(
+            "Research mode: relax only the 3-8 second duration check while keeping "
+            "mono 44.1 kHz 16-bit PCM validation"
+        ),
     )
     args = parser.parse_args(argv)
 
     try:
-        report = evaluate_manifest(args.manifest)
+        report = evaluate_manifest(args.manifest, allow_long_audio=args.allow_long_audio)
     except FixtureValidationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

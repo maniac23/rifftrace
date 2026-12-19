@@ -48,6 +48,8 @@ def _detected(
     pitch: int,
     start: float,
     position: Position | tuple[int, int] | None = (1, 0),
+    *,
+    confidence: float | None = None,
 ) -> DetectedNote:
     resolved_position = Position(*position) if isinstance(position, tuple) else position
     return DetectedNote(
@@ -55,6 +57,7 @@ def _detected(
         start_seconds=start,
         end_seconds=start + 0.2,
         position=resolved_position,
+        confidence=confidence,
     )
 
 
@@ -835,3 +838,221 @@ def test_evaluate_accuracy_cli_details_emits_diagnostics_json_and_text(
     assert "Diagnostics for clean-riff" in output
     assert "Onset tolerances" in output
     assert "Grid candidates" in output
+
+
+def test_aggregate_evaluations_reports_macro_averages_and_deterministic_bootstrap():
+    evaluations = [
+        ClipEvaluation(
+            clip_id="a",
+            duration_seconds=3.0,
+            expected_grid="1/8",
+            actual_grid="1/8",
+            metrics=NoteMetrics(
+                true_positives=2,
+                false_positives=1,
+                false_negatives=0,
+                precision=2 / 3,
+                recall=1.0,
+                f1=0.8,
+                position_correct=1,
+                position_matched=2,
+                position_accuracy=0.5,
+            ),
+        ),
+        ClipEvaluation(
+            clip_id="b",
+            duration_seconds=4.0,
+            expected_grid="1/16",
+            actual_grid="1/8",
+            metrics=NoteMetrics(
+                true_positives=1,
+                false_positives=0,
+                false_negatives=2,
+                precision=1.0,
+                recall=1 / 3,
+                f1=0.5,
+                position_correct=1,
+                position_matched=1,
+                position_accuracy=1.0,
+            ),
+        ),
+    ]
+
+    first = aggregate_evaluations(evaluations)
+    second = aggregate_evaluations(evaluations)
+
+    assert first.macro_precision == pytest.approx((2 / 3 + 1.0) / 2)
+    assert first.macro_recall == pytest.approx((1.0 + 1 / 3) / 2)
+    assert first.macro_f1 == pytest.approx(0.65)
+    assert first.bootstrap is not None
+    assert first.bootstrap == second.bootstrap
+    assert first.bootstrap.samples == 400
+    assert first.bootstrap.note_f1_ci95[0] <= first.bootstrap.note_f1_ci95[1]
+    assert first.bootstrap.position_accuracy_ci95[0] <= (first.bootstrap.position_accuracy_ci95[1])
+
+
+def test_validate_fixture_wav_can_allow_long_research_audio(tmp_path: Path):
+    from scripts.accuracy import validate_fixture_wav
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 9.0)
+
+    with pytest.raises(FixtureValidationError, match="3-8"):
+        validate_fixture_wav(audio_path)
+    assert validate_fixture_wav(audio_path, enforce_duration=False) == pytest.approx(9.0)
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_valid_clip_payload())),
+        encoding="utf-8",
+    )
+    with pytest.raises(FixtureValidationError, match="3-8"):
+        load_fixtures(manifest_path)
+    research_dataset = load_fixtures(manifest_path, allow_long_audio=True)
+
+    assert len(research_dataset.clips) == 1
+    assert research_dataset.clips[0].duration_seconds == pytest.approx(9.0)
+
+
+def test_evaluate_clip_attributes_false_negatives_false_positives_and_oracle(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(
+        _clip_manifest(
+            _valid_clip_payload(
+                events=[
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.5,
+                        "endSeconds": 0.8,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 72,
+                        "startSeconds": 0.5,
+                        "endSeconds": 0.8,
+                        "string": 1,
+                        "fret": 8,
+                    },
+                    {
+                        "pitch": 64,
+                        "startSeconds": 1.5,
+                        "endSeconds": 1.8,
+                        "string": 1,
+                        "fret": 0,
+                    },
+                ]
+            )
+        )
+    ).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 0.8, confidence=0.9),
+            transcribed_note(72, 0.52, 0.8, confidence=0.2),
+            transcribed_note(65, 1.52, 1.8, confidence=0.4),
+        ]
+    )
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    diagnostics = evaluation.diagnostics
+    assert diagnostics is not None
+    assert diagnostics.false_negatives
+    suppressed = [item for item in diagnostics.false_negatives if item.pitch == 72]
+    assert suppressed
+    assert suppressed[0].removed_by == "harmonic_suppression"
+    assert suppressed[0].last_matched_stage == "after_onset_refinement"
+    missed = [item for item in diagnostics.false_negatives if item.pitch == 64]
+    assert missed and missed[0].category == "not_decoded"
+
+    categories = {item.pitch: item.category for item in diagnostics.false_positives}
+    assert categories[65] == "pitch_confusion"
+    assert diagnostics.position_oracle is not None
+    assert diagnostics.position_oracle.truth_notes == 3
+    assert diagnostics.position_oracle.solver_unpositioned == 0
+    assert diagnostics.position_oracle.solver_exact >= 1
+
+    calibration = diagnostics.confidence_calibration
+    assert calibration is not None
+    assert calibration.evaluated >= 1
+    assert calibration.ece >= 0.0
+    assert calibration.brier >= 0.0
+
+    bucket_counts = {bucket.label: bucket.truth for bucket in diagnostics.repeat_buckets}
+    assert bucket_counts["under_100ms"] == 0
+
+
+def test_accuracy_diagnostics_serialize_repeat_buckets_and_attribution(tmp_path: Path):
+    from scripts.accuracy import EvaluationReport
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(
+        _clip_manifest(
+            _valid_clip_payload(
+                events=[
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.5,
+                        "endSeconds": 0.6,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.65,
+                        "endSeconds": 0.75,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 64,
+                        "startSeconds": 1.5,
+                        "endSeconds": 1.8,
+                        "string": 1,
+                        "fret": 0,
+                    },
+                ]
+            )
+        )
+    ).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 0.6, confidence=0.9),
+            transcribed_note(60, 0.66, 0.75, confidence=0.8),
+            transcribed_note(64, 1.52, 1.8, confidence=0.7),
+        ]
+    )
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+    report = EvaluationReport(
+        manifest_path=tmp_path / "manifest.json",
+        clips=(evaluation,),
+        skipped=(),
+        aggregate=aggregate_evaluations([evaluation]),
+    )
+
+    payload = report.to_dict(include_details=True)
+    clip_payload = payload["clips"][0]
+    diagnostics = clip_payload["diagnostics"]
+    assert diagnostics["falseNegatives"] == []
+    assert diagnostics["falsePositives"] == []
+    assert diagnostics["repeatBuckets"]["100_to_249ms"]["truth"] == 1
+    assert diagnostics["repeatBuckets"]["100_to_249ms"]["matched"] == 1
+    assert diagnostics["positionOracle"]["truthNotes"] == 3
+    assert diagnostics["confidenceCalibration"]["evaluated"] == 3
+    aggregate = payload["aggregate"]
+    assert aggregate["macroNoteF1"] == pytest.approx(evaluation.metrics.f1)
+    assert aggregate["bootstrap"]["samples"] == 400

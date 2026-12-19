@@ -116,8 +116,10 @@ quantization grid selection enabled) against each clip:
   exactly. Per-clip `gridCorrect`/`gridAccuracy` and aggregate grid accuracy (the fraction
   of clips that match) are reported.
 - **Aggregate**: Note counts are pooled across clips and precision/recall/F1 are recomputed
-  from the pooled counts (micro-average). Position accuracy pools exact/correct matched
-  Notes. Grid accuracy is averaged per clip.
+  from the pooled counts (micro-average), with per-clip macro averages reported alongside.
+  Position accuracy pools exact/correct matched Notes. Grid accuracy is averaged per clip.
+  A deterministic clip-level bootstrap (`400` resamples, seed `20261219`) reports 95% intervals
+  for Note precision, recall, F1, and Position accuracy.
 
 `truePositives`/`falsePositives`/`falseNegatives`, exact-Position counts, and
 `gridCorrect`/`gridAccuracy` are reported alongside the ratios for each clip and in
@@ -130,12 +132,26 @@ aggregate.
 - **Onset tolerance curve**: Note precision, recall, and F1 when matching at `±25 ms`,
   `±50 ms` (the primary metric), and `±75 ms`.
 - **Repeat recall**: matched ground-truth Notes that have a same-pitch predecessor less than
-  `250 ms` earlier, over all such repeated events in the clip.
+  `250 ms` earlier, over all such repeated events in the clip. Repeat buckets split those
+  events by nearest prior spacing (`under_100ms`, `100_to_249ms`, `250ms_and_over`).
 - **Duplicate-pitch truth**: ground-truth events that share a pitch with another event starting
   within `50 ms` (for example unison strings or doubled chord tones).
 - **Harmonic-window false positives**: unmatched predictions whose pitch is a configured
   harmonic interval above another detected Note starting within the harmonic-suppression
   window.
+- **False-negative attribution**: every missed ground-truth event is classified as not decoded,
+  outside the `±50 ms` onset tolerance, or removed by a named pipeline stage (onset refinement,
+  harmonic suppression, merging, confidence gate, normalization, or positioning), based on the
+  optional in-memory stage trace.
+- **False-positive attribution**: every extra prediction is classified as a duplicate-pitch
+  fragment, onset outside tolerance, harmonic/subharmonic relative to another active detection,
+  nearby pitch confusion (`±2` semitones within `150 ms` of truth), or other.
+- **Position oracle**: the Viterbi solver is run on the ground-truth pitches, timings, and
+  per-clip tuning to show the best Position accuracy attainable with perfect Note input.
+  Matched predictions whose Position differs from truth but is still playable for that pitch
+  are counted as valid alternatives.
+- **Confidence calibration**: expected calibration error (10 bins) and Brier score over
+  detected Notes, where a match is the positive outcome.
 - **Pipeline stages**: raw, onset-refined, harmonic-suppressed, merged, confidence-gated,
   final detected, trimmed, and unpositioned Note counts.
 - **Grid candidates**: each candidate Rhythmic Grid's mean residual, density penalty, triplet
@@ -143,6 +159,13 @@ aggregate.
 
 The underlying evaluation helpers also accept `AnalysisSettings` and `AnalysisPipelineConfig`
 overrides for controlled experiments; the CLI uses default production settings.
+
+For research on full-length recordings, `--allow-long-audio` bypasses only the `3–8 s`
+duration check while keeping the mono/44.1 kHz/16-bit PCM validation and all manifest checks.
+The standalone posterior cache in `backend/scripts/posterior_cache.py` stores Basic Pitch
+`note`/`onset`/`contour` arrays by source-audio and configuration hash so decoder thresholds,
+`melodia_trick`, onset inference, and conditioning modes (`raw`, `bandpassed`, `harmonic`,
+`blend`) can be swept without rerunning the model.
 
 ## Running the report
 
@@ -165,6 +188,9 @@ uv run python scripts/evaluate_accuracy.py --json --details
 
 # Evaluate another manifest
 uv run python scripts/evaluate_accuracy.py --manifest /path/to/manifest.json
+
+# Research-only: allow clips longer than 8 s for full-length recording evaluation
+uv run python scripts/evaluate_accuracy.py --manifest /path/to/long-manifest.json --allow-long-audio
 ```
 
 Exit behavior:

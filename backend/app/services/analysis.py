@@ -38,6 +38,16 @@ class AnalysisDiagnosticsMetrics:
     grid_selection: GridSelectionDiagnostics
 
 
+@dataclass(frozen=True)
+class PipelineTraceStage:
+    stage: str
+    notes: tuple[TranscribedNote | Note, ...]
+
+    def __post_init__(self) -> None:
+        if not self.stage:
+            raise ValueError("pipeline trace stage must not be empty")
+
+
 def _flag_counts(notes: list[Note]) -> FlagCounts:
     totals = dict.fromkeys(_FLAG_TYPES, 0)
     for note in notes:
@@ -90,6 +100,7 @@ def analyze_transcription(
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
     *,
     include_diagnostics: bool = False,
+    trace_stages: list[PipelineTraceStage] | None = None,
 ) -> (
     tuple[list[Note], list[Measure], QuantizationSettings]
     | tuple[list[Note], list[Measure], QuantizationSettings, AnalysisDiagnosticsMetrics]
@@ -102,20 +113,34 @@ def analyze_transcription(
         events = list(transcription)
         onset_peaks = ()
     raw_detected = len(events)
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="raw_decoded", notes=tuple(events)))
     events = refine_onsets(events, onset_peaks, pipeline_config.onsetRefinement)
     after_onset_refinement = len(events)
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="after_onset_refinement", notes=tuple(events)))
     suppressed = suppress_harmonic_phantoms(events, pipeline_config.harmonicSuppression)
     harmonics_suppressed = len(events) - len(suppressed)
+    if trace_stages is not None:
+        trace_stages.append(
+            PipelineTraceStage(stage="after_harmonic_suppression", notes=tuple(suppressed))
+        )
     merged = merge_legato_vibrato(
         suppressed,
         pipeline_config.merging,
         onset_peaks=onset_peaks,
     )
     merged_notes = len(suppressed) - len(merged)
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="after_merging", notes=tuple(merged)))
     gated = apply_confidence_gate(merged, pipeline_config.confidenceGate)
     gate_removed = len(merged) - len(gated)
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="after_confidence_gate", notes=tuple(gated)))
     notes = notes_from_events(gated, tempo_bpm=tempo.bpm, onset_peaks=onset_peaks)
     final_detected_notes = len(notes)
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="after_normalization", notes=tuple(notes)))
     selected_quantization, grid_selection = apply_grid_selection_with_diagnostics(
         quantization,
         notes,
@@ -132,6 +157,8 @@ def analyze_transcription(
         tempo.bpm,
         pipeline_config.solver,
     )
+    if trace_stages is not None:
+        trace_stages.append(PipelineTraceStage(stage="final_positioned", notes=tuple(notes)))
     if not include_diagnostics:
         return notes, measures, selected_quantization
     trimmed_notes = sum(

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import math
+import random
+import statistics
 import wave
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -24,16 +26,36 @@ from app.models.project import (
     Tempo,
     Tuning,
 )
-from app.services.analysis import AnalysisDiagnosticsMetrics, analyze_transcription
-from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, AnalysisPipelineConfig
+from app.models.project import Note as ProjectNote
+from app.services.analysis import (
+    AnalysisDiagnosticsMetrics,
+    PipelineTraceStage,
+    analyze_transcription,
+)
+from app.services.analysis_pipeline import (
+    DEFAULT_PIPELINE_CONFIG,
+    AnalysisPipelineConfig,
+    SolverConfig,
+)
+from app.services.fretboard import solve_positions
 from app.services.tempo import detect_tempo
-from app.services.transcription import BasicPitchTranscriber, Transcriber
+from app.services.transcription import (
+    BasicPitchTranscriber,
+    TranscribedNote,
+    Transcriber,
+)
 from app.services.tunings import default_tuning
 
 ONSET_TOLERANCE_SECONDS = 0.05
 _TOLERANCE_EPSILON = 1e-9
 DIAGNOSTIC_ONSET_TOLERANCES_MS = (25, 50, 75)
 REPEAT_MAX_SPACING_SECONDS = 0.25
+BOOTSTRAP_SAMPLES = 400
+BOOTSTRAP_SEED = 20_261_219
+CONFIDENCE_BIN_COUNT = 10
+NEARBY_PITCH_SEMITONES = 2
+NEARBY_ONSET_SECONDS = 0.15
+REPEAT_SAME_PITCH_WINDOW_SECONDS = 0.25
 DEFAULT_FIXTURE_MANIFEST = (
     Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "guitar" / "manifest.json"
 )
@@ -160,7 +182,7 @@ class FixtureDataset:
     skipped: tuple[str, ...]
 
 
-def validate_fixture_wav(audio_path: Path) -> float:
+def validate_fixture_wav(audio_path: Path, *, enforce_duration: bool = True) -> float:
     try:
         with wave.open(str(audio_path), "rb") as wav_file:
             channels = wav_file.getnchannels()
@@ -187,7 +209,7 @@ def validate_fixture_wav(audio_path: Path) -> float:
         raise FixtureValidationError(
             f"Fixture audio {audio_path} must be uncompressed PCM, found {compression_type!r}"
         )
-    if frame_count < MIN_FIXTURE_FRAMES or frame_count > MAX_FIXTURE_FRAMES:
+    if enforce_duration and (frame_count < MIN_FIXTURE_FRAMES or frame_count > MAX_FIXTURE_FRAMES):
         duration_seconds = frame_count / sample_rate
         raise FixtureValidationError(
             f"Fixture audio {audio_path} must be 3-8 seconds long, "
@@ -196,7 +218,7 @@ def validate_fixture_wav(audio_path: Path) -> float:
     return frame_count / sample_rate
 
 
-def load_fixtures(manifest_path: Path) -> FixtureDataset:
+def load_fixtures(manifest_path: Path, *, allow_long_audio: bool = False) -> FixtureDataset:
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         return FixtureDataset(
@@ -234,7 +256,7 @@ def load_fixtures(manifest_path: Path) -> FixtureDataset:
                 f"Skipping clip {clip.id!r}: audio file {clip.file!r} is missing at {audio_path}"
             )
             continue
-        duration_seconds = validate_fixture_wav(audio_path)
+        duration_seconds = validate_fixture_wav(audio_path, enforce_duration=not allow_long_audio)
         loaded_clips.append(
             LoadedFixtureClip(
                 clip=clip,
@@ -284,6 +306,59 @@ class StageDiagnostics:
 
 
 @dataclass(frozen=True)
+class MissedNoteDiagnostic:
+    truth_index: int
+    pitch: int
+    start_seconds: float
+    last_matched_stage: str | None
+    removed_by: str | None
+    category: str
+
+
+@dataclass(frozen=True)
+class FalsePositiveDiagnostic:
+    detected_index: int
+    pitch: int
+    start_seconds: float
+    confidence: float | None
+    category: str
+    related_pitch: int | None = None
+
+
+@dataclass(frozen=True)
+class PositionOracleMetrics:
+    truth_notes: int
+    solver_exact: int
+    solver_valid_alternatives: int
+    solver_unpositioned: int
+    solver_accuracy: float
+
+
+@dataclass(frozen=True)
+class ConfidenceCalibrationMetrics:
+    evaluated: int
+    ece: float
+    brier: float
+
+
+@dataclass(frozen=True)
+class BootstrapSummary:
+    samples: int
+    note_precision_ci95: tuple[float, float]
+    note_recall_ci95: tuple[float, float]
+    note_f1_ci95: tuple[float, float]
+    position_accuracy_ci95: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class RepeatBucketMetrics:
+    label: str
+    truth: int
+    matched: int
+    recall: float
+
+
+@dataclass(frozen=True)
 class ClipDiagnostics:
     onset_tolerances: tuple[OnsetToleranceMetrics, ...]
     repeat_truth: int
@@ -291,6 +366,12 @@ class ClipDiagnostics:
     duplicate_pitch_truth: int
     harmonic_false_positives: int
     stages: StageDiagnostics
+    false_negatives: tuple[MissedNoteDiagnostic, ...] = ()
+    false_positives: tuple[FalsePositiveDiagnostic, ...] = ()
+    position_oracle: PositionOracleMetrics | None = None
+    position_valid_alternatives: int = 0
+    confidence_calibration: ConfidenceCalibrationMetrics | None = None
+    repeat_buckets: tuple[RepeatBucketMetrics, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -325,6 +406,10 @@ class AggregateMetrics:
     position_accuracy: float
     grid_correct: int
     grid_accuracy: float
+    macro_precision: float = 0.0
+    macro_recall: float = 0.0
+    macro_f1: float = 0.0
+    bootstrap: BootstrapSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -388,8 +473,59 @@ def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
         "repeatTruth": diagnostics.repeat_truth,
         "repeatMatched": diagnostics.repeat_matched,
         "repeatRecall": _ratio(diagnostics.repeat_matched, diagnostics.repeat_truth),
+        "repeatBuckets": {
+            item.label: {
+                "truth": item.truth,
+                "matched": item.matched,
+                "recall": item.recall,
+            }
+            for item in diagnostics.repeat_buckets
+        },
         "duplicatePitchTruth": diagnostics.duplicate_pitch_truth,
         "harmonicFalsePositives": diagnostics.harmonic_false_positives,
+        "positionValidAlternatives": diagnostics.position_valid_alternatives,
+        "positionOracle": (
+            {
+                "truthNotes": diagnostics.position_oracle.truth_notes,
+                "solverExact": diagnostics.position_oracle.solver_exact,
+                "solverValidAlternatives": (diagnostics.position_oracle.solver_valid_alternatives),
+                "solverUnpositioned": diagnostics.position_oracle.solver_unpositioned,
+                "solverAccuracy": diagnostics.position_oracle.solver_accuracy,
+            }
+            if diagnostics.position_oracle is not None
+            else None
+        ),
+        "confidenceCalibration": (
+            {
+                "evaluated": diagnostics.confidence_calibration.evaluated,
+                "ece": diagnostics.confidence_calibration.ece,
+                "brier": diagnostics.confidence_calibration.brier,
+            }
+            if diagnostics.confidence_calibration is not None
+            else None
+        ),
+        "falseNegatives": [
+            {
+                "truthIndex": item.truth_index,
+                "pitch": item.pitch,
+                "startSeconds": item.start_seconds,
+                "lastMatchedStage": item.last_matched_stage,
+                "removedBy": item.removed_by,
+                "category": item.category,
+            }
+            for item in diagnostics.false_negatives
+        ],
+        "falsePositives": [
+            {
+                "detectedIndex": item.detected_index,
+                "pitch": item.pitch,
+                "startSeconds": item.start_seconds,
+                "confidence": item.confidence,
+                "category": item.category,
+                "relatedPitch": item.related_pitch,
+            }
+            for item in diagnostics.false_positives
+        ],
         "stages": {
             "rawDetected": stages.raw_detected,
             "afterOnsetRefinement": stages.after_onset_refinement,
@@ -459,7 +595,77 @@ def _aggregate_metrics_to_dict(aggregate: AggregateMetrics) -> dict[str, object]
         ),
         "gridCorrect": aggregate.grid_correct,
         "gridAccuracy": aggregate.grid_accuracy,
+        "macroNotePrecision": aggregate.macro_precision,
+        "macroNoteRecall": aggregate.macro_recall,
+        "macroNoteF1": aggregate.macro_f1,
+        "bootstrap": (
+            {
+                "samples": aggregate.bootstrap.samples,
+                "notePrecisionCi95": list(aggregate.bootstrap.note_precision_ci95),
+                "noteRecallCi95": list(aggregate.bootstrap.note_recall_ci95),
+                "noteF1Ci95": list(aggregate.bootstrap.note_f1_ci95),
+                "positionAccuracyCi95": list(aggregate.bootstrap.position_accuracy_ci95),
+            }
+            if aggregate.bootstrap is not None
+            else None
+        ),
     }
+
+
+def _macro_average(values: Sequence[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _bootstrap_summary(evaluations: Sequence[ClipEvaluation]) -> BootstrapSummary | None:
+    if not evaluations:
+        return None
+    rng = random.Random(BOOTSTRAP_SEED)
+    clip_count = len(evaluations)
+    sampled_precisions: list[float] = []
+    sampled_recalls: list[float] = []
+    sampled_f1s: list[float] = []
+    sampled_positions: list[float] = []
+    for _ in range(BOOTSTRAP_SAMPLES):
+        selected = [evaluations[rng.randrange(clip_count)] for _ in range(clip_count)]
+        true_positives = sum(item.metrics.true_positives for item in selected)
+        false_positives = sum(item.metrics.false_positives for item in selected)
+        false_negatives = sum(item.metrics.false_negatives for item in selected)
+        position_correct = sum(item.metrics.position_correct for item in selected)
+        precision, recall, f1 = _precision_recall_f1(
+            true_positives,
+            false_positives,
+            false_negatives,
+        )
+        sampled_precisions.append(precision)
+        sampled_recalls.append(recall)
+        sampled_f1s.append(f1)
+        sampled_positions.append(_ratio(position_correct, true_positives))
+    return BootstrapSummary(
+        samples=BOOTSTRAP_SAMPLES,
+        note_precision_ci95=_percentile_interval(sampled_precisions),
+        note_recall_ci95=_percentile_interval(sampled_recalls),
+        note_f1_ci95=_percentile_interval(sampled_f1s),
+        position_accuracy_ci95=_percentile_interval(sampled_positions),
+    )
+
+
+def _percentile_interval(values: Sequence[float]) -> tuple[float, float]:
+    if not values:
+        return (0.0, 0.0)
+    ordered = sorted(values)
+    return (_percentile(ordered, 0.025), _percentile(ordered, 0.975))
+
+
+def _percentile(ordered_values: Sequence[float], quantile: float) -> float:
+    if len(ordered_values) == 1:
+        return ordered_values[0]
+    position = (len(ordered_values) - 1) * quantile
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered_values[lower]
+    fraction = position - lower
+    return ordered_values[lower] + (ordered_values[upper] - ordered_values[lower]) * fraction
 
 
 def aggregate_evaluations(
@@ -489,6 +695,10 @@ def aggregate_evaluations(
         position_accuracy=_ratio(position_correct, true_positives),
         grid_correct=grid_correct,
         grid_accuracy=_ratio(grid_correct, clip_count),
+        macro_precision=_macro_average([item.metrics.precision for item in evaluations]),
+        macro_recall=_macro_average([item.metrics.recall for item in evaluations]),
+        macro_f1=_macro_average([item.metrics.f1 for item in evaluations]),
+        bootstrap=_bootstrap_summary(evaluations),
     )
 
 
@@ -499,6 +709,11 @@ def _build_clip_diagnostics(
     metrics: NoteMetrics,
     analysis_diagnostics: AnalysisDiagnosticsMetrics,
     pipeline_config: AnalysisPipelineConfig,
+    trace_stages: Sequence[PipelineTraceStage] = (),
+    tempo_bpm: float = 120.0,
+    tuning: Tuning | None = None,
+    low_confidence_threshold: float = 0.5,
+    solver_config: SolverConfig | None = None,
 ) -> ClipDiagnostics:
     tolerance_metrics = []
     for tolerance_ms in DIAGNOSTIC_ONSET_TOLERANCES_MS:
@@ -542,6 +757,38 @@ def _build_clip_diagnostics(
         )
         for candidate in analysis_diagnostics.grid_selection.candidates
     )
+    resolved_tuning = tuning or default_tuning()
+    position_oracle = _build_position_oracle(
+        truth_notes,
+        tuning=resolved_tuning,
+        tempo_bpm=tempo_bpm,
+        low_confidence_threshold=low_confidence_threshold,
+        solver_config=solver_config,
+    )
+    position_valid_alternatives = sum(
+        1
+        for pair in matching.matches
+        if detected_notes[pair.detected_index].position != truth_notes[pair.truth_index].position
+        and _is_playable_position(
+            detected_notes[pair.detected_index].position,
+            truth_notes[pair.truth_index].pitch,
+            resolved_tuning,
+        )
+    )
+    false_negatives = _build_missed_note_diagnostics(
+        truth_notes,
+        detected_notes,
+        matching=matching,
+        trace_stages=trace_stages,
+        tempo_bpm=tempo_bpm,
+    )
+    false_positives = _build_false_positive_diagnostics(
+        truth_notes,
+        detected_notes,
+        matching=matching,
+        pipeline_config=pipeline_config,
+    )
+    repeat_buckets = _build_repeat_bucket_metrics(truth_notes, matched_truth_indices)
     return ClipDiagnostics(
         onset_tolerances=tuple(tolerance_metrics),
         repeat_truth=len(repeat_indices),
@@ -559,6 +806,292 @@ def _build_clip_diagnostics(
             unpositioned_notes=counts.unpositionedNotes,
             grid_candidates=grid_candidates,
         ),
+        false_negatives=false_negatives,
+        false_positives=false_positives,
+        position_oracle=position_oracle,
+        position_valid_alternatives=position_valid_alternatives,
+        confidence_calibration=_confidence_calibration(detected_notes, matching),
+        repeat_buckets=repeat_buckets,
+    )
+
+
+def _build_position_oracle(
+    truth_notes: Sequence[GroundTruthNote],
+    *,
+    tuning: Tuning,
+    tempo_bpm: float,
+    low_confidence_threshold: float,
+    solver_config: SolverConfig | None,
+) -> PositionOracleMetrics:
+    notes: list[ProjectNote] = []
+    beats_per_second = tempo_bpm / 60.0
+    for index, truth in enumerate(truth_notes):
+        start_beat = truth.start_seconds * beats_per_second
+        duration_beats = max((truth.end_seconds - truth.start_seconds) * beats_per_second, 1e-6)
+        notes.append(
+            ProjectNote(
+                id=f"oracle-note-{index}",
+                pitch=truth.pitch,
+                startBeat=start_beat,
+                durationBeats=duration_beats,
+                velocity=100,
+                confidence=1.0,
+                source="detected",
+            )
+        )
+    solved = solve_positions(
+        notes,
+        tuning,
+        low_confidence_threshold,
+        tempo_bpm,
+        solver_config,
+    )
+    positions_by_id = {note.id: note.position for note in solved}
+    exact = 0
+    valid_alternatives = 0
+    unpositioned = 0
+    for truth, oracle_note in zip(truth_notes, notes, strict=True):
+        position = positions_by_id.get(oracle_note.id)
+        if position is None:
+            unpositioned += 1
+        elif position.string == truth.position.string and position.fret == truth.position.fret:
+            exact += 1
+        else:
+            valid_alternatives += 1
+    return PositionOracleMetrics(
+        truth_notes=len(truth_notes),
+        solver_exact=exact,
+        solver_valid_alternatives=valid_alternatives,
+        solver_unpositioned=unpositioned,
+        solver_accuracy=_ratio(exact, len(truth_notes)),
+    )
+
+
+def _is_playable_position(
+    position: Position | None,
+    pitch: int,
+    tuning: Tuning,
+) -> bool:
+    if position is None:
+        return False
+    return any(
+        tuning_string.string == position.string
+        and tuning_string.openPitch + position.fret == pitch
+        and 0 <= position.fret <= 24
+        for tuning_string in tuning.strings
+    )
+
+
+def _stage_notes_as_detected(
+    stage: PipelineTraceStage,
+    *,
+    tempo_bpm: float,
+) -> list[DetectedNote]:
+    seconds_per_beat = 60.0 / tempo_bpm
+    converted: list[DetectedNote] = []
+    for item in stage.notes:
+        if isinstance(item, ProjectNote):
+            converted.append(
+                DetectedNote(
+                    pitch=item.pitch,
+                    start_seconds=item.startBeat * seconds_per_beat,
+                    end_seconds=(item.startBeat + item.durationBeats) * seconds_per_beat,
+                    position=(
+                        Position(string=item.position.string, fret=item.position.fret)
+                        if item.position is not None
+                        else None
+                    ),
+                    confidence=item.confidence,
+                )
+            )
+        elif isinstance(item, TranscribedNote):
+            converted.append(
+                DetectedNote(
+                    pitch=item.pitch,
+                    start_seconds=item.start_seconds,
+                    end_seconds=item.end_seconds,
+                    position=None,
+                    confidence=item.confidence,
+                )
+            )
+    return converted
+
+
+_STAGE_REMOVAL_LABELS = {
+    "after_onset_refinement": "onset_refinement",
+    "after_harmonic_suppression": "harmonic_suppression",
+    "after_merging": "merging",
+    "after_confidence_gate": "confidence_gate",
+    "after_normalization": "normalization",
+    "final_positioned": "positioning",
+}
+
+
+def _build_missed_note_diagnostics(
+    truth_notes: Sequence[GroundTruthNote],
+    detected_notes: Sequence[DetectedNote],
+    *,
+    matching: NoteMatching,
+    trace_stages: Sequence[PipelineTraceStage],
+    tempo_bpm: float,
+) -> tuple[MissedNoteDiagnostic, ...]:
+    staged_notes = [
+        (stage.stage, _stage_notes_as_detected(stage, tempo_bpm=tempo_bpm))
+        for stage in trace_stages
+    ]
+    diagnostics: list[MissedNoteDiagnostic] = []
+    for truth_index in matching.misses:
+        truth = truth_notes[truth_index]
+        last_stage_name: str | None = None
+        last_stage_index = -1
+        for stage_index, (stage_name, notes) in enumerate(staged_notes):
+            stage_match = match_notes([truth], notes)
+            if not stage_match.matches:
+                continue
+            last_stage_name = stage_name
+            last_stage_index = stage_index
+        removed_by: str | None = None
+        category: str
+        if last_stage_name is None:
+            raw_notes = staged_notes[0][1] if staged_notes else detected_notes
+            if any(
+                note.pitch == truth.pitch
+                and abs(note.start_seconds - truth.start_seconds)
+                <= REPEAT_SAME_PITCH_WINDOW_SECONDS
+                for note in raw_notes
+            ):
+                category = "onset_outside_tolerance"
+            else:
+                category = "not_decoded"
+        elif last_stage_index == len(staged_notes) - 1:
+            category = "final_mismatch"
+        else:
+            next_stage = staged_notes[last_stage_index + 1][0]
+            removed_by = _STAGE_REMOVAL_LABELS.get(next_stage, next_stage)
+            category = f"removed_by_{removed_by}"
+        diagnostics.append(
+            MissedNoteDiagnostic(
+                truth_index=truth_index,
+                pitch=truth.pitch,
+                start_seconds=truth.start_seconds,
+                last_matched_stage=last_stage_name,
+                removed_by=removed_by,
+                category=category,
+            )
+        )
+    return tuple(diagnostics)
+
+
+def _build_false_positive_diagnostics(
+    truth_notes: Sequence[GroundTruthNote],
+    detected_notes: Sequence[DetectedNote],
+    *,
+    matching: NoteMatching,
+    pipeline_config: AnalysisPipelineConfig,
+) -> tuple[FalsePositiveDiagnostic, ...]:
+    harmonic_intervals = set(pipeline_config.harmonicSuppression.intervalSemitones)
+    harmonic_window = pipeline_config.harmonicSuppression.windowMs / 1000.0
+    matched_detected_indexes = {pair.detected_index for pair in matching.matches}
+    diagnostics: list[FalsePositiveDiagnostic] = []
+    for extra_index in matching.extras:
+        extra = detected_notes[extra_index]
+        category = "other"
+        related_pitch: int | None = None
+        if any(
+            note.pitch == extra.pitch
+            and abs(note.start_seconds - extra.start_seconds) <= ONSET_TOLERANCE_SECONDS
+            for note in truth_notes
+        ):
+            category = "duplicate_pitch_fragment"
+            related_pitch = extra.pitch
+        elif any(
+            note.pitch == extra.pitch
+            and abs(note.start_seconds - extra.start_seconds) <= REPEAT_SAME_PITCH_WINDOW_SECONDS
+            for note in truth_notes
+        ):
+            category = "onset_outside_tolerance"
+            related_pitch = extra.pitch
+        else:
+            other_indexes = [index for index in range(len(detected_notes)) if index != extra_index]
+            preferred_indexes = [
+                index for index in other_indexes if index in matched_detected_indexes
+            ]
+            for candidate_parent in preferred_indexes + [
+                index for index in other_indexes if index not in matched_detected_indexes
+            ]:
+                parent = detected_notes[candidate_parent]
+                active_during_extra = (
+                    abs(parent.start_seconds - extra.start_seconds) <= harmonic_window
+                    or parent.start_seconds <= extra.start_seconds <= parent.end_seconds
+                )
+                if not active_during_extra:
+                    continue
+                if extra.pitch > parent.pitch and extra.pitch - parent.pitch in harmonic_intervals:
+                    category = "harmonic"
+                    related_pitch = parent.pitch
+                    break
+                if parent.pitch > extra.pitch and parent.pitch - extra.pitch in harmonic_intervals:
+                    category = "subharmonic"
+                    related_pitch = parent.pitch
+                    break
+        if category == "other":
+            nearby_truth = [
+                note
+                for note in truth_notes
+                if abs(note.pitch - extra.pitch) <= NEARBY_PITCH_SEMITONES
+                and abs(note.start_seconds - extra.start_seconds) <= NEARBY_ONSET_SECONDS
+            ]
+            if nearby_truth:
+                category = "pitch_confusion"
+                related_pitch = min(
+                    nearby_truth,
+                    key=lambda note: (
+                        abs(note.pitch - extra.pitch),
+                        abs(note.start_seconds - extra.start_seconds),
+                    ),
+                ).pitch
+        diagnostics.append(
+            FalsePositiveDiagnostic(
+                detected_index=extra_index,
+                pitch=extra.pitch,
+                start_seconds=extra.start_seconds,
+                confidence=extra.confidence,
+                category=category,
+                related_pitch=related_pitch,
+            )
+        )
+    return tuple(diagnostics)
+
+
+def _confidence_calibration(
+    detected_notes: Sequence[DetectedNote],
+    matching: NoteMatching,
+) -> ConfidenceCalibrationMetrics | None:
+    matched_indexes = {pair.detected_index for pair in matching.matches}
+    observations = [
+        (note.confidence, 1.0 if index in matched_indexes else 0.0)
+        for index, note in enumerate(detected_notes)
+        if note.confidence is not None
+    ]
+    if not observations:
+        return None
+    brier = statistics.fmean((confidence - outcome) ** 2 for confidence, outcome in observations)
+    bins: dict[int, list[tuple[float, float]]] = {}
+    for confidence, outcome in observations:
+        bin_index = min(
+            int(confidence * CONFIDENCE_BIN_COUNT),
+            CONFIDENCE_BIN_COUNT - 1,
+        )
+        bins.setdefault(bin_index, []).append((confidence, outcome))
+    ece = 0.0
+    for entries in bins.values():
+        average_confidence = statistics.fmean(item[0] for item in entries)
+        average_outcome = statistics.fmean(item[1] for item in entries)
+        ece += len(entries) / len(observations) * abs(average_outcome - average_confidence)
+    return ConfidenceCalibrationMetrics(
+        evaluated=len(observations),
+        ece=ece,
+        brier=brier,
     )
 
 
@@ -574,6 +1107,40 @@ def _repeat_truth_indices(truth: Sequence[GroundTruthNote]) -> set[int]:
                 repeat_indices.add(index)
                 repeat_indices.add(previous_index)
     return repeat_indices
+
+
+def _build_repeat_bucket_metrics(
+    truth: Sequence[GroundTruthNote],
+    matched_truth_indices: set[int],
+) -> tuple[RepeatBucketMetrics, ...]:
+    counts = {"under_100ms": [0, 0], "100_to_249ms": [0, 0], "250ms_and_over": [0, 0]}
+    for index, note in enumerate(truth):
+        spacings = [
+            note.start_seconds - previous.start_seconds
+            for previous_index, previous in enumerate(truth[:index])
+            if previous.pitch == note.pitch and note.start_seconds > previous.start_seconds
+        ]
+        if not spacings:
+            continue
+        spacing = min(spacings)
+        if spacing < 0.1:
+            label = "under_100ms"
+        elif spacing < REPEAT_MAX_SPACING_SECONDS:
+            label = "100_to_249ms"
+        else:
+            label = "250ms_and_over"
+        counts[label][0] += 1
+        if index in matched_truth_indices:
+            counts[label][1] += 1
+    return tuple(
+        RepeatBucketMetrics(
+            label=label,
+            truth=values[0],
+            matched=values[1],
+            recall=_ratio(values[1], values[0]),
+        )
+        for label, values in counts.items()
+    )
 
 
 def _duplicate_pitch_truth_count(truth: Sequence[GroundTruthNote]) -> int:
@@ -607,6 +1174,7 @@ def evaluate_clip(
     resolved_analysis_settings = analysis_settings or AnalysisSettings()
     resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
     tempo = resolved_tempo_detector(audio_path)
+    trace_stages: list[PipelineTraceStage] = []
     notes, _measures, quantization, analysis_diagnostics = analyze_transcription(
         audio_path,
         resolved_transcriber,
@@ -617,6 +1185,7 @@ def evaluate_clip(
         QuantizationSettings(enabled=True),
         resolved_pipeline_config,
         include_diagnostics=True,
+        trace_stages=trace_stages,
     )
     seconds_per_beat = 60.0 / tempo.bpm
     detected_notes = [
@@ -629,6 +1198,7 @@ def evaluate_clip(
                 if note.position is not None
                 else None
             ),
+            confidence=note.confidence,
         )
         for note in notes
     ]
@@ -640,6 +1210,11 @@ def evaluate_clip(
         metrics=metrics,
         analysis_diagnostics=analysis_diagnostics,
         pipeline_config=resolved_pipeline_config,
+        trace_stages=trace_stages,
+        tempo_bpm=tempo.bpm,
+        tuning=clip.tuning or default_tuning(),
+        low_confidence_threshold=resolved_analysis_settings.lowConfidenceThreshold,
+        solver_config=resolved_pipeline_config.solver,
     )
     return ClipEvaluation(
         clip_id=clip.id,
@@ -658,8 +1233,9 @@ def evaluate_manifest(
     tempo_detector: TempoDetector | None = None,
     analysis_settings: AnalysisSettings | None = None,
     pipeline_config: AnalysisPipelineConfig | None = None,
+    allow_long_audio: bool = False,
 ) -> EvaluationReport:
-    dataset = load_fixtures(manifest_path)
+    dataset = load_fixtures(manifest_path, allow_long_audio=allow_long_audio)
     resolved_transcriber = transcriber
     if resolved_transcriber is None and dataset.clips:
         resolved_transcriber = BasicPitchTranscriber()
@@ -697,6 +1273,7 @@ class DetectedNote:
     start_seconds: float
     end_seconds: float
     position: Position | None
+    confidence: float | None = None
 
 
 @dataclass(frozen=True)
