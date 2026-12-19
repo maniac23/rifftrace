@@ -1,0 +1,634 @@
+from __future__ import annotations
+
+import json
+import math
+import struct
+import wave
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from scripts.accuracy import (
+    ClipEvaluation,
+    DetectedNote,
+    FixtureManifest,
+    FixtureValidationError,
+    GroundTruthNote,
+    NoteMetrics,
+    aggregate_evaluations,
+    evaluate_clip,
+    evaluate_manifest,
+    evaluate_notes,
+    load_fixtures,
+    match_notes,
+)
+from tests.conftest import FixtureTranscriber, fake_tempo_detector, transcribed_note
+
+
+def _truth(
+    pitch: int,
+    start: float,
+    *,
+    string: int = 1,
+    fret: int = 0,
+) -> GroundTruthNote:
+    return GroundTruthNote(
+        pitch=pitch,
+        start_seconds=start,
+        end_seconds=start + 0.2,
+        string=string,
+        fret=fret,
+    )
+
+
+def _detected(
+    pitch: int,
+    start: float,
+    position: tuple[int, int] | None = (1, 0),
+) -> DetectedNote:
+    return DetectedNote(
+        pitch=pitch,
+        start_seconds=start,
+        end_seconds=start + 0.2,
+        position=position,
+    )
+
+
+def test_match_notes_requires_exact_pitch_and_onset_within_fifty_ms():
+    truth = [_truth(60, 1.0), _truth(64, 2.0), _truth(67, 3.0)]
+    detected = [
+        _detected(60, 1.05),
+        _detected(63, 2.0),
+        _detected(67, 3.0501),
+    ]
+
+    matching = match_notes(truth, detected)
+
+    assert [(pair.truth_index, pair.detected_index) for pair in matching.matches] == [(0, 0)]
+    assert matching.misses == (1, 2)
+    assert matching.extras == (1, 2)
+
+
+def test_match_notes_is_one_to_one_and_finds_maximum_cardinality():
+    truth = [_truth(60, 0.0), _truth(60, 0.06)]
+    detected = [_detected(60, 0.04), _detected(60, 0.08)]
+
+    matching = match_notes(truth, detected)
+
+    assert len(matching.matches) == 2
+    assert sorted(pair.truth_index for pair in matching.matches) == [0, 1]
+    assert sorted(pair.detected_index for pair in matching.matches) == [0, 1]
+    assert matching.misses == ()
+    assert matching.extras == ()
+
+
+def test_match_notes_never_reuses_one_detection_for_duplicate_truth_notes():
+    truth = [_truth(60, 1.0), _truth(60, 1.02)]
+    detected = [_detected(60, 1.01)]
+
+    matching = match_notes(truth, detected)
+
+    assert len(matching.matches) == 1
+    assert len(matching.misses) == 1
+    assert matching.extras == ()
+
+
+def test_evaluate_notes_reports_precision_recall_f1_and_exact_fingering():
+    truth = [
+        _truth(60, 1.0, string=1, fret=0),
+        _truth(64, 2.0, string=2, fret=3),
+        _truth(67, 3.0, string=3, fret=5),
+    ]
+    detected = [
+        _detected(60, 1.05, (1, 0)),
+        _detected(64, 2.0, (3, 3)),
+        _detected(72, 3.0, (4, 13)),
+    ]
+
+    metrics = evaluate_notes(truth, detected)
+
+    assert metrics.true_positives == 2
+    assert metrics.false_positives == 1
+    assert metrics.false_negatives == 1
+    assert metrics.precision == pytest.approx(2 / 3)
+    assert metrics.recall == pytest.approx(2 / 3)
+    assert metrics.f1 == pytest.approx(2 / 3)
+    assert metrics.fingering_correct == 1
+    assert metrics.fingering_matched == 2
+    assert metrics.fingering_accuracy == pytest.approx(0.5)
+
+
+def test_evaluate_notes_handles_no_matches_without_division_errors():
+    truth = [_truth(60, 1.0)]
+    detected = [_detected(64, 1.0)]
+
+    metrics = evaluate_notes(truth, detected)
+
+    assert (metrics.true_positives, metrics.false_positives, metrics.false_negatives) == (0, 1, 1)
+    assert metrics.precision == 0.0
+    assert metrics.recall == 0.0
+    assert metrics.f1 == 0.0
+    assert metrics.fingering_correct == 0
+    assert metrics.fingering_matched == 0
+    assert metrics.fingering_accuracy == 0.0
+
+
+def test_evaluate_notes_treats_missing_position_as_incorrect_fingering():
+    truth = [_truth(60, 1.0, string=1, fret=0)]
+    detected = [_detected(60, 1.0, position=None)]
+
+    metrics = evaluate_notes(truth, detected)
+
+    assert metrics.true_positives == 1
+    assert metrics.precision == 1.0
+    assert metrics.recall == 1.0
+    assert metrics.f1 == 1.0
+    assert metrics.fingering_correct == 0
+    assert metrics.fingering_matched == 1
+    assert metrics.fingering_accuracy == 0.0
+
+
+def _write_wav(
+    path: Path,
+    duration_seconds: float,
+    *,
+    channels: int = 1,
+    sample_rate: int = 44_100,
+    sample_width_bytes: int = 2,
+) -> None:
+    frame_count = int(round(sample_rate * duration_seconds))
+    frames = bytearray()
+    for index in range(frame_count):
+        value = int(12_000 * math.sin(2 * math.pi * 220.0 * index / sample_rate))
+        for _channel in range(channels):
+            frames.extend(struct.pack("<h", value))
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(channels)
+        wav_file.setsampwidth(sample_width_bytes)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(bytes(frames))
+
+
+def _clip_manifest(clip: dict) -> dict:
+    return {"clips": [clip]}
+
+
+def _valid_clip_payload(**overrides: object) -> dict:
+    payload: dict[str, object] = {
+        "id": "clean-riff",
+        "file": "clean-riff.wav",
+        "attribution": "Fixture author",
+        "license": "CC0-1.0",
+        "expectedGrid": "1/8",
+        "events": [
+            {
+                "pitch": 60,
+                "startSeconds": 0.5,
+                "endSeconds": 1.0,
+                "string": 2,
+                "fret": 1,
+            }
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_load_fixtures_skips_clear_when_manifest_is_absent(tmp_path: Path):
+    manifest_path = tmp_path / "missing" / "manifest.json"
+
+    dataset = load_fixtures(manifest_path)
+
+    assert dataset.clips == ()
+    assert dataset.skipped
+    assert str(manifest_path) in dataset.skipped[0]
+    assert "manifest" in dataset.skipped[0].lower()
+
+
+def test_load_fixtures_skips_clips_with_missing_wav_files(tmp_path: Path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_valid_clip_payload())),
+        encoding="utf-8",
+    )
+
+    dataset = load_fixtures(manifest_path)
+
+    assert dataset.clips == ()
+    assert any(
+        "clean-riff" in message and "clean-riff.wav" in message for message in dataset.skipped
+    )
+
+
+def test_load_fixtures_loads_valid_manifest_and_wav_metadata(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_valid_clip_payload())),
+        encoding="utf-8",
+    )
+
+    dataset = load_fixtures(manifest_path)
+
+    assert dataset.skipped == ()
+    assert len(dataset.clips) == 1
+    loaded = dataset.clips[0]
+    assert loaded.clip.id == "clean-riff"
+    assert loaded.clip.attribution == "Fixture author"
+    assert loaded.clip.license == "CC0-1.0"
+    assert loaded.clip.expectedGrid == "1/8"
+    assert loaded.clip.events[0].pitch == 60
+    assert loaded.clip.events[0].startSeconds == 0.5
+    assert loaded.clip.events[0].endSeconds == 1.0
+    assert (loaded.clip.events[0].string, loaded.clip.events[0].fret) == (2, 1)
+    assert loaded.audio_path == audio_path
+    assert loaded.duration_seconds == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize(
+    ("wav_options", "message"),
+    [
+        ({"channels": 2}, "mono"),
+        ({"sample_rate": 48_000}, "44100"),
+        ({"sample_width_bytes": 3}, "16-bit"),
+        ({"duration_seconds": 2.9}, "3-8 seconds"),
+        ({"duration_seconds": 8.1}, "3-8 seconds"),
+    ],
+)
+def test_load_fixtures_rejects_unsupported_wav_format(
+    tmp_path: Path,
+    wav_options: dict[str, object],
+    message: str,
+):
+    clip = _valid_clip_payload()
+    audio_path = tmp_path / str(clip["file"])
+    options: dict[str, object] = {"duration_seconds": 3.0} | wav_options
+    _write_wav(audio_path, **options)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(_clip_manifest(clip)), encoding="utf-8")
+
+    with pytest.raises(FixtureValidationError, match=message):
+        load_fixtures(manifest_path)
+
+
+def test_load_fixtures_rejects_manifest_missing_attribution():
+    with pytest.raises(ValidationError, match="attribution"):
+        FixtureManifest.model_validate(_clip_manifest(_valid_clip_payload(attribution="")))
+
+
+def test_fixture_manifest_requires_license_and_known_rhythmic_grid():
+    with pytest.raises(ValidationError, match="license"):
+        FixtureManifest.model_validate(_clip_manifest(_valid_clip_payload(license="")))
+    with pytest.raises(ValidationError, match="expectedGrid"):
+        FixtureManifest.model_validate(_clip_manifest(_valid_clip_payload(expectedGrid="1/4")))
+
+
+@pytest.mark.parametrize(
+    "event_override",
+    [
+        {"pitch": 128},
+        {"startSeconds": -1},
+        {"endSeconds": 0.5},
+        {"string": 0},
+        {"fret": 25},
+        {"fret": True},
+    ],
+)
+def test_fixture_manifest_validates_ground_truth_event_fields(event_override: dict):
+    event = {
+        "pitch": 60,
+        "startSeconds": 0.5,
+        "endSeconds": 1.0,
+        "string": 2,
+        "fret": 1,
+    } | event_override
+    with pytest.raises(ValidationError):
+        FixtureManifest.model_validate(_clip_manifest(_valid_clip_payload(events=[event])))
+
+
+def test_fixture_manifest_rejects_unknown_fields_and_duplicate_clip_ids():
+    with pytest.raises(ValidationError):
+        FixtureManifest.model_validate(_clip_manifest(_valid_clip_payload(unexpectedField=True)))
+    first = _valid_clip_payload()
+    second = _valid_clip_payload(file="other.wav")
+    with pytest.raises(ValidationError, match="unique"):
+        FixtureManifest.model_validate({"clips": [first, second]})
+
+
+def test_load_fixtures_wraps_invalid_manifest_json(tmp_path: Path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(FixtureValidationError, match="manifest"):
+        load_fixtures(manifest_path)
+
+
+def test_load_fixtures_skips_empty_manifest(tmp_path: Path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text('{"clips": []}', encoding="utf-8")
+
+    dataset = load_fixtures(manifest_path)
+
+    assert dataset.clips == ()
+    assert "no clips" in dataset.skipped[0]
+
+
+def _manifest_clip(expected_grid: str = "1/8", *, clip_id: str = "clean-riff") -> dict:
+    return _valid_clip_payload(
+        id=clip_id,
+        expectedGrid=expected_grid,
+        events=[
+            {
+                "pitch": 60,
+                "startSeconds": 0.5,
+                "endSeconds": 1.0,
+                "string": 2,
+                "fret": 1,
+            },
+            {
+                "pitch": 64,
+                "startSeconds": 1.5,
+                "endSeconds": 2.0,
+                "string": 1,
+                "fret": 0,
+            },
+        ],
+    )
+
+
+def test_evaluate_clip_runs_real_analysis_pipeline_and_reports_metrics(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(_clip_manifest(_manifest_clip())).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 1.0),
+            transcribed_note(64, 1.5, 2.0),
+        ]
+    )
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    assert evaluation.clip_id == "clean-riff"
+    assert evaluation.expected_grid == "1/8"
+    assert evaluation.actual_grid == "1/8"
+    assert evaluation.grid_correct is True
+    assert evaluation.duration_seconds == pytest.approx(3.0)
+    assert evaluation.metrics.true_positives == 2
+    assert evaluation.metrics.false_positives == 0
+    assert evaluation.metrics.false_negatives == 0
+    assert evaluation.metrics.precision == 1.0
+    assert evaluation.metrics.recall == 1.0
+    assert evaluation.metrics.f1 == 1.0
+    assert evaluation.metrics.fingering_accuracy == 1.0
+    assert len(transcriber.calls) == 1
+    assert transcriber.calls[0].existed is True
+
+
+def test_evaluate_clip_reports_grid_mismatch(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(_clip_manifest(_manifest_clip("1/16"))).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 1.0),
+            transcribed_note(64, 1.5, 2.0),
+        ]
+    )
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    assert evaluation.actual_grid == "1/8"
+    assert evaluation.expected_grid == "1/16"
+    assert evaluation.grid_correct is False
+    assert evaluation.metrics.f1 == 1.0
+
+
+def test_evaluate_manifest_aggregates_per_clip_and_grid_accuracy(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "clips": [
+                    _manifest_clip("1/8", clip_id="clean-riff-a"),
+                    _manifest_clip("1/16", clip_id="clean-riff-b"),
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(60, 0.5, 1.0),
+            transcribed_note(64, 1.5, 2.0),
+        ]
+    )
+
+    report = evaluate_manifest(
+        manifest_path,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    assert report.skipped == ()
+    assert [clip.clip_id for clip in report.clips] == ["clean-riff-a", "clean-riff-b"]
+    assert [clip.grid_correct for clip in report.clips] == [True, False]
+    assert report.aggregate is not None
+    assert report.aggregate.clip_count == 2
+    assert report.aggregate.true_positives == 4
+    assert report.aggregate.false_positives == 0
+    assert report.aggregate.false_negatives == 0
+    assert report.aggregate.precision == 1.0
+    assert report.aggregate.recall == 1.0
+    assert report.aggregate.f1 == 1.0
+    assert report.aggregate.grid_correct == 1
+    assert report.aggregate.grid_accuracy == pytest.approx(0.5)
+    assert len(transcriber.calls) == 2
+
+
+def test_evaluate_manifest_skips_when_clip_audio_is_absent(tmp_path: Path):
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_manifest_clip())),
+        encoding="utf-8",
+    )
+
+    report = evaluate_manifest(manifest_path)
+
+    assert report.clips == ()
+    assert report.aggregate is None
+    assert any("clean-riff" in message for message in report.skipped)
+
+
+def test_aggregate_evaluations_pools_counts_and_recomputes_metrics():
+    evaluations = [
+        ClipEvaluation(
+            clip_id="a",
+            duration_seconds=3.0,
+            expected_grid="1/8",
+            actual_grid="1/8",
+            metrics=NoteMetrics(
+                true_positives=2,
+                false_positives=1,
+                false_negatives=0,
+                precision=2 / 3,
+                recall=1.0,
+                f1=0.8,
+                fingering_correct=1,
+                fingering_matched=2,
+                fingering_accuracy=0.5,
+            ),
+        ),
+        ClipEvaluation(
+            clip_id="b",
+            duration_seconds=4.0,
+            expected_grid="1/16",
+            actual_grid="1/8",
+            metrics=NoteMetrics(
+                true_positives=1,
+                false_positives=0,
+                false_negatives=2,
+                precision=1.0,
+                recall=1 / 3,
+                f1=0.5,
+                fingering_correct=1,
+                fingering_matched=1,
+                fingering_accuracy=1.0,
+            ),
+        ),
+    ]
+
+    aggregate = aggregate_evaluations(evaluations)
+
+    assert aggregate.clip_count == 2
+    assert (aggregate.true_positives, aggregate.false_positives, aggregate.false_negatives) == (
+        3,
+        1,
+        2,
+    )
+    assert aggregate.precision == pytest.approx(0.75)
+    assert aggregate.recall == pytest.approx(0.6)
+    assert aggregate.f1 == pytest.approx(2 / 3)
+    assert aggregate.fingering_correct == 2
+    assert aggregate.fingering_matched == 3
+    assert aggregate.fingering_accuracy == pytest.approx(2 / 3)
+    assert aggregate.grid_correct == 1
+    assert aggregate.grid_accuracy == pytest.approx(0.5)
+
+
+def test_evaluate_accuracy_cli_reports_clear_skip_without_failing(tmp_path: Path, capsys):
+    from scripts.evaluate_accuracy import main
+
+    missing_manifest = tmp_path / "absent" / "manifest.json"
+
+    exit_code = main(["--manifest", str(missing_manifest)])
+
+    output = capsys.readouterr()
+    assert exit_code == 0
+    assert "SKIP" in output.out
+    assert str(missing_manifest) in output.out
+
+
+def test_evaluate_accuracy_cli_runs_default_runner_and_emits_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+):
+    from scripts.evaluate_accuracy import main
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_manifest_clip())),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "scripts.accuracy.BasicPitchTranscriber",
+        lambda: FixtureTranscriber(
+            events=[
+                transcribed_note(60, 0.5, 1.0),
+                transcribed_note(64, 1.5, 2.0),
+            ]
+        ),
+    )
+    monkeypatch.setattr("scripts.accuracy.detect_tempo", fake_tempo_detector)
+
+    exit_code = main(["--manifest", str(manifest_path), "--json"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    payload = json.loads(captured.out)
+    assert payload["manifest"] == str(manifest_path)
+    assert payload["skipped"] == []
+    assert payload["aggregate"]["clipCount"] == 1
+    assert payload["aggregate"]["noteF1"] == 1.0
+    assert payload["aggregate"]["gridAccuracy"] == 1.0
+    assert payload["clips"][0]["id"] == "clean-riff"
+    assert payload["clips"][0]["gridCorrect"] is True
+
+
+def test_evaluate_accuracy_cli_prints_per_clip_and_aggregate_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys,
+):
+    from scripts.evaluate_accuracy import main
+
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(_clip_manifest(_manifest_clip())),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "scripts.accuracy.BasicPitchTranscriber",
+        lambda: FixtureTranscriber(
+            events=[
+                transcribed_note(60, 0.5, 1.0),
+                transcribed_note(64, 1.5, 2.0),
+            ]
+        ),
+    )
+    monkeypatch.setattr("scripts.accuracy.detect_tempo", fake_tempo_detector)
+
+    exit_code = main(["--manifest", str(manifest_path)])
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "clean-riff" in output
+    assert "1/8" in output
+    assert "F1" in output
+    assert "Fingering" in output
+    assert "Grid" in output
+    assert "Aggregate" in output
+
+
+def test_evaluate_accuracy_cli_returns_nonzero_for_invalid_manifest(tmp_path: Path, capsys):
+    from scripts.evaluate_accuracy import main
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text("{not json", encoding="utf-8")
+
+    exit_code = main(["--manifest", str(manifest_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ""
+    assert "ERROR:" in captured.err

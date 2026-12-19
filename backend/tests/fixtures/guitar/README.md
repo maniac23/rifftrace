@@ -1,0 +1,134 @@
+# Real-guitar accuracy fixtures
+
+This directory is the fixture area for the Stage 5 accuracy report. Real clean and
+high-gain distorted guitar riffs can be added here without code changes. The report is an
+objective regression signal, not a production SLA: a small fixture set cannot guarantee
+generalization across amps, pickups, playing styles, or recording chains.
+
+No real recordings are bundled by default. When `manifest.json` or its referenced audio files
+are absent, the evaluation script prints a clear `SKIP:` message and exits `0` rather than
+failing.
+
+## Fixture format
+
+Add `manifest.json` in this directory and place the referenced WAV files beside it (or in a
+relative subdirectory):
+
+```json
+{
+  "clips": [
+    {
+      "id": "clean-e-minor",
+      "file": "clean-e-minor.wav",
+      "attribution": "Recorded by Jane Doe for RiffTrace; no edits",
+      "license": "CC0-1.0",
+      "expectedGrid": "1/8",
+      "events": [
+        {
+          "pitch": 40,
+          "startSeconds": 0.25,
+          "endSeconds": 0.7,
+          "string": 6,
+          "fret": 0
+        }
+      ]
+    }
+  ]
+}
+```
+
+Each WAV must be:
+
+- mono (`1` channel);
+- `44.1 kHz` sample rate;
+- 16-bit PCM;
+- `3–8` seconds long.
+
+Manifest fields:
+
+- `id`: required nonblank, unique clip identifier.
+- `file`: required relative path to a `.wav` file inside this fixture directory. Absolute
+  paths and `..` traversal are rejected.
+- `attribution`: required nonblank recording attribution (recorder/performer/source and any
+  edits).
+- `license`: required nonblank license or permission statement.
+- `expectedGrid`: required expected Rhythmic Grid, one of `1/8`, `1/16`, `1/8T`, or `1/16T`.
+- `events`: required non-empty ground-truth list. Each event requires:
+  - `pitch`: MIDI pitch `0–127`;
+  - `startSeconds`: start time in the source audio, `>= 0`;
+  - `endSeconds`: end time in the source audio, greater than `startSeconds`;
+  - `string`: guitar string `1–6` (`1` is the thinnest/highest string);
+  - `fret`: fret `0–24`.
+
+Times are performance times in the source audio, not quantized beats. Additional fields are
+rejected with a validation error.
+
+## Licensing and attribution
+
+Only add recordings you created or otherwise have the explicit right to redistribute. Do not
+add unlicensed recordings, commercial music, or material whose license forbids redistribution.
+
+Every clip must document its attribution and license in the manifest. Use a permissive or
+user-granted license such as `CC0-1.0`, `CC-BY-4.0`, or `User-owned / used with permission`.
+For attribution-required licenses, record the creator, source, license, and any changes in the
+`attribution` and `license` fields. Keep attribution with the audio; removing or replacing a
+clip should also remove its manifest entry. Ground-truth events should be labeled against the
+same source audio and reviewed for pitch, onset, string, and fret accuracy.
+
+A practical target set is about four short riffs covering clean and high-gain distorted
+recordings, but any valid manifest with one or more clips is evaluated.
+
+## Metrics
+
+The report runs the real analysis pipeline (`BasicPitchTranscriber` + `detect_tempo` +
+`analyze_transcription` with standard tuning and quantization grid selection enabled) against
+each clip:
+
+- **Note matching**: predicted Notes are converted back to source-audio seconds. A predicted
+  Note matches a ground-truth event only when the MIDI pitch is exact and the onset difference
+  is within `±50 ms` (`|detected start - expected startSeconds| <= 0.050`). Matching is
+  one-to-one and maximum-cardinality, so one prediction cannot satisfy two events. Matched
+  pairs are true positives; unmatched predictions are false positives; unmatched ground-truth
+  events are false negatives.
+- **Note precision / recall / F1**: computed from those true-positive, false-positive, and
+  false-negative counts. An undefined ratio with a zero denominator is reported as `0.0`.
+- **Fingering accuracy**: among matched Notes (`true positives`), the fraction whose predicted
+  `(string, fret)` equals the ground-truth `(string, fret)` exactly. Missing positions count as
+  incorrect.
+- **Grid accuracy**: per clip, the analysis-selected Rhythmic Grid must equal `expectedGrid`
+  exactly. Aggregate grid accuracy is the fraction of clips that match.
+- **Aggregate**: Note counts are pooled across clips and precision/recall/F1 are recomputed
+  from the pooled counts (micro-average). Fingering accuracy pools exact/correct matched Notes.
+  Grid accuracy is averaged per clip.
+
+`truePositives`/`falsePositives`/`falseNegatives`, exact-fingering counts, and grid counts are
+reported alongside the ratios for each clip and in aggregate.
+
+## Running the report
+
+From the repository root:
+
+```bash
+cd backend
+uv run python scripts/evaluate_accuracy.py
+```
+
+The script defaults to `backend/tests/fixtures/guitar/manifest.json`. Options:
+
+```bash
+# Machine-readable JSON (includes per-clip metrics, skipped clips, and aggregate)
+uv run python scripts/evaluate_accuracy.py --json
+
+# Evaluate another manifest
+uv run python scripts/evaluate_accuracy.py --manifest /path/to/manifest.json
+```
+
+Exit behavior:
+
+- Missing/empty manifest or no usable clip audio: prints `SKIP:` and exits `0`.
+- Invalid manifest or invalid WAV format/duration: prints `ERROR:` and exits `1`.
+
+The report is standalone and report-only: it is not collected by pytest and is not part of
+`./scripts/check` or `./scripts/check-e2e`. Synthetic fixture tests in
+`backend/tests/test_accuracy.py` validate manifest formatting, matching, metrics, mismatch
+edge cases, and report output deterministically with fake transcriber/tempo services.

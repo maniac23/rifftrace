@@ -43,6 +43,21 @@ git config core.hooksPath .githooks
 
 The pre-commit hook runs `./scripts/check`; the pre-push hook runs `./scripts/check-e2e`.
 
+### Accuracy evaluation report (manual, report-only)
+
+Real-guitar accuracy fixtures live in
+[`backend/tests/fixtures/guitar/`](backend/tests/fixtures/guitar/README.md), including the
+manifest format and licensing/attribution rules. Run the standalone report with:
+
+```bash
+cd backend
+uv run python scripts/evaluate_accuracy.py
+```
+
+Add `--json` for machine-readable output or `--manifest <path>` for another manifest. When
+real fixtures are absent, the report prints `SKIP:` and exits `0`. It is not part of
+`./scripts/check` or `./scripts/check-e2e`.
+
 ## Documentation
 
 - [Product spec](docs/product-spec.md)
@@ -53,5 +68,6 @@ The pre-commit hook runs `./scripts/check`; the pre-push hook runs `./scripts/ch
 - [Data model & recalculation rules](docs/data-model.md)
 - [Domain glossary](GLOSSARY.md)
 - [Decision records](docs/adr/)
+- [Accuracy fixture format and report](backend/tests/fixtures/guitar/README.md)
 - [Coding standards](CODING_STANDARDS.md)
 - [Agent configuration](docs/agents/)

@@ -154,8 +154,8 @@ The MVP is a local-first, single-user web application.
 - Analysis runs without blocking the FastAPI event loop (worker thread), synchronously within the create/analyze request.
 - API contracts are typed in backend Pydantic models and mirrored on the frontend with Zod.
 - Design system meets WCAG 2.2 AA, dark default + light, color + icon + label flags.
-- Backend tests use small synthetic audio fixtures plus a small checked-in set of short permissively/user-licensed real clean and high-gain distorted guitar riffs with ground-truth note JSON (pitch/start/end and optional string/fret), and an eval script reporting precision/recall/F1, grid accuracy, and fingering accuracy; export tests validate each generated format, tuplets, bends, and the single-voice projection.
-- Diagnostics and evaluation must make accuracy changes objectively measurable; checked-in real clips are user-provided with attribution/license notes under `backend/tests/fixtures/guitar/`.
+- Backend tests use small synthetic audio fixtures plus a small checked-in set of short permissively/user-licensed real clean and high-gain distorted guitar riffs with a manifest (attribution, license, expected grid) and ground-truth events (pitch, start/end seconds, string, fret), and an eval script reporting precision/recall/F1, grid accuracy, and fingering accuracy; export tests validate each generated format, tuplets, bends, and the single-voice projection.
+- Diagnostics and evaluation must make accuracy changes objectively measurable; checked-in real clips are user-provided with attribution/license manifest notes under `backend/tests/fixtures/guitar/` (see that directory's `README.md`).
 
 ## 6. Acceptance criteria
 
