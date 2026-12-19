@@ -293,6 +293,38 @@ describe('projectToAlphaTex projection', () => {
     expect(beatsByBar(score)[0]![0]!.notes).toHaveLength(2)
   })
 
+  it('renders trimmed same-string durations as sequential attacks in the editor score', () => {
+    const project = makeProject({
+      quantization: { enabled: true, grid: '1/8' },
+      notes: [
+        makeNote({
+          id: 'trimmed',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 0.5,
+          position: makePosition(1, 0),
+        }),
+        makeNote({
+          id: 'attack',
+          pitch: 65,
+          startBeat: 0.5,
+          durationBeats: 0.5,
+          position: makePosition(1, 1),
+        }),
+      ],
+    })
+
+    const beats = beatsByBar(loadScore(projectToAlphaTex(project).tex))[0]!
+    const attacks = beats.filter((beat) => !beat.isRest)
+    expect(attacks.map((beat) => beat.playbackDuration)).toEqual([480, 480])
+    expect(
+      attacks.map((beat) => beat.notes.map((note) => [note.string, note.fret])),
+    ).toEqual([
+      [[6, 0]],
+      [[6, 1]],
+    ])
+  })
+
   it('emits explicit alphaTab bend points scaled to projected note timing', () => {
     const project = makeProject({
       notes: [

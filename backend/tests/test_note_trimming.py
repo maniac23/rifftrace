@@ -21,8 +21,9 @@ from app.models.project import (
     Tempo,
     TimeSignature,
 )
+from app.services.analysis_pipeline import SolverConfig
 from app.services.export import export_ascii_tab, export_musicxml
-from app.services.fretboard import solve_positions
+from app.services.fretboard import _conflicting_ranks, _is_trimmed_by, solve_positions
 from app.services.projection import build_notation_projection
 from app.services.tunings import default_tuning
 from tests.conftest import transcribed_note
@@ -192,6 +193,105 @@ def test_untrimmed_fractional_note_keeps_exact_duration_and_bend() -> None:
     assert solved[0].durationBeats == 0.2
     assert solved[0].bend == bend
     assert solved[0].flags == []
+
+
+def test_touching_fractional_attack_does_not_trim_or_change_duration() -> None:
+    bend = _bend([(0.0, 0.0), (0.2, 1.0)])
+    earlier = _solver_note(
+        "earlier",
+        64,
+        0.1,
+        0.2,
+        position=Position(string=1, fret=0, locked=True),
+        bend=bend,
+    )
+    later = _solver_note(
+        "later",
+        67,
+        0.3,
+        1.0,
+        position=Position(string=1, fret=3, locked=True),
+    )
+
+    solved = {note.id: note for note in solve_positions([earlier, later], STANDARD_TUNING, 0.8)}
+
+    assert solved["earlier"].durationBeats == 0.2
+    assert solved["earlier"].bend == bend
+    assert solved["earlier"].startBeat == 0.1
+    assert solved["earlier"].flags == []
+    assert solved["later"].durationBeats == 1.0
+    assert solved["later"].flags == []
+
+
+def test_negative_span_cannot_trim_and_remains_string_overlap() -> None:
+    earlier = _solver_note(
+        "earlier",
+        41,
+        1.0,
+        2.0,
+        position=Position(string=6, fret=1, locked=True),
+    )
+    later = _solver_note(
+        "later",
+        40,
+        0.5,
+        1.0,
+        position=Position(string=6, fret=0, locked=True),
+    )
+
+    assert _is_trimmed_by(earlier, later.startBeat) is False
+    assert _conflicting_ranks(
+        [earlier, later],
+        [0, 1],
+        {0: (6, 1), 1: (6, 0)},
+        {0, 1},
+    ) == {1}
+
+    canonical = {note.id: note for note in solve_positions([earlier, later], STANDARD_TUNING, 0.8)}
+    assert canonical["later"].durationBeats == pytest.approx(0.5)
+    assert canonical["later"].flags == []
+    assert canonical["earlier"].durationBeats == pytest.approx(2.0)
+    assert canonical["earlier"].flags == []
+
+
+def test_active_note_trimmed_later_in_group_still_counts_for_hand_span() -> None:
+    sustained = _solver_note(
+        "sustained",
+        52,
+        0.0,
+        3.0,
+        position=Position(string=6, fret=12, locked=True),
+    )
+    open_note = _solver_note(
+        "open",
+        59,
+        1.0,
+        1.0,
+        position=Position(string=2, fret=0, locked=True),
+    )
+    attack = _solver_note("attack", 52, 1.05, 1.0)
+    config = SolverConfig(
+        fretWeight=0.0,
+        stringWeight=0.0,
+        zigzagWeight=0.0,
+        spanWeight=12.0,
+    )
+
+    solved = {
+        note.id: note
+        for note in solve_positions(
+            [attack, open_note, sustained],
+            STANDARD_TUNING,
+            0.8,
+            solver_config=config,
+        )
+    }
+
+    assert solved["sustained"].position == Position(string=6, fret=12, locked=True)
+    assert solved["sustained"].durationBeats == pytest.approx(1.05)
+    assert solved["attack"].position == Position(string=6, fret=12, locked=False)
+    assert solved["attack"].flags == []
+    assert solved["sustained"].flags == []
 
 
 def test_same_onset_same_string_conflicts_remain_flagged_and_untrimmed() -> None:
@@ -484,6 +584,8 @@ def test_quantization_rebuild_snaps_and_trims_created_overlap(
     assert before["note_a"]["position"]["string"] == 1
     assert before["note_b"]["position"]["string"] == 1
 
+    # Snapping alone would make note_a start=0.25, duration=0.5 (end=0.75)
+    # while note_b snaps to start=0.5, so the rebuild must trim note_a to 0.25.
     quantized = client.post(
         f"/api/projects/{project_id}/quantize",
         json={"enabled": True, "grid": "1/16"},

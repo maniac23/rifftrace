@@ -22,6 +22,7 @@ StateKey: TypeAlias = tuple[
 PathValue: TypeAlias = tuple[int, float, tuple[PositionTuple, ...]]
 
 _UNPOSITIONED: PositionTuple = (-1, -1)
+_BEAT_EPSILON = 1e-9
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,8 @@ def is_low_confidence_note(note: Note, threshold: float) -> bool:
 def _is_trimmed_by(note: Note, later_start: float | None) -> bool:
     return (
         later_start is not None
-        and note.startBeat < later_start < note.startBeat + note.durationBeats
+        and note.startBeat < later_start
+        and later_start < note.startBeat + note.durationBeats - _BEAT_EPSILON
     )
 
 
@@ -208,12 +210,8 @@ def solve_positions(
                     if previous_latest is None or group_note.startBeat > previous_latest:
                         latest_assigned_start_by_string[string] = group_note.startBeat
                 active_frets: list[int] = []
-                for active_rank, active_string, active_fret in active_records:
+                for _active_rank, _active_string, active_fret in active_records:
                     if active_fret <= 0:
-                        continue
-                    active_note = notes[ordered[active_rank]]
-                    earliest = earliest_assigned_start_by_string.get(active_string)
-                    if _is_trimmed_by(active_note, earliest):
                         continue
                     active_frets.append(active_fret)
                 union_positions = {
