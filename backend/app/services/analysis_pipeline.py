@@ -61,6 +61,15 @@ class BendSimplificationConfig(PipelineModel):
     maxPoints: int = Field(default=16, ge=2)
 
 
+GRID_SELECTION_DENSITY_WEIGHT = 0.04
+GRID_SELECTION_TRIPLET_BIAS = 0.015
+
+
+class GridSelectionConfig(PipelineModel):
+    densityPenalty: float = Field(default=GRID_SELECTION_DENSITY_WEIGHT, ge=0)
+    tripletBias: float = Field(default=GRID_SELECTION_TRIPLET_BIAS, ge=0)
+
+
 class SolverConfig(PipelineModel):
     onsetWindowMs: float = Field(default=30.0, ge=0)
     maxFret: int = Field(default=24, ge=0, le=24)
@@ -83,6 +92,7 @@ class AnalysisPipelineConfig(PipelineModel):
     )
     merging: MergingConfig = Field(default_factory=MergingConfig)
     confidenceGate: ConfidenceGateConfig = Field(default_factory=ConfidenceGateConfig)
+    gridSelection: GridSelectionConfig = Field(default_factory=GridSelectionConfig)
     bendSimplification: BendSimplificationConfig = Field(default_factory=BendSimplificationConfig)
     solver: SolverConfig = Field(default_factory=SolverConfig)
 

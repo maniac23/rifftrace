@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import dataclass
 from pathlib import Path
 
+from app.models.diagnostics import AnalysisCounts, FlagCounts, GridSelectionDiagnostics
 from app.models.project import (
     AnalysisSettings,
+    FlagType,
     Measure,
     Note,
     QuantizationSettings,
@@ -14,7 +17,7 @@ from app.models.project import (
 )
 from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, AnalysisPipelineConfig
 from app.services.derivation import derive_arrangement
-from app.services.quantization import apply_grid_selection
+from app.services.quantization import apply_grid_selection_with_diagnostics
 from app.services.transcription import (
     TranscribedNote,
     Transcriber,
@@ -25,6 +28,26 @@ from app.services.transcription import (
     refine_onsets,
     suppress_harmonic_phantoms,
 )
+
+_FLAG_TYPES: tuple[FlagType, ...] = ("low-confidence", "out-of-range", "string-overlap")
+
+
+@dataclass(frozen=True)
+class AnalysisDiagnosticsMetrics:
+    counts: AnalysisCounts
+    grid_selection: GridSelectionDiagnostics
+
+
+def _flag_counts(notes: list[Note]) -> FlagCounts:
+    totals = dict.fromkeys(_FLAG_TYPES, 0)
+    for note in notes:
+        for flag in note.flags:
+            totals[flag] += 1
+    return FlagCounts(
+        low_confidence=totals["low-confidence"],
+        out_of_range=totals["out-of-range"],
+        string_overlap=totals["string-overlap"],
+    )
 
 
 def _call_transcriber(
@@ -65,7 +88,12 @@ def analyze_transcription(
     time_signature: TimeSignature,
     quantization: QuantizationSettings,
     pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
-) -> tuple[list[Note], list[Measure], QuantizationSettings]:
+    *,
+    include_diagnostics: bool = False,
+) -> (
+    tuple[list[Note], list[Measure], QuantizationSettings]
+    | tuple[list[Note], list[Measure], QuantizationSettings, AnalysisDiagnosticsMetrics]
+):
     transcription = _call_transcriber(transcriber, wav_path, analysis, pipeline_config)
     if isinstance(transcription, TranscriptionResult):
         events = list(transcription.notes)
@@ -73,21 +101,29 @@ def analyze_transcription(
     else:
         events = list(transcription)
         onset_peaks = ()
+    raw_detected = len(events)
     events = refine_onsets(events, onset_peaks, pipeline_config.onsetRefinement)
-    events = suppress_harmonic_phantoms(events, pipeline_config.harmonicSuppression)
-    events = merge_legato_vibrato(
-        events,
+    after_onset_refinement = len(events)
+    suppressed = suppress_harmonic_phantoms(events, pipeline_config.harmonicSuppression)
+    harmonics_suppressed = len(events) - len(suppressed)
+    merged = merge_legato_vibrato(
+        suppressed,
         pipeline_config.merging,
         onset_peaks=onset_peaks,
     )
-    events = apply_confidence_gate(events, pipeline_config.confidenceGate)
-    notes = notes_from_events(events, tempo_bpm=tempo.bpm)
-    selected_quantization = apply_grid_selection(
+    merged_notes = len(suppressed) - len(merged)
+    gated = apply_confidence_gate(merged, pipeline_config.confidenceGate)
+    gate_removed = len(merged) - len(gated)
+    notes = notes_from_events(gated, tempo_bpm=tempo.bpm)
+    final_detected_notes = len(notes)
+    selected_quantization, grid_selection = apply_grid_selection_with_diagnostics(
         quantization,
         notes,
         tempo_bpm=tempo.bpm,
         strum_window_seconds=pipeline_config.solver.onsetWindowMs / 1000.0,
+        grid_config=pipeline_config.gridSelection,
     )
+    durations_before_solver = [note.durationBeats for note in notes]
     notes, measures = derive_arrangement(
         notes,
         tuning,
@@ -96,4 +132,25 @@ def analyze_transcription(
         tempo.bpm,
         pipeline_config.solver,
     )
-    return notes, measures, selected_quantization
+    if not include_diagnostics:
+        return notes, measures, selected_quantization
+    trimmed_notes = sum(
+        before != after.durationBeats
+        for before, after in zip(durations_before_solver, notes, strict=True)
+    )
+    unpositioned_notes = sum(note.position is None for note in notes)
+    metrics = AnalysisDiagnosticsMetrics(
+        counts=AnalysisCounts(
+            rawDetected=raw_detected,
+            afterOnsetRefinement=after_onset_refinement,
+            harmonicsSuppressed=harmonics_suppressed,
+            mergedNotes=merged_notes,
+            gateRemoved=gate_removed,
+            finalDetectedNotes=final_detected_notes,
+            trimmedNotes=trimmed_notes,
+            unpositionedNotes=unpositioned_notes,
+            flagCounts=_flag_counts(notes),
+        ),
+        grid_selection=grid_selection,
+    )
+    return notes, measures, selected_quantization, metrics

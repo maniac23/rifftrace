@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 
 from app import __version__
 from app.errors import ApiError, validation_details
+from app.models.diagnostics import AnalysisDiagnostics
 from app.models.project import (
     DEFAULT_QUANTIZATION,
     DEFAULT_TIME_SIGNATURE,
@@ -31,7 +33,8 @@ from app.models.project import (
     TimeSignature,
     Tuning,
 )
-from app.services.analysis import analyze_transcription
+from app.services.analysis import AnalysisDiagnosticsMetrics, analyze_transcription
+from app.services.analysis_pipeline import AnalysisPipelineConfig
 from app.services.audio import (
     MAX_DURATION_SECONDS,
     MAX_UPLOAD_BYTES,
@@ -65,7 +68,7 @@ from app.services.tempo import TempoDetector
 from app.services.transcription import Transcriber
 from app.services.transcription_runtime import detect_transcription_runtime
 from app.services.tunings import BUILTIN_TUNING_IDS, builtin_tuning, default_tuning
-from app.storage.projects import ProjectStore
+from app.storage.projects import AnalysisDiagnosticsWriteError, ProjectStore
 
 router = APIRouter(prefix="/api")
 
@@ -87,6 +90,19 @@ def _next_updated_at(previous: str) -> str:
     if previous_time is not None and now <= previous_time:
         now = previous_time + timedelta(milliseconds=1)
     return _format_utc_iso(now)
+
+
+def _build_analysis_diagnostics(
+    metrics: AnalysisDiagnosticsMetrics,
+    pipeline_config: AnalysisPipelineConfig,
+    generated_at: str,
+) -> AnalysisDiagnostics:
+    return AnalysisDiagnostics(
+        generatedAt=generated_at,
+        config=pipeline_config,
+        counts=metrics.counts,
+        gridSelection=metrics.grid_selection,
+    )
 
 
 def _validation_error(details: list[str]) -> ApiError:
@@ -340,6 +356,15 @@ def list_projects(request: Request) -> list[ProjectSummary]:
 def get_project(project_id: str, request: Request) -> Project:
     store: ProjectStore = request.app.state.store
     return store.load_project(project_id)
+
+
+@router.get(
+    "/projects/{project_id}/analysis-diagnostics",
+    response_model=AnalysisDiagnostics,
+)
+def get_analysis_diagnostics(project_id: str, request: Request) -> AnalysisDiagnostics:
+    store: ProjectStore = request.app.state.store
+    return store.load_diagnostics(project_id)
 
 
 EXPORT_FORMATS = ("mid", "musicxml", "ascii", "json")
@@ -606,7 +631,7 @@ async def analyze_project(
             resolved_tempo = project.tempo
         else:
             resolved_tempo = await run_in_threadpool(tempo_detector, source_path)
-        notes, measures, resolved_quantization = await run_in_threadpool(
+        analysis_call = partial(
             analyze_transcription,
             source_path,
             transcriber,
@@ -616,10 +641,13 @@ async def analyze_project(
             project.timeSignature,
             project.quantization,
             pipeline_config,
+            include_diagnostics=True,
         )
+        notes, measures, resolved_quantization, metrics = await run_in_threadpool(analysis_call)
     except Exception:
         raise ApiError("ANALYSIS_FAILED") from None
 
+    updated_at = _next_updated_at(project.updatedAt)
     updated = project.model_copy(
         update={
             "analysis": analysis,
@@ -627,10 +655,14 @@ async def analyze_project(
             "quantization": resolved_quantization,
             "notes": notes,
             "measures": measures,
-            "updatedAt": _next_updated_at(project.updatedAt),
+            "updatedAt": updated_at,
         }
     )
-    store.save_project(updated)
+    try:
+        diagnostics = _build_analysis_diagnostics(metrics, pipeline_config, updated_at)
+        store.save_project(updated, diagnostics)
+    except Exception:
+        raise ApiError("ANALYSIS_FAILED") from None
     return updated
 
 
@@ -895,17 +927,21 @@ async def create_project(
                 except Exception:
                     raise ApiError("ANALYSIS_FAILED") from None
 
+            analysis_call = partial(
+                analyze_transcription,
+                normalized_path,
+                transcriber,
+                resolved_analysis,
+                resolved_tempo,
+                resolved_tuning,
+                resolved_time_signature,
+                resolved_quantization,
+                pipeline_config,
+                include_diagnostics=True,
+            )
             try:
-                notes, measures, resolved_quantization = await run_in_threadpool(
-                    analyze_transcription,
-                    normalized_path,
-                    transcriber,
-                    resolved_analysis,
-                    resolved_tempo,
-                    resolved_tuning,
-                    resolved_time_signature,
-                    resolved_quantization,
-                    pipeline_config,
+                notes, measures, resolved_quantization, metrics = await run_in_threadpool(
+                    analysis_call
                 )
             except Exception:
                 raise ApiError("ANALYSIS_FAILED") from None
@@ -932,8 +968,11 @@ async def create_project(
                 measures=measures,
                 notes=notes,
             )
+            diagnostics = _build_analysis_diagnostics(metrics, pipeline_config, timestamp)
             try:
-                store.finalize_project(project, staging)
+                store.finalize_project(project, staging, diagnostics)
+            except AnalysisDiagnosticsWriteError:
+                raise ApiError("ANALYSIS_FAILED") from None
             except Exception:
                 raise ApiError("INTERNAL_ERROR") from None
         return project
