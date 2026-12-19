@@ -53,6 +53,7 @@ class TranscribedNote:
     confidence: float
     bend: BendContour | None = None
     onset_strength: float | None = None
+    frame_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,43 @@ def detect_percussive_onsets(
     return sorted(float(frame) * _ONSET_HOP_LENGTH / sample_rate for frame in frames)
 
 
+def _extract_posterior_strength(
+    model_output: Any,
+    *,
+    key: str,
+    start_seconds: float,
+    end_seconds: float | None = None,
+    pitch: int,
+    sample_rate: int = BASIC_PITCH_SAMPLE_RATE,
+) -> float | None:
+    if not isinstance(model_output, Mapping):
+        return None
+    values = model_output.get(key)
+    if values is None:
+        return None
+    import numpy as np
+
+    array = np.asarray(values)
+    if array.ndim != 2 or array.shape[1] <= 87:
+        return None
+    pitch_index = pitch - 21
+    if pitch_index < 0 or pitch_index >= 88 or array.shape[0] == 0:
+        return None
+    frame = round(start_seconds * sample_rate / BASIC_PITCH_FFT_HOP)
+    right_frame = frame
+    if end_seconds is not None:
+        right_frame = round(end_seconds * sample_rate / BASIC_PITCH_FFT_HOP)
+    left = max(0, frame - _ONSET_LOOKAROUND_FRAMES)
+    right = min(
+        array.shape[0],
+        max(frame, right_frame) + _ONSET_LOOKAROUND_FRAMES + 1,
+    )
+    if left >= right:
+        return None
+    value = float(np.max(array[left:right, pitch_index]))
+    return max(0.0, min(1.0, value))
+
+
 def extract_onset_strength(
     model_output: Any,
     *,
@@ -174,26 +212,31 @@ def extract_onset_strength(
     pitch: int,
     sample_rate: int = BASIC_PITCH_SAMPLE_RATE,
 ) -> float | None:
-    if not isinstance(model_output, Mapping):
-        return None
-    onset = model_output.get("onset")
-    if onset is None:
-        return None
-    import numpy as np
+    return _extract_posterior_strength(
+        model_output,
+        key="onset",
+        start_seconds=start_seconds,
+        pitch=pitch,
+        sample_rate=sample_rate,
+    )
 
-    array = np.asarray(onset)
-    if array.ndim != 2 or array.shape[1] <= 87:
-        return None
-    pitch_index = pitch - 21
-    if pitch_index < 0 or pitch_index >= 88 or array.shape[0] == 0:
-        return None
-    frame = round(start_seconds * sample_rate / BASIC_PITCH_FFT_HOP)
-    left = max(0, frame - _ONSET_LOOKAROUND_FRAMES)
-    right = min(array.shape[0], frame + _ONSET_LOOKAROUND_FRAMES + 1)
-    if left >= right:
-        return None
-    value = float(np.max(array[left:right, pitch_index]))
-    return max(0.0, min(1.0, value))
+
+def extract_frame_strength(
+    model_output: Any,
+    *,
+    start_seconds: float,
+    end_seconds: float | None = None,
+    pitch: int,
+    sample_rate: int = BASIC_PITCH_SAMPLE_RATE,
+) -> float | None:
+    return _extract_posterior_strength(
+        model_output,
+        key="note",
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+        pitch=pitch,
+        sample_rate=sample_rate,
+    )
 
 
 def _write_harmonic_wav(wav_path: Path, harmonic: Any) -> None:
@@ -265,6 +308,12 @@ class BasicPitchTranscriber:
                     onset_strength=extract_onset_strength(
                         model_output,
                         start_seconds=float(start_time),
+                        pitch=int(pitch),
+                    ),
+                    frame_strength=extract_frame_strength(
+                        model_output,
+                        start_seconds=float(start_time),
+                        end_seconds=float(end_time),
                         pitch=int(pitch),
                     ),
                 )
@@ -411,6 +460,7 @@ def limit_simultaneous_notes(
                     confidence=note.confidence,
                     bend=bend,
                     onset_strength=note.onset_strength,
+                    frame_strength=note.frame_strength,
                 )
             )
     return limited
@@ -459,6 +509,7 @@ def refine_onsets(
                 confidence=note.confidence,
                 bend=note.bend,
                 onset_strength=note.onset_strength,
+                frame_strength=note.frame_strength,
             )
         )
     return refined
@@ -599,6 +650,9 @@ def merge_legato_vibrato(
         onset_strengths = [
             note.onset_strength for note in members if note.onset_strength is not None
         ]
+        frame_strengths = [
+            note.frame_strength for note in members if note.frame_strength is not None
+        ]
         merged.append(
             TranscribedNote(
                 pitch=target.pitch,
@@ -607,6 +661,7 @@ def merge_legato_vibrato(
                 confidence=max(note.confidence for note in members),
                 bend=merged_bend,
                 onset_strength=max(onset_strengths) if onset_strengths else None,
+                frame_strength=max(frame_strengths) if frame_strengths else None,
             )
         )
 
@@ -744,15 +799,13 @@ def apply_confidence_gate(
     return kept
 
 
-def notes_from_events(
-    events: list[TranscribedNote],
+def events_to_notes(
+    events: Sequence[TranscribedNote],
     *,
     tempo_bpm: float,
-    onset_peaks: Sequence[float] = (),
 ) -> list[Note]:
-    normalized = limit_simultaneous_notes(deduplicate_same_pitch(events, onset_peaks=onset_peaks))
     notes: list[Note] = []
-    for event in normalized:
+    for event in events:
         start_seconds = max(0.0, event.start_seconds)
         end_seconds = max(start_seconds, event.end_seconds)
         start_beat = convert_seconds_to_beats(start_seconds, tempo_bpm)

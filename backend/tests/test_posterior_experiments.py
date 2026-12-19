@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.models.project import AnalysisSettings, QuantizationSettings, Tempo
 from app.services.analysis_pipeline import (
     AnalysisPipelineConfig,
     FilterConfig,
@@ -123,6 +124,7 @@ def test_decode_with_options_maps_events_and_onset_evidence(monkeypatch):
         fake_model_output_to_notes,
     )
     output = _tiny_model_output(onset_value=0.75)
+    output["note"][4:8, 39] = 0.62
     options = posterior_cache.DecodeOptions(
         onset_threshold=0.6,
         frame_threshold=0.25,
@@ -141,6 +143,7 @@ def test_decode_with_options_maps_events_and_onset_evidence(monkeypatch):
     assert decoded[0].end_seconds == pytest.approx(0.25)
     assert decoded[0].confidence == pytest.approx(0.8)
     assert decoded[0].onset_strength == pytest.approx(0.75)
+    assert decoded[0].frame_strength == pytest.approx(0.62)
     assert captured["onset_thresh"] == pytest.approx(0.6)
     assert captured["frame_thresh"] == pytest.approx(0.25)
     assert captured["infer_onsets"] is False
@@ -182,3 +185,87 @@ def test_condition_audio_mode_supports_raw_and_bandpassed_and_rejects_unknown(tm
 
     with pytest.raises(ValueError, match="Unsupported audio mode"):
         posterior_cache.condition_audio_mode(wav_path, audio_mode="unknown")
+
+
+def test_posterior_onset_peaks_uses_onset_posterior_local_maxima():
+    output = _tiny_model_output(onset_value=0.8)
+    output["onset"][20:22, 45] = 0.4
+
+    peaks = posterior_cache.posterior_onset_peaks(output, threshold=0.5)
+
+    assert peaks == (pytest.approx(4 * 256 / 22050),)
+
+
+def test_posterior_transcription_preserves_onset_and_frame_evidence(monkeypatch):
+    output = _tiny_model_output(onset_value=0.8)
+    output["note"][4:8, 39] = 0.61
+
+    def fake_decode(_model_output, _options):
+        return (
+            posterior_cache.DecodedNote(
+                pitch=60,
+                start_seconds=0.0464,
+                end_seconds=0.25,
+                confidence=0.8,
+                onset_strength=0.75,
+                frame_strength=0.61,
+            ),
+        )
+
+    monkeypatch.setattr(posterior_cache, "decode_with_options", fake_decode)
+    result = posterior_cache.posterior_transcription(output)
+
+    assert result.onset_peaks == (pytest.approx(4 * 256 / 22050),)
+    assert result.notes == [
+        posterior_cache.decoded_notes_to_transcribed(fake_decode(output, None))[0]
+    ]
+    assert result.notes[0].onset_strength == pytest.approx(0.75)
+    assert result.notes[0].frame_strength == pytest.approx(0.61)
+
+    transcriber = posterior_cache.PosteriorReplayTranscriber(
+        model_output=output,
+        onset_peaks=(0.75,),
+    )
+    explicit = transcriber(Path("riff.wav"), AnalysisSettings())
+    assert explicit.onset_peaks == (0.75,)
+    assert transcriber.results == (explicit,)
+
+
+def test_replay_posteriors_runs_real_post_processing_with_trace(
+    tmp_path: Path,
+    monkeypatch,
+):
+    wav_path = _write_wav(tmp_path / "riff.wav", duration_seconds=3.0)
+    output = _tiny_model_output(onset_value=0.8)
+
+    def fake_decode(_model_output, _options):
+        return (
+            posterior_cache.DecodedNote(
+                pitch=60,
+                start_seconds=0.0464,
+                end_seconds=0.25,
+                confidence=0.8,
+                onset_strength=0.8,
+                frame_strength=0.62,
+            ),
+        )
+
+    monkeypatch.setattr(posterior_cache, "decode_with_options", fake_decode)
+    stages: list[object] = []
+    notes, _measures, _quantization, diagnostics = posterior_cache.replay_posteriors(
+        wav_path,
+        output,
+        analysis=AnalysisSettings(),
+        tempo=Tempo(bpm=120.0, source="manual", confidence=None),
+        quantization=QuantizationSettings(enabled=False, grid="1/16"),
+        include_diagnostics=True,
+        trace_stages=stages,
+    )
+
+    assert [note.pitch for note in notes] == [60]
+    assert diagnostics.counts.rawDetected == 1
+    assert diagnostics.counts.finalDetectedNotes == 1
+    stage_names = [stage.stage for stage in stages]
+    assert stage_names[0] == "raw_decoded"
+    assert "after_deduplication" in stage_names
+    assert stage_names[-1] == "final_positioned"

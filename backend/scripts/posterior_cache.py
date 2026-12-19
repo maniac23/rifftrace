@@ -6,19 +6,33 @@ import io
 import json
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from app.models.project import MODEL_VERSION, AnalysisSettings
+from app.models.project import (
+    DEFAULT_TIME_SIGNATURE,
+    MODEL_VERSION,
+    AnalysisSettings,
+    QuantizationSettings,
+    Tempo,
+    TimeSignature,
+    Tuning,
+)
+from app.services.analysis import PipelineTraceStage, analyze_transcription
 from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, AnalysisPipelineConfig
+from app.services.tempo import detect_tempo
 from app.services.transcription import (
     BASIC_PITCH_FFT_HOP,
     BASIC_PITCH_SAMPLE_RATE,
+    TranscribedNote,
+    TranscriptionResult,
     bandpass_filter,
+    extract_frame_strength,
     extract_onset_strength,
 )
+from app.services.tunings import default_tuning
 
 POSTERIOR_CACHE_FORMAT = "basic-pitch-posterior-cache-v1"
 _SUPPORTED_AUDIO_MODES = ("raw", "bandpassed", "harmonic", "blend")
@@ -44,6 +58,7 @@ class DecodedNote:
     end_seconds: float
     confidence: float
     onset_strength: float | None
+    frame_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -181,9 +196,153 @@ def decode_with_options(
                     start_seconds=float(start_seconds),
                     pitch=int(pitch),
                 ),
+                frame_strength=extract_frame_strength(
+                    model_output,
+                    start_seconds=float(start_seconds),
+                    end_seconds=float(end_seconds),
+                    pitch=int(pitch),
+                ),
             )
         )
     return tuple(decoded)
+
+
+def posterior_onset_peaks(
+    model_output: Mapping[str, np.ndarray],
+    *,
+    threshold: float = 0.5,
+    min_gap_seconds: float = 0.04,
+) -> tuple[float, ...]:
+    """Detect onset times directly from Basic Pitch onset posteriors."""
+    onset = model_output.get("onset")
+    if onset is None:
+        return ()
+    array = np.asarray(onset)
+    if array.ndim != 2 or array.shape[0] == 0 or array.shape[1] == 0:
+        return ()
+    envelope = np.max(array, axis=1)
+    candidates: list[tuple[int, float]] = []
+    for index in range(array.shape[0]):
+        value = float(envelope[index])
+        if value < threshold:
+            continue
+        left = max(0, index - 1)
+        right = min(array.shape[0], index + 2)
+        if value < float(np.max(envelope[left:right])):
+            continue
+        candidates.append((index, value))
+    selected: list[tuple[int, float]] = []
+    frame_seconds = BASIC_PITCH_FFT_HOP / BASIC_PITCH_SAMPLE_RATE
+    for index, value in candidates:
+        if selected and (index - selected[-1][0]) * frame_seconds < min_gap_seconds:
+            if value > selected[-1][1]:
+                selected[-1] = (index, value)
+            continue
+        selected.append((index, value))
+    return tuple(index * frame_seconds for index, _value in selected)
+
+
+def decoded_notes_to_transcribed(notes: Sequence[DecodedNote]) -> list[TranscribedNote]:
+    return [
+        TranscribedNote(
+            pitch=note.pitch,
+            start_seconds=note.start_seconds,
+            end_seconds=note.end_seconds,
+            confidence=note.confidence,
+            onset_strength=note.onset_strength,
+            frame_strength=note.frame_strength,
+        )
+        for note in notes
+    ]
+
+
+def posterior_transcription(
+    model_output: Mapping[str, np.ndarray],
+    options: DecodeOptions | None = None,
+    *,
+    onset_peak_threshold: float = 0.5,
+    onset_peaks: Sequence[float] | None = None,
+) -> TranscriptionResult:
+    decoded = decode_with_options(model_output, options)
+    resolved_peaks = (
+        tuple(onset_peaks)
+        if onset_peaks is not None
+        else posterior_onset_peaks(
+            model_output,
+            threshold=onset_peak_threshold,
+        )
+    )
+    return TranscriptionResult(
+        notes=decoded_notes_to_transcribed(decoded),
+        onset_peaks=resolved_peaks,
+    )
+
+
+@dataclass(frozen=True)
+class PosteriorReplayTranscriber:
+    model_output: Mapping[str, np.ndarray]
+    options: DecodeOptions | None = None
+    onset_peak_threshold: float = 0.5
+    onset_peaks: Sequence[float] | None = None
+    _results: list[TranscriptionResult] = field(default_factory=list, repr=False, compare=False)
+
+    def __call__(
+        self,
+        _wav_path: Path,
+        _analysis: AnalysisSettings,
+        _pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
+    ) -> TranscriptionResult:
+        result = posterior_transcription(
+            self.model_output,
+            self.options,
+            onset_peak_threshold=self.onset_peak_threshold,
+            onset_peaks=self.onset_peaks,
+        )
+        self._results.append(result)
+        return result
+
+    @property
+    def results(self) -> tuple[TranscriptionResult, ...]:
+        return tuple(self._results)
+
+
+def replay_posteriors(
+    wav_path: Path,
+    model_output: Mapping[str, np.ndarray],
+    options: DecodeOptions | None = None,
+    *,
+    analysis: AnalysisSettings | None = None,
+    tempo: Tempo | None = None,
+    tuning: Tuning | None = None,
+    time_signature: TimeSignature = DEFAULT_TIME_SIGNATURE,
+    quantization: QuantizationSettings | None = None,
+    pipeline_config: AnalysisPipelineConfig = DEFAULT_PIPELINE_CONFIG,
+    include_diagnostics: bool = False,
+    trace_stages: list[PipelineTraceStage] | None = None,
+    onset_peak_threshold: float = 0.5,
+    onset_peaks: Sequence[float] | None = None,
+):
+    resolved_analysis = analysis or AnalysisSettings()
+    resolved_tempo = tempo or detect_tempo(wav_path)
+    resolved_quantization = quantization or QuantizationSettings(enabled=True)
+    transcriber = PosteriorReplayTranscriber(
+        model_output=model_output,
+        options=options,
+        onset_peak_threshold=onset_peak_threshold,
+        onset_peaks=onset_peaks,
+    )
+    return analyze_transcription(
+        wav_path,
+        transcriber,
+        resolved_analysis,
+        resolved_tempo,
+        tuning or default_tuning(),
+        time_signature,
+        resolved_quantization,
+        pipeline_config,
+        include_diagnostics=include_diagnostics,
+        trace_stages=trace_stages,
+    )
 
 
 def save_posterior_cache(

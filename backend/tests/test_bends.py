@@ -24,8 +24,8 @@ from app.services.bends import (
 from app.services.transcription import (
     BasicPitchTranscriber,
     ConditionedAudio,
+    events_to_notes,
     merge_legato_vibrato,
-    notes_from_events,
     refine_onsets,
 )
 from tests.conftest import transcribed_note
@@ -233,7 +233,7 @@ def test_refine_onsets_and_note_conversion_preserve_bends() -> None:
     assert refined[0].end_seconds == pytest.approx(2.01)
     assert refined[0].bend == contour
 
-    converted = notes_from_events([note], tempo_bpm=120.0)
+    converted = events_to_notes([note], tempo_bpm=120.0)
     assert len(converted) == 1
     bend = converted[0].bend
     assert bend is not None

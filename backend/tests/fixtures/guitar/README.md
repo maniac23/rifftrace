@@ -138,24 +138,32 @@ aggregate.
   same-pitch spacing for diagnostic context and is excluded from `repeatTruth`.
 - **Duplicate-pitch truth**: ground-truth events that share a pitch with another event starting
   within `50 ms` (for example unison strings or doubled chord tones).
-- **Harmonic-window false positives**: unmatched predictions whose pitch is a configured
-  harmonic interval above another detected Note starting within the harmonic-suppression
-  window.
+- **Harmonic/subharmonic false positives**: unmatched predictions classified as a harmonic
+  interval above an active detected Note (`harmonic`), a harmonic interval below it
+  (`subharmonic`), and how many of the harmonic cases start in the parent's sustained tail
+  after the onset-suppression window. Counts are reported separately.
 - **False-negative attribution**: every missed ground-truth event is classified as not decoded,
   outside the `±50 ms` onset tolerance, or removed by a named pipeline stage (onset refinement,
-  harmonic suppression, merging, confidence gate, normalization, or positioning), based on the
-  optional in-memory stage trace.
+  harmonic suppression, merging, confidence gate, deduplication, 6-Note cap, normalization, or
+  positioning), based on the in-memory stage trace. Each missed Note also includes its spacing
+  from the previous same-pitch truth Note and the raw decoder's `onset_strength` and
+  `frame_strength` when a same-pitch raw Note existed within the repeat window.
 - **False-positive attribution**: every extra prediction is classified as a duplicate-pitch
   fragment, onset outside tolerance, harmonic/subharmonic relative to another active detection,
-  nearby pitch confusion (`±2` semitones within `150 ms` of truth), or other.
+  nearby pitch confusion (`±2` semitones within `150 ms` of truth), or other. Harmonic-related
+  entries include the parent confidence ratio and whether the extra started during the parent's
+  tail.
 - **Position oracle**: the Viterbi solver is run on the ground-truth pitches, timings, and
   per-clip tuning to show the best Position accuracy attainable with perfect Note input.
   Matched predictions whose Position differs from truth but is still playable for that pitch
-  are counted as valid alternatives.
+  are counted as valid alternatives. The playable-sequence alternative count additionally
+  requires the whole matched sequence to be playable: valid pitch/string/fret mappings, no
+  overlapping Notes on the same string, and Hand Span within the solver limit. The solver
+  oracle likewise reports how many of its alternative solutions form playable sequences.
 - **Confidence calibration**: expected calibration error (10 bins) and Brier score over
   detected Notes, where a match is the positive outcome.
 - **Pipeline stages**: raw, onset-refined, harmonic-suppressed, merged, confidence-gated,
-  final detected, trimmed, and unpositioned Note counts.
+  deduplicated, 6-Note-capped, final detected, trimmed, and unpositioned Note counts.
 - **Grid candidates**: each candidate Rhythmic Grid's mean residual, density penalty, triplet
   bias, total score, and selected marker.
 
@@ -168,7 +176,10 @@ checks.
 The standalone posterior cache in `backend/scripts/posterior_cache.py` stores Basic Pitch
 `note`/`onset`/`contour` arrays by source-audio and configuration hash so decoder thresholds,
 `melodia_trick`, onset inference, and conditioning modes (`raw`, `bandpassed`, `harmonic`,
-`blend`) can be swept without rerunning the model.
+`blend`) can be swept without rerunning the model. It also extracts onset-posterior peaks,
+preserves `onset_strength` and `frame_strength` evidence, and replays cached posteriors through
+the real RiffTrace post-processing pipeline (`replay_posteriors`) with explicit or posterior
+onset peaks for A/B comparison.
 
 ## Running the report
 

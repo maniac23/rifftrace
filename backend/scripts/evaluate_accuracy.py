@@ -97,7 +97,9 @@ def _format_details(report: EvaluationReport) -> list[str]:
         lines.append(
             f"  Repeat recall: {diagnostics.repeat_matched}/{diagnostics.repeat_truth}; "
             f"duplicate-pitch truth: {diagnostics.duplicate_pitch_truth}; "
-            f"harmonic-window FPs: {diagnostics.harmonic_false_positives}"
+            f"harmonic FPs: {diagnostics.harmonic_false_positives} "
+            f"(tail={diagnostics.tail_harmonic_false_positives}); "
+            f"subharmonic FPs: {diagnostics.subharmonic_false_positives}"
         )
         if diagnostics.repeat_buckets:
             buckets = ", ".join(
@@ -110,7 +112,8 @@ def _format_details(report: EvaluationReport) -> list[str]:
             "  Stages: "
             f"raw={stages.raw_detected} refined={stages.after_onset_refinement} "
             f"harmonics={stages.harmonics_suppressed} merged={stages.merged_notes} "
-            f"gate={stages.gate_removed} final={stages.final_detected_notes} "
+            f"gate={stages.gate_removed} deduplicated={stages.after_deduplication} "
+            f"capped={stages.after_note_cap} final={stages.final_detected_notes} "
             f"trimmed={stages.trimmed_notes} unpositioned={stages.unpositioned_notes}"
         )
         if stages.grid_candidates:
@@ -129,8 +132,11 @@ def _format_details(report: EvaluationReport) -> list[str]:
                 "  Position on perfect Notes (solver ceiling): "
                 f"exact={oracle.solver_exact}/{oracle.truth_notes} "
                 f"valid-alternatives={oracle.solver_valid_alternatives} "
+                f"playable-alternatives={oracle.solver_playable_alternatives} "
                 f"unpositioned={oracle.solver_unpositioned}; "
-                f"matched predicted valid-alternatives={diagnostics.position_valid_alternatives}"
+                f"matched predicted valid/playable alternatives="
+                f"{diagnostics.position_valid_alternatives}/"
+                f"{diagnostics.position_playable_alternatives}"
             )
         if diagnostics.confidence_calibration is not None:
             calibration = diagnostics.confidence_calibration
@@ -142,10 +148,27 @@ def _format_details(report: EvaluationReport) -> list[str]:
         if diagnostics.false_negatives:
             lines.append("  False negatives:")
             for item in diagnostics.false_negatives:
+                spacing = (
+                    f"{item.previous_same_pitch_spacing_seconds:.3f}s"
+                    if item.previous_same_pitch_spacing_seconds is not None
+                    else "none"
+                )
+                onset_strength = (
+                    f"{item.raw_onset_strength:.3f}"
+                    if item.raw_onset_strength is not None
+                    else "none"
+                )
+                frame_strength = (
+                    f"{item.raw_frame_strength:.3f}"
+                    if item.raw_frame_strength is not None
+                    else "none"
+                )
                 lines.append(
                     f"    - pitch={item.pitch} start={item.start_seconds:.3f}s "
                     f"category={item.category} last-stage={item.last_matched_stage or 'none'} "
-                    f"removed-by={item.removed_by or 'none'}"
+                    f"removed-by={item.removed_by or 'none'} "
+                    f"prev-same-pitch={spacing} raw-onset={onset_strength} "
+                    f"raw-frame={frame_strength}"
                 )
         if diagnostics.false_positives:
             lines.append("  False positives:")
@@ -153,9 +176,15 @@ def _format_details(report: EvaluationReport) -> list[str]:
                 related = (
                     f" related-pitch={item.related_pitch}" if item.related_pitch is not None else ""
                 )
+                ratio = (
+                    f" parent-ratio={item.parent_confidence_ratio:.3f}"
+                    if item.parent_confidence_ratio is not None
+                    else ""
+                )
+                tail = " tail-harmonic" if item.while_parent_tail else ""
                 lines.append(
                     f"    - pitch={item.pitch} start={item.start_seconds:.3f}s "
-                    f"category={item.category}{related}"
+                    f"category={item.category}{related}{ratio}{tail}"
                 )
     return lines
 

@@ -40,9 +40,11 @@ from app.services.transcription import (
     confidence_gate_threshold,
     deduplicate_same_pitch,
     detect_percussive_onsets,
+    events_to_notes,
+    extract_frame_strength,
     extract_onset_strength,
+    limit_simultaneous_notes,
     merge_legato_vibrato,
-    notes_from_events,
     refine_onsets,
     suppress_harmonic_phantoms,
 )
@@ -339,13 +341,20 @@ def test_onset_refinement_snaps_start_to_nearest_peak_preserving_duration() -> N
     ]
 
 
-def test_refine_onsets_preserves_onset_strength_evidence() -> None:
-    note = transcribed_note(60, 1.02, 1.5, onset_strength=0.77)
+def test_refine_onsets_preserves_onset_and_frame_strength_evidence() -> None:
+    note = transcribed_note(
+        60,
+        1.02,
+        1.5,
+        onset_strength=0.77,
+        frame_strength=0.66,
+    )
 
     refined = refine_onsets([note], [1.0])
 
     assert refined[0].start_seconds == pytest.approx(1.0)
     assert refined[0].onset_strength == pytest.approx(0.77)
+    assert refined[0].frame_strength == pytest.approx(0.66)
 
 
 def test_onset_refinement_tolerance_bounds_and_non_negative_start() -> None:
@@ -508,6 +517,23 @@ def test_extract_onset_strength_reads_posterior_window_for_note_pitch() -> None:
     assert extract_onset_strength(output, start_seconds=start, pitch=60) == pytest.approx(0.73)
     assert extract_onset_strength(output, start_seconds=start, pitch=61) == pytest.approx(0.0)
     assert extract_onset_strength({}, start_seconds=start, pitch=60) is None
+
+
+def test_extract_frame_strength_reads_note_posterior_window_for_note_pitch() -> None:
+    output = {"note": np.zeros((20, 88), dtype=np.float32)}
+    output["note"][5, 39] = 0.25
+    output["note"][8, 39] = 0.81
+    start = 5 * 256 / 22050
+    end = 8 * 256 / 22050
+
+    assert extract_frame_strength(
+        output,
+        start_seconds=start,
+        end_seconds=end,
+        pitch=60,
+    ) == pytest.approx(0.81)
+    assert extract_frame_strength(output, start_seconds=start, pitch=61) == pytest.approx(0.0)
+    assert extract_frame_strength({}, start_seconds=start, pitch=60) is None
 
 
 def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:
@@ -760,27 +786,37 @@ def test_confidence_gate_never_gates_user_note_objects_and_supports_config() -> 
     ) == [user_note, detected_low]
 
 
-def test_notes_from_events_preserves_overlapping_same_pitch_reattacks_with_onset() -> None:
+def test_same_pitch_normalization_preserves_overlapping_reattacks_with_onset() -> None:
     events = [
         transcribed_note(64, 0.0, 0.5, confidence=0.9),
         transcribed_note(64, 0.4, 0.8, confidence=0.8),
     ]
 
-    repeated = notes_from_events(events, tempo_bpm=120.0, onset_peaks=[0.4])
+    repeated = events_to_notes(
+        limit_simultaneous_notes(
+            deduplicate_same_pitch(events, onset_peaks=[0.4]),
+        ),
+        tempo_bpm=120.0,
+    )
     assert [(note.startBeat, note.durationBeats, note.confidence) for note in repeated] == [
         (0.0, pytest.approx(1.0), 0.9),
         (pytest.approx(0.8), pytest.approx(0.8), 0.8),
     ]
 
-    merged = notes_from_events(events, tempo_bpm=120.0, onset_peaks=[0.0])
+    merged = events_to_notes(
+        limit_simultaneous_notes(
+            deduplicate_same_pitch(events, onset_peaks=[0.0]),
+        ),
+        tempo_bpm=120.0,
+    )
     assert [(note.startBeat, note.durationBeats, note.confidence) for note in merged] == [
         (0.0, pytest.approx(1.0), 0.9)
     ]
 
 
-def test_notes_from_events_skips_non_positive_durations_and_sorts() -> None:
-    assert notes_from_events([], tempo_bpm=120) == []
-    notes = notes_from_events(
+def test_events_to_notes_skips_non_positive_durations_and_sorts() -> None:
+    assert events_to_notes([], tempo_bpm=120) == []
+    notes = events_to_notes(
         [
             transcribed_note(64, 0.0, 0.5),
             transcribed_note(60, 0.0, 0.0),
@@ -963,6 +999,71 @@ def test_analyze_transcription_preserves_overlapping_same_pitch_reattacks() -> N
 
     assert len(notes) == 2
     assert sorted(note.startBeat for note in notes) == pytest.approx([0.0, 0.8])
+
+
+def test_merge_preserves_maximum_frame_strength_evidence() -> None:
+    merged = merge_legato_vibrato(
+        [
+            transcribed_note(60, 0.0, 0.4, confidence=0.9, frame_strength=0.35),
+            transcribed_note(60, 0.3, 0.7, confidence=0.8, frame_strength=0.72),
+        ]
+    )
+
+    assert len(merged) == 1
+    assert merged[0].frame_strength == pytest.approx(0.72)
+
+
+def test_analyze_transcription_trace_splits_deduplication_and_note_cap() -> None:
+    def transcriber(
+        _wav_path: Path,
+        _analysis: AnalysisSettings,
+    ) -> TranscriptionResult:
+        return TranscriptionResult(
+            notes=[
+                transcribed_note(60, 1.0, 1.5, confidence=0.9, onset_strength=0.8),
+                transcribed_note(60, 1.05, 1.6, confidence=0.8, onset_strength=0.2),
+                *[
+                    transcribed_note(pitch, 1.0, 1.2, confidence=0.9)
+                    for pitch in (40, 42, 44, 46, 48, 50)
+                ],
+            ],
+            onset_peaks=(1.05,),
+        )
+
+    stages: list[Any] = []
+    notes, _measures, _quantization, analysis_diagnostics = analyze_transcription(
+        Path("source.wav"),
+        transcriber,
+        AnalysisSettings(),
+        Tempo(bpm=120, source="manual", confidence=None),
+        Tuning(
+            id="standard",
+            name="Standard E",
+            strings=[
+                {"string": 6, "openPitch": 40},
+                {"string": 5, "openPitch": 45},
+                {"string": 4, "openPitch": 50},
+                {"string": 3, "openPitch": 55},
+                {"string": 2, "openPitch": 59},
+                {"string": 1, "openPitch": 64},
+            ],
+        ),
+        TimeSignature(numerator=4, denominator=4),
+        QuantizationSettings(enabled=False, grid="1/16"),
+        include_diagnostics=True,
+        trace_stages=stages,
+    )
+
+    counts_by_stage = {stage.stage: len(stage.notes) for stage in stages}
+    assert counts_by_stage["raw_decoded"] == 8
+    assert counts_by_stage["after_merging"] == 8
+    assert counts_by_stage["after_deduplication"] == 7
+    assert counts_by_stage["after_note_cap"] == 6
+    assert counts_by_stage["after_normalization"] == 6
+    assert len(notes) == 6
+    assert notes
+    assert [note.pitch for note in notes if note.pitch == 60] == [60]
+    assert analysis_diagnostics.counts.finalDetectedNotes == 6
 
 
 def test_analyze_transcription_empty_events_succeeds() -> None:

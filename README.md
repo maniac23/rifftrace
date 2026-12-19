@@ -55,9 +55,10 @@ cd backend
 uv run python scripts/evaluate_accuracy.py
 ```
 
-Add `--json` for machine-readable output, `--details` for onset-tolerance, repeat, stage,
-false-negative/false-positive attribution, Position-oracle, confidence-calibration, and
-grid-candidate diagnostics, or `--manifest <path>` for another manifest. Use
+Add `--json` for machine-readable output, `--details` for onset-tolerance, repeat raw
+evidence, harmonic/subharmonic/tail and FN/FP attribution, deduplication/cap stages,
+Position-oracle and playable-alternative, confidence-calibration, and grid-candidate
+diagnostics, or `--manifest <path>` for another manifest. Use
 `--allow-long-audio` for research manifests with recordings longer than 8 seconds (short
 3-second minimum, mono 44.1 kHz 16-bit PCM, and manifest checks still apply). If a
 manifest or its referenced fixtures are absent, the report prints `SKIP:` and exits `0`. It

@@ -27,7 +27,7 @@ Key code and test locations for implementation and review work.
 - `backend/app/main.py` — app setup and `RIFFTRACE_DATA_DIR` resolution.
 - `backend/scripts/accuracy.py` — accuracy fixture manifest/WAV validation, one-to-one note matching, metric calculation, and real-pipeline evaluation runner.
 - `backend/scripts/evaluate_accuracy.py` — standalone report-only accuracy CLI (not part of default checks or pytest).
-- `backend/scripts/posterior_cache.py` — standalone research helper for caching Basic Pitch posterior arrays and sweeping decoder/conditioning options without rerunning the model.
+- `backend/scripts/posterior_cache.py` — standalone research helper for caching Basic Pitch posterior arrays, sweeping decoder/conditioning/onset options, and replaying cached outputs through full post-processing without rerunning the model.
 
 ## Frontend
 
@@ -55,7 +55,7 @@ Key code and test locations for implementation and review work.
 - `backend/tests/test_analysis_pipeline.py` — component and pipeline-stage contracts.
 - `backend/tests/test_analysis.py` — end-to-end note timing and cleanup expectations; update when analysis-stage semantics change.
 - `backend/tests/test_accuracy.py` — synthetic accuracy fixtures covering manifest/WAV validation, matching/metric edge cases, grid/Position/aggregate reports, skip behavior, diagnostics attribution/calibration/oracle/bootstrap, and CLI output.
-- `backend/tests/test_posterior_experiments.py` — synthetic tests for posterior cache keys, round-trip/rejection, cache reuse, decoder option sweeps, and conditioning modes.
+- `backend/tests/test_posterior_experiments.py` — synthetic tests for posterior cache keys, round-trip/rejection, cache reuse, decoder/onset sweeps, conditioning modes, evidence preservation, and cached-posterior pipeline replay.
 - `backend/tests/fixtures/guitar/README.md` — real-guitar accuracy fixture schema, licensing/attribution rules, metric definitions, report instructions, and the bundled CC0 clip table; `manifest.json` and its WAVs are the real fixture set (missing fixtures still skip cleanly).
 - `frontend/tests/unit/` — helper, API, schema, and validation unit tests.
 - `frontend/tests/fixtures/projects.ts` — canonical Project/Note test factories.

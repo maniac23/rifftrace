@@ -463,13 +463,14 @@ partial progress, not completion of every research question in the note.
   posterior cache and rich reports are the prerequisite for the next accepted-change gate:
   conditioning/onset ablations, spectral-evidence subharmonic cleanup, and a held-out
   verifier/reranker.
-- **Still open:** raw onset/frame peak fields and spacing/dip buckets on each missed-note record;
-  splitting same-pitch dedup from the 6-note cap into separate attribution stages; full chord /
-  acoustic-vs-electric / player-grouped slices and bootstrap; playable-sequence Position
-  alternative metrics and string/fret-zone breakdowns; re-running RiffTrace post-processing and
-  onset-strategy comparisons from cached posteriors; calibrated learned verifier and
-  string/fret reranker training; full-length EGSet12 evaluation; and tempo/phase-error analysis
-  before any Grid scoring redesign. Sequence-shift affects Position accuracy on four bundled
+- Subsequent instrumentation adds raw onset/frame peaks and prior spacing to each missed-note
+  record, splits deduplication from the 6-Note cap in the trace, separates harmonic,
+  subharmonic, and harmonic-tail FP counts, adds playable-sequence Position alternatives, and
+  extends the posterior cache with onset-posterior peaks and full post-processing replay.
+- **Still open:** full chord / acoustic-vs-electric / player-grouped slices and bootstrap;
+  string/fret-zone Position breakdowns and a playable voiced/unison capacity oracle; learned
+  verifier and string/fret reranker training; full-length EGSet12 evaluation; and tempo/phase
+  error analysis before any Grid scoring redesign. Sequence-shift affects Position accuracy on four bundled
   local truth events, so those numbers are annotation-limited.
 
 ## Sources

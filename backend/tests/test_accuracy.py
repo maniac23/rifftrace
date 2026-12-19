@@ -1057,7 +1057,137 @@ def test_accuracy_diagnostics_serialize_repeat_buckets_and_attribution(tmp_path:
     assert diagnostics["repeatBuckets"]["100_to_249ms"]["truth"] == 1
     assert diagnostics["repeatBuckets"]["100_to_249ms"]["matched"] == 1
     assert diagnostics["positionOracle"]["truthNotes"] == 3
+    assert diagnostics["positionOracle"]["solverPlayableAlternatives"] >= 0
     assert diagnostics["confidenceCalibration"]["evaluated"] == 3
+    assert diagnostics["positionPlayableAlternatives"] >= 0
+    assert diagnostics["subharmonicFalsePositives"] == 0
+    assert diagnostics["tailHarmonicFalsePositives"] == 0
     aggregate = payload["aggregate"]
     assert aggregate["macroNoteF1"] == pytest.approx(evaluation.metrics.f1)
     assert aggregate["bootstrap"]["samples"] == 400
+    assert diagnostics["stages"]["afterDeduplication"] == 3
+    assert diagnostics["stages"]["afterNoteCap"] == 3
+
+
+def test_evaluate_clip_reports_raw_repeat_evidence_and_taxonomy_counts(tmp_path: Path):
+    audio_path = tmp_path / "clean-riff.wav"
+    _write_wav(audio_path, 3.0)
+    clip = FixtureManifest.model_validate(
+        _clip_manifest(
+            _valid_clip_payload(
+                events=[
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.5,
+                        "endSeconds": 0.8,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 60,
+                        "startSeconds": 0.65,
+                        "endSeconds": 0.9,
+                        "string": 2,
+                        "fret": 1,
+                    },
+                    {
+                        "pitch": 64,
+                        "startSeconds": 1.5,
+                        "endSeconds": 2.0,
+                        "string": 1,
+                        "fret": 0,
+                    },
+                    {
+                        "pitch": 76,
+                        "startSeconds": 2.4,
+                        "endSeconds": 2.8,
+                        "string": 2,
+                        "fret": 17,
+                    },
+                ]
+            )
+        )
+    ).clips[0]
+    transcriber = FixtureTranscriber(
+        events=[
+            transcribed_note(
+                60,
+                0.73,
+                0.9,
+                confidence=0.8,
+                onset_strength=0.72,
+                frame_strength=0.81,
+            ),
+            transcribed_note(64, 1.5, 2.0, confidence=0.9),
+            transcribed_note(88, 1.8, 1.9, confidence=0.7),
+            transcribed_note(76, 2.4, 2.8, confidence=0.9),
+            transcribed_note(52, 2.42, 2.6, confidence=0.7),
+        ]
+    )
+
+    evaluation = evaluate_clip(
+        clip,
+        audio_path,
+        duration_seconds=3.0,
+        transcriber=transcriber,
+        tempo_detector=fake_tempo_detector,
+    )
+
+    diagnostics = evaluation.diagnostics
+    assert diagnostics is not None
+    missed = {item.truth_index: item for item in diagnostics.false_negatives}
+    assert missed[0].category == "onset_outside_tolerance"
+    assert missed[1].category == "onset_outside_tolerance"
+    assert missed[0].raw_onset_strength == pytest.approx(0.72)
+    assert missed[0].raw_frame_strength == pytest.approx(0.81)
+    assert missed[1].previous_same_pitch_spacing_seconds == pytest.approx(0.15)
+
+    extras = {item.pitch: item for item in diagnostics.false_positives}
+    assert extras[88].category == "harmonic"
+    assert extras[88].related_pitch == 64
+    assert extras[88].parent_confidence_ratio == pytest.approx(0.7 / 0.9)
+    assert extras[88].while_parent_tail is True
+    assert extras[52].category == "subharmonic"
+    assert extras[52].related_pitch == 76
+    assert diagnostics.harmonic_false_positives == 1
+    assert diagnostics.subharmonic_false_positives == 1
+    assert diagnostics.tail_harmonic_false_positives == 1
+
+
+def test_position_sequence_playability_checks_strings_and_hand_span():
+    from app.services.fretboard import SolverConfig
+    from app.services.tunings import default_tuning
+    from scripts.accuracy import _position_sequence_is_playable
+
+    tuning = default_tuning()
+    solver_config = SolverConfig()
+
+    assert _position_sequence_is_playable(
+        [
+            (Position(1, 0), 64, 0.0, 0.2),
+            (Position(2, 3), 62, 0.5, 0.7),
+        ],
+        tuning,
+        solver_config,
+    )
+    assert not _position_sequence_is_playable(
+        [
+            (Position(1, 0), 64, 0.0, 0.2),
+            (Position(1, 5), 69, 0.1, 0.3),
+        ],
+        tuning,
+        solver_config,
+    )
+    assert not _position_sequence_is_playable(
+        [
+            (Position(1, 1), 65, 1.0, 1.2),
+            (Position(2, 10), 69, 1.01, 1.3),
+        ],
+        tuning,
+        solver_config,
+    )
+    assert not _position_sequence_is_playable(
+        [(Position(1, 1), 66, 1.0, 1.2)],
+        tuning,
+        solver_config,
+    )

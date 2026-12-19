@@ -24,8 +24,10 @@ from app.services.transcription import (
     Transcriber,
     TranscriptionResult,
     apply_confidence_gate,
+    deduplicate_same_pitch,
+    events_to_notes,
+    limit_simultaneous_notes,
     merge_legato_vibrato,
-    notes_from_events,
     refine_onsets,
     suppress_harmonic_phantoms,
 )
@@ -37,6 +39,8 @@ PIPELINE_TRACE_STAGES: tuple[str, ...] = (
     "after_harmonic_suppression",
     "after_merging",
     "after_confidence_gate",
+    "after_deduplication",
+    "after_note_cap",
     "after_normalization",
     "final_positioned",
 )
@@ -46,6 +50,8 @@ PipelineTraceStageName = Literal[
     "after_harmonic_suppression",
     "after_merging",
     "after_confidence_gate",
+    "after_deduplication",
+    "after_note_cap",
     "after_normalization",
     "final_positioned",
 ]
@@ -158,7 +164,11 @@ def analyze_transcription(
     gated = apply_confidence_gate(merged, pipeline_config.confidenceGate)
     gate_removed = len(merged) - len(gated)
     _capture_stage(trace_stages, "after_confidence_gate", gated)
-    notes = notes_from_events(gated, tempo_bpm=tempo.bpm, onset_peaks=onset_peaks)
+    deduplicated = deduplicate_same_pitch(gated, onset_peaks=onset_peaks)
+    _capture_stage(trace_stages, "after_deduplication", deduplicated)
+    capped = limit_simultaneous_notes(deduplicated)
+    _capture_stage(trace_stages, "after_note_cap", capped)
+    notes = events_to_notes(capped, tempo_bpm=tempo.bpm)
     final_detected_notes = len(notes)
     _capture_stage(trace_stages, "after_normalization", notes)
     selected_quantization, grid_selection = apply_grid_selection_with_diagnostics(

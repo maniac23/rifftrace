@@ -306,6 +306,8 @@ class StageDiagnostics:
     trimmed_notes: int
     unpositioned_notes: int
     grid_candidates: tuple[GridCandidateMetrics, ...]
+    after_deduplication: int = 0
+    after_note_cap: int = 0
 
 
 @dataclass(frozen=True)
@@ -316,6 +318,9 @@ class MissedNoteDiagnostic:
     last_matched_stage: str | None
     removed_by: str | None
     category: str
+    previous_same_pitch_spacing_seconds: float | None = None
+    raw_onset_strength: float | None = None
+    raw_frame_strength: float | None = None
 
 
 @dataclass(frozen=True)
@@ -326,6 +331,8 @@ class FalsePositiveDiagnostic:
     confidence: float | None
     category: str
     related_pitch: int | None = None
+    parent_confidence_ratio: float | None = None
+    while_parent_tail: bool = False
 
 
 @dataclass(frozen=True)
@@ -335,6 +342,7 @@ class PositionOracleMetrics:
     solver_valid_alternatives: int
     solver_unpositioned: int
     solver_accuracy: float
+    solver_playable_alternatives: int = 0
 
 
 @dataclass(frozen=True)
@@ -375,6 +383,9 @@ class ClipDiagnostics:
     position_valid_alternatives: int = 0
     confidence_calibration: ConfidenceCalibrationMetrics | None = None
     repeat_buckets: tuple[RepeatBucketMetrics, ...] = ()
+    subharmonic_false_positives: int = 0
+    tail_harmonic_false_positives: int = 0
+    position_playable_alternatives: int = 0
 
 
 @dataclass(frozen=True)
@@ -486,12 +497,18 @@ def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
         },
         "duplicatePitchTruth": diagnostics.duplicate_pitch_truth,
         "harmonicFalsePositives": diagnostics.harmonic_false_positives,
+        "subharmonicFalsePositives": diagnostics.subharmonic_false_positives,
+        "tailHarmonicFalsePositives": diagnostics.tail_harmonic_false_positives,
         "positionValidAlternatives": diagnostics.position_valid_alternatives,
+        "positionPlayableAlternatives": diagnostics.position_playable_alternatives,
         "positionOracle": (
             {
                 "truthNotes": diagnostics.position_oracle.truth_notes,
                 "solverExact": diagnostics.position_oracle.solver_exact,
                 "solverValidAlternatives": (diagnostics.position_oracle.solver_valid_alternatives),
+                "solverPlayableAlternatives": (
+                    diagnostics.position_oracle.solver_playable_alternatives
+                ),
                 "solverUnpositioned": diagnostics.position_oracle.solver_unpositioned,
                 "solverAccuracy": diagnostics.position_oracle.solver_accuracy,
             }
@@ -515,6 +532,9 @@ def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
                 "lastMatchedStage": item.last_matched_stage,
                 "removedBy": item.removed_by,
                 "category": item.category,
+                "previousSamePitchSpacingSeconds": item.previous_same_pitch_spacing_seconds,
+                "rawOnsetStrength": item.raw_onset_strength,
+                "rawFrameStrength": item.raw_frame_strength,
             }
             for item in diagnostics.false_negatives
         ],
@@ -526,6 +546,8 @@ def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
                 "confidence": item.confidence,
                 "category": item.category,
                 "relatedPitch": item.related_pitch,
+                "parentConfidenceRatio": item.parent_confidence_ratio,
+                "whileParentTail": item.while_parent_tail,
             }
             for item in diagnostics.false_positives
         ],
@@ -535,6 +557,8 @@ def _diagnostics_to_dict(diagnostics: ClipDiagnostics) -> dict[str, object]:
             "harmonicsSuppressed": stages.harmonics_suppressed,
             "mergedNotes": stages.merged_notes,
             "gateRemoved": stages.gate_removed,
+            "afterDeduplication": stages.after_deduplication,
+            "afterNoteCap": stages.after_note_cap,
             "finalDetectedNotes": stages.final_detected_notes,
             "trimmedNotes": stages.trimmed_notes,
             "unpositionedNotes": stages.unpositioned_notes,
@@ -735,18 +759,6 @@ def _build_clip_diagnostics(
     matching = match_notes(truth_notes, detected_notes)
     repeat_indices = _repeat_truth_indices(truth_notes)
     matched_truth_indices = {pair.truth_index for pair in matching.matches}
-    harmonic_intervals = tuple(pipeline_config.harmonicSuppression.intervalSemitones)
-    harmonic_false_positives = 0
-    for extra_index in matching.extras:
-        extra = detected_notes[extra_index]
-        if any(
-            other_index != extra_index
-            and extra.pitch - other.pitch in harmonic_intervals
-            and abs(extra.start_seconds - other.start_seconds)
-            <= pipeline_config.harmonicSuppression.windowMs / 1000.0
-            for other_index, other in enumerate(detected_notes)
-        ):
-            harmonic_false_positives += 1
     counts = analysis_diagnostics.counts
     grid_candidates = tuple(
         GridCandidateMetrics(
@@ -766,16 +778,34 @@ def _build_clip_diagnostics(
         low_confidence_threshold=low_confidence_threshold,
         solver_config=solver_config,
     )
-    position_valid_alternatives = sum(
-        1
-        for pair in matching.matches
-        if detected_notes[pair.detected_index].position != truth_notes[pair.truth_index].position
-        and _is_playable_position(
-            detected_notes[pair.detected_index].position,
+    position_valid_alternatives = 0
+    position_playable_alternatives = 0
+    matched_sequence_playable = _position_sequence_is_playable(
+        [
+            (
+                detected_notes[pair.detected_index].position,
+                truth_notes[pair.truth_index].pitch,
+                truth_notes[pair.truth_index].start_seconds,
+                truth_notes[pair.truth_index].end_seconds,
+            )
+            for pair in matching.matches
+        ],
+        tuning,
+        solver_config,
+    )
+    for pair in matching.matches:
+        detected_position = detected_notes[pair.detected_index].position
+        truth_position = truth_notes[pair.truth_index].position
+        if detected_position == truth_position:
+            continue
+        if _is_playable_position(
+            detected_position,
             truth_notes[pair.truth_index].pitch,
             tuning,
-        )
-    )
+        ):
+            position_valid_alternatives += 1
+            if matched_sequence_playable:
+                position_playable_alternatives += 1
     false_negatives = _build_missed_note_diagnostics(
         truth_notes,
         detected_notes,
@@ -789,7 +819,15 @@ def _build_clip_diagnostics(
         matching=matching,
         pipeline_config=pipeline_config,
     )
+    harmonic_false_positives = sum(1 for item in false_positives if item.category == "harmonic")
+    subharmonic_false_positives = sum(
+        1 for item in false_positives if item.category == "subharmonic"
+    )
+    tail_harmonic_false_positives = sum(
+        1 for item in false_positives if item.category == "harmonic" and item.while_parent_tail
+    )
     repeat_buckets = _build_repeat_bucket_metrics(truth_notes, matched_truth_indices)
+    trace_counts = {stage.stage: len(stage.notes) for stage in trace_stages}
     return ClipDiagnostics(
         onset_tolerances=tuple(tolerance_metrics),
         repeat_truth=len(repeat_indices),
@@ -806,6 +844,8 @@ def _build_clip_diagnostics(
             trimmed_notes=counts.trimmedNotes,
             unpositioned_notes=counts.unpositionedNotes,
             grid_candidates=grid_candidates,
+            after_deduplication=trace_counts.get("after_deduplication", counts.finalDetectedNotes),
+            after_note_cap=trace_counts.get("after_note_cap", counts.finalDetectedNotes),
         ),
         false_negatives=false_negatives,
         false_positives=false_positives,
@@ -813,6 +853,9 @@ def _build_clip_diagnostics(
         position_valid_alternatives=position_valid_alternatives,
         confidence_calibration=_confidence_calibration(detected_notes, matching),
         repeat_buckets=repeat_buckets,
+        subharmonic_false_positives=subharmonic_false_positives,
+        tail_harmonic_false_positives=tail_harmonic_false_positives,
+        position_playable_alternatives=position_playable_alternatives,
     )
 
 
@@ -822,7 +865,7 @@ def _build_position_oracle(
     tuning: Tuning,
     tempo_bpm: float,
     low_confidence_threshold: float,
-    solver_config: SolverConfig | None,
+    solver_config: SolverConfig,
 ) -> PositionOracleMetrics:
     notes: list[ProjectNote] = []
     beats_per_second = tempo_bpm / 60.0
@@ -859,13 +902,68 @@ def _build_position_oracle(
             exact += 1
         else:
             valid_alternatives += 1
+    sequence_playable = _position_sequence_is_playable(
+        [
+            (
+                positions_by_id.get(oracle_note.id),
+                truth.pitch,
+                truth.start_seconds,
+                truth.end_seconds,
+            )
+            for truth, oracle_note in zip(truth_notes, notes, strict=True)
+        ],
+        tuning,
+        solver_config,
+    )
+    playable_alternatives = valid_alternatives if sequence_playable else 0
     return PositionOracleMetrics(
         truth_notes=len(truth_notes),
         solver_exact=exact,
         solver_valid_alternatives=valid_alternatives,
         solver_unpositioned=unpositioned,
         solver_accuracy=_ratio(exact, len(truth_notes)),
+        solver_playable_alternatives=playable_alternatives,
     )
+
+
+def _position_sequence_is_playable(
+    items: Sequence[tuple[Position | None, int, float, float]],
+    tuning: Tuning,
+    solver_config: SolverConfig,
+) -> bool:
+    if not items:
+        return True
+    if any(
+        not _is_playable_position(position, pitch, tuning)
+        for position, pitch, _start, _end in items
+    ):
+        return False
+    positioned = [
+        (position, start_seconds, end_seconds)
+        for position, _pitch, start_seconds, end_seconds in items
+        if position is not None
+    ]
+    positioned.sort(key=lambda item: item[1])
+    for index, (position, start_seconds, end_seconds) in enumerate(positioned):
+        for other_position, other_start, other_end in positioned[index + 1 :]:
+            if other_start >= end_seconds:
+                break
+            if (
+                position.string == other_position.string
+                and start_seconds < other_end
+                and other_start < end_seconds
+            ):
+                return False
+    onset_window_seconds = solver_config.onsetWindowMs / 1000.0
+    for _position, anchor_start, _anchor_end in positioned:
+        group_frets = [
+            position.fret
+            for position, start_seconds, _end_seconds in positioned
+            if abs(start_seconds - anchor_start) <= onset_window_seconds and position.fret > 0
+        ]
+        if group_frets and max(group_frets) - min(group_frets) > solver_config.handSpanLimit:
+            return False
+    return True
 
 
 def _is_playable_position(
@@ -923,9 +1021,46 @@ _STAGE_REMOVAL_LABELS = {
     "after_harmonic_suppression": "harmonic_suppression",
     "after_merging": "merging",
     "after_confidence_gate": "confidence_gate",
+    "after_deduplication": "deduplication",
+    "after_note_cap": "note_cap",
     "after_normalization": "normalization",
     "final_positioned": "positioning",
 }
+
+
+def _raw_strength_for_truth(
+    truth: GroundTruthNote,
+    trace_stages: Sequence[PipelineTraceStage],
+) -> tuple[float | None, float | None]:
+    raw_stage = next((stage for stage in trace_stages if stage.stage == "raw_decoded"), None)
+    if raw_stage is None:
+        return None, None
+    candidates = [
+        item
+        for item in raw_stage.notes
+        if isinstance(item, TranscribedNote)
+        and item.pitch == truth.pitch
+        and abs(item.start_seconds - truth.start_seconds) <= REPEAT_SAME_PITCH_WINDOW_SECONDS
+    ]
+    if not candidates:
+        return None, None
+    nearest = min(candidates, key=lambda item: abs(item.start_seconds - truth.start_seconds))
+    return nearest.onset_strength, nearest.frame_strength
+
+
+def _previous_same_pitch_spacing(
+    truth_notes: Sequence[GroundTruthNote],
+    truth_index: int,
+) -> float | None:
+    truth = truth_notes[truth_index]
+    previous_starts = [
+        previous.start_seconds
+        for previous in truth_notes[:truth_index]
+        if previous.pitch == truth.pitch and previous.start_seconds < truth.start_seconds
+    ]
+    if not previous_starts:
+        return None
+    return truth.start_seconds - max(previous_starts)
 
 
 def _build_missed_note_diagnostics(
@@ -970,6 +1105,8 @@ def _build_missed_note_diagnostics(
             next_stage = staged_notes[last_stage_index + 1][0]
             removed_by = _STAGE_REMOVAL_LABELS.get(next_stage, next_stage)
             category = f"removed_by_{removed_by}"
+        previous_spacing = _previous_same_pitch_spacing(truth_notes, truth_index)
+        raw_onset_strength, raw_frame_strength = _raw_strength_for_truth(truth, trace_stages)
         diagnostics.append(
             MissedNoteDiagnostic(
                 truth_index=truth_index,
@@ -978,6 +1115,9 @@ def _build_missed_note_diagnostics(
                 last_matched_stage=last_stage_name,
                 removed_by=removed_by,
                 category=category,
+                previous_same_pitch_spacing_seconds=previous_spacing,
+                raw_onset_strength=raw_onset_strength,
+                raw_frame_strength=raw_frame_strength,
             )
         )
     return tuple(diagnostics)
@@ -998,6 +1138,8 @@ def _build_false_positive_diagnostics(
         extra = detected_notes[extra_index]
         category = "other"
         related_pitch: int | None = None
+        parent_confidence_ratio: float | None = None
+        while_parent_tail = False
         if any(
             note.pitch == extra.pitch
             and abs(note.start_seconds - extra.start_seconds) <= ONSET_TOLERANCE_SECONDS
@@ -1030,10 +1172,24 @@ def _build_false_positive_diagnostics(
                 if extra.pitch > parent.pitch and extra.pitch - parent.pitch in harmonic_intervals:
                     category = "harmonic"
                     related_pitch = parent.pitch
+                    if extra.confidence is not None and parent.confidence:
+                        parent_confidence_ratio = extra.confidence / parent.confidence
+                    while_parent_tail = (
+                        parent.start_seconds + harmonic_window
+                        < extra.start_seconds
+                        <= parent.end_seconds
+                    )
                     break
                 if parent.pitch > extra.pitch and parent.pitch - extra.pitch in harmonic_intervals:
                     category = "subharmonic"
                     related_pitch = parent.pitch
+                    if extra.confidence is not None and parent.confidence:
+                        parent_confidence_ratio = extra.confidence / parent.confidence
+                    while_parent_tail = (
+                        parent.start_seconds + harmonic_window
+                        < extra.start_seconds
+                        <= parent.end_seconds
+                    )
                     break
         if category == "other":
             nearby_truth = [
@@ -1059,6 +1215,8 @@ def _build_false_positive_diagnostics(
                 confidence=extra.confidence,
                 category=category,
                 related_pitch=related_pitch,
+                parent_confidence_ratio=parent_confidence_ratio,
+                while_parent_tail=while_parent_tail,
             )
         )
     return tuple(diagnostics)
