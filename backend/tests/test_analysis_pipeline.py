@@ -519,10 +519,10 @@ def test_merge_legato_vibrato_target_selection_and_deterministic_order() -> None
 def test_harmonic_phantom_suppression_boundaries() -> None:
     parent = transcribed_note(57, 1.0, 1.01, confidence=0.9)
 
-    at_window = transcribed_note(69, 1.07, 1.3, confidence=0.4)
+    at_window = transcribed_note(69, 1.075, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, at_window]) == [parent]
 
-    outside_window = transcribed_note(69, 1.08, 1.3, confidence=0.4)
+    outside_window = transcribed_note(69, 1.0751, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, outside_window]) == [parent, outside_window]
 
     equal_ratio = transcribed_note(69, 1.0, 1.3, confidence=0.9 * 0.65)
