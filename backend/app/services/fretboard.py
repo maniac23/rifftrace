@@ -7,6 +7,7 @@ from typing import TypeAlias
 
 from app.models.project import FlagType, Note, Position, Tuning
 from app.services.analysis_pipeline import DEFAULT_PIPELINE_CONFIG, SolverConfig
+from app.services.bends import adjust_bend_for_duration
 from app.services.note_order import note_order_key
 
 PositionTuple: TypeAlias = tuple[int, int]
@@ -35,13 +36,6 @@ def calculate_hand_span(candidate_fret: int, overlapping_frets: Iterable[int]) -
     return max(fretted) - min(fretted) if len(fretted) >= 2 else 0
 
 
-def _overlaps(first: Note, second: Note) -> bool:
-    return (
-        first.startBeat < second.startBeat + second.durationBeats
-        and second.startBeat < first.startBeat + first.durationBeats
-    )
-
-
 def is_low_confidence_note(note: Note, threshold: float) -> bool:
     return (
         note.source == "detected"
@@ -59,12 +53,17 @@ def _conflicting_ranks(
 ) -> set[int]:
     flagged: set[int] = set()
     for rank, position in sorted(positioned.items()):
-        note = notes[ordered[rank]]
         note_is_locked = rank in locked_ranks
         for other_rank, other_position in positioned.items():
             if other_rank == rank or other_position[0] != position[0]:
                 continue
-            if not _overlaps(note, notes[ordered[other_rank]]):
+            earlier_rank, later_rank = (
+                (rank, other_rank) if rank < other_rank else (other_rank, rank)
+            )
+            earlier_start = notes[ordered[earlier_rank]].startBeat
+            later_start = notes[ordered[later_rank]].startBeat
+            # Positive-span overlaps are canonically trimmed to the later attack.
+            if later_start > earlier_start:
                 continue
             other_is_locked = other_rank in locked_ranks
             if note_is_locked:
@@ -187,8 +186,34 @@ def solve_positions(
             previous_cost,
             previous_positions,
         ) in states.items():
-            active_frets = [fret for _, _, fret in active_records if fret > 0]
             for assignment in assignments:
+                earliest_group_start_by_string: dict[int, float] = {}
+                latest_group_start_by_string: dict[int, float] = {}
+                for index, position in enumerate(assignment.positions):
+                    if position is None:
+                        continue
+                    group_note = notes[ordered[group_ranks[index]]]
+                    string = position[0]
+                    previous_earliest = earliest_group_start_by_string.get(string)
+                    if previous_earliest is None or group_note.startBeat < previous_earliest:
+                        earliest_group_start_by_string[string] = group_note.startBeat
+                    previous_latest = latest_group_start_by_string.get(string)
+                    if previous_latest is None or group_note.startBeat > previous_latest:
+                        latest_group_start_by_string[string] = group_note.startBeat
+                active_frets: list[int] = []
+                for active_rank, active_string, active_fret in active_records:
+                    if active_fret <= 0:
+                        continue
+                    active_note = notes[ordered[active_rank]]
+                    earliest = earliest_group_start_by_string.get(active_string)
+                    if (
+                        earliest is not None
+                        and active_note.startBeat
+                        < earliest
+                        < active_note.startBeat + active_note.durationBeats
+                    ):
+                        continue
+                    active_frets.append(active_fret)
                 union_positions = {
                     active_rank: (active_string, active_fret)
                     for active_rank, active_string, active_fret in active_records
@@ -256,6 +281,14 @@ def solve_positions(
                 if next_group_start is not None:
                     for active_rank, active_string, active_fret in active_records:
                         active_note = notes[ordered[active_rank]]
+                        earliest = earliest_group_start_by_string.get(active_string)
+                        if (
+                            earliest is not None
+                            and active_note.startBeat
+                            < earliest
+                            < active_note.startBeat + active_note.durationBeats
+                        ):
+                            continue
                         if active_note.startBeat + active_note.durationBeats > next_group_start:
                             next_active.append((active_rank, active_string, active_fret))
                     for index, position in enumerate(assignment.positions):
@@ -263,6 +296,9 @@ def solve_positions(
                             continue
                         rank = group_ranks[index]
                         note = notes[ordered[rank]]
+                        latest = latest_group_start_by_string.get(position[0])
+                        if latest is not None and latest > note.startBeat:
+                            continue
                         if note.startBeat + note.durationBeats > next_group_start:
                             next_active.append((rank, position[0], position[1]))
                 next_active.sort(key=lambda item: item[0])
@@ -288,6 +324,36 @@ def solve_positions(
 
     best_positions = min(states.values(), key=lambda value: (value[0], value[1], value[2]))[2]
 
+    string_by_rank = {
+        rank: position[0]
+        for rank, position in enumerate(best_positions)
+        if position != _UNPOSITIONED
+    }
+    trimmed_end_by_rank = {
+        rank: notes[input_index].startBeat + notes[input_index].durationBeats
+        for rank, input_index in enumerate(ordered)
+    }
+    for earlier_rank, earlier_string in string_by_rank.items():
+        earlier_start = notes[ordered[earlier_rank]].startBeat
+        current_end = trimmed_end_by_rank[earlier_rank]
+        for later_rank in range(earlier_rank + 1, total_notes):
+            if string_by_rank.get(later_rank) != earlier_string:
+                continue
+            later_start = notes[ordered[later_rank]].startBeat
+            if later_start <= earlier_start:
+                continue
+            if later_start < current_end:
+                current_end = later_start
+                trimmed_end_by_rank[earlier_rank] = current_end
+    duration_by_input: dict[int, float] = {}
+    for rank, input_index in enumerate(ordered):
+        if rank not in string_by_rank:
+            duration_by_input[input_index] = notes[input_index].durationBeats
+        else:
+            duration_by_input[input_index] = (
+                trimmed_end_by_rank[rank] - notes[input_index].startBeat
+            )
+
     position_by_input: dict[int, Position | None] = {}
     flags_by_input: dict[int, list[FlagType]] = {}
     final_positioned = {
@@ -312,12 +378,19 @@ def solve_positions(
         position_by_input[input_index] = position
         flags_by_input[input_index] = flags
 
-    return [
-        note.model_copy(
-            update={
-                "position": position_by_input[index],
-                "flags": flags_by_input[index],
-            }
-        )
-        for index, note in enumerate(notes)
-    ]
+    solved_notes: list[Note] = []
+    for index, note in enumerate(notes):
+        duration = duration_by_input[index]
+        updates: dict[str, object] = {
+            "position": position_by_input[index],
+            "flags": flags_by_input[index],
+        }
+        if duration != note.durationBeats:
+            updates["durationBeats"] = duration
+            updates["bend"] = adjust_bend_for_duration(
+                note.bend,
+                note.durationBeats,
+                duration,
+            )
+        solved_notes.append(note.model_copy(update=updates))
+    return solved_notes

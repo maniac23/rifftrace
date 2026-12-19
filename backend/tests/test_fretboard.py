@@ -138,7 +138,11 @@ def test_ordering_uses_start_then_pitch_descending_then_id_ascending():
     )
     assert {note.id: note.flags for note in later_start} == {
         "early": [],
-        "late": ["string-overlap"],
+        "late": [],
+    }
+    assert {note.id: note.durationBeats for note in later_start} == {
+        "early": 0.5,
+        "late": 1.0,
     }
 
 
@@ -519,7 +523,9 @@ def test_active_notes_keep_strings_exclusive_across_overlapping_onsets():
         0.5,
     )
     assert solved[0].position == Position(string=1, fret=0, locked=False)
-    assert solved[1].position == Position(string=2, fret=5, locked=False)
+    assert solved[0].durationBeats == 1.0
+    assert solved[1].position == Position(string=1, fret=0, locked=False)
+    assert solved[1].durationBeats == 1.0
     assert [note.flags for note in solved] == [[], []]
 
 
@@ -534,9 +540,11 @@ def test_locked_positions_are_authoritative_anchors_for_unlocked_notes():
         ),
     ]
     solved = solve_positions(future_lock, default_tuning(), 0.5)
-    assert solved[0].position == Position(string=2, fret=5, locked=False)
+    assert solved[0].position == Position(string=1, fret=0, locked=False)
+    assert solved[0].durationBeats == 1.0
     assert solved[0].flags == []
     assert solved[1].position == Position(string=1, fret=0, locked=True)
+    assert solved[1].durationBeats == 1.0
     assert solved[1].flags == []
 
     same_onset = solve_positions(

@@ -237,8 +237,8 @@ def test_midi_export_emits_conductor_and_guitar_tracks_with_all_notes(
         (240, "note_off", 64, 0),
         (240, "note_on", 64, 127),
         (240, "note_on", 67, 77),
+        (241, "note_off", 64, 0),
         (321, "note_off", 67, 0),
-        (480, "note_off", 64, 0),
         (480, "note_on", 0, 1),
         (600, "note_off", 0, 0),
     ]
@@ -355,6 +355,7 @@ def test_midi_export_routes_string_channels_and_emits_bend_wheel_with_reset(
             pitch_wheels.append((absolute_ticks, message.channel, message.pitch))
     assert note_channels == {64: {0}, 67: {0}, 54: {2}, 0: {6}, 62: {0}}
     assert (0, 0, 0) in pitch_wheels
+    assert (120, 0, 0) in pitch_wheels
     assert (240, 2, 0) in pitch_wheels
     assert (360, 2, 341) in pitch_wheels
     assert (480, 2, 683) in pitch_wheels
@@ -366,7 +367,7 @@ def test_midi_export_routes_string_channels_and_emits_bend_wheel_with_reset(
     channel_zero_at_next_note = [
         pitch for tick, channel, pitch in pitch_wheels if tick == 480 and channel == 0
     ]
-    assert channel_zero_at_next_note == [0, 1365]
+    assert channel_zero_at_next_note == [1365]
 
 
 def test_export_rejects_unsupported_formats_and_missing_projects(

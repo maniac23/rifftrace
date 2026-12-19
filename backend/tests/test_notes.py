@@ -518,8 +518,12 @@ def test_delete_note_recomputes_positions_flags_and_measures_without_dropping_ot
         {"position": {"string": 2, "fret": 1}},
     )
     second = _note_by_id(second_locked, second["id"])
-    assert second["flags"] == ["string-overlap"]
-    assert _note_by_id(second_locked, first_id)["flags"] == []
+    assert second["durationBeats"] == 2
+    assert second["flags"] == []
+    first = _note_by_id(second_locked, first_id)
+    assert first["durationBeats"] == 1
+    assert first["flags"] == []
+    assert first["editedByUser"] is True
     assert len(second_locked["measures"]) == 1
 
     _, extra = _post_note(
@@ -539,18 +543,22 @@ def test_delete_note_recomputes_positions_flags_and_measures_without_dropping_ot
     assert status == 200, deleted_extra
     assert len(deleted_extra["measures"]) == 1
     assert {note["id"] for note in deleted_extra["notes"]} == {first_id, second["id"]}
-    assert _note_by_id(deleted_extra, first_id)["position"] == {
+    first = _note_by_id(deleted_extra, first_id)
+    assert first["position"] == {
         "string": 2,
         "fret": 1,
         "locked": True,
     }
-    assert _note_by_id(deleted_extra, first_id)["flags"] == []
-    assert _note_by_id(deleted_extra, second["id"])["flags"] == ["string-overlap"]
+    assert first["durationBeats"] == 1
+    assert first["flags"] == []
+    assert _note_by_id(deleted_extra, second["id"])["flags"] == []
+    assert _note_by_id(deleted_extra, second["id"])["durationBeats"] == 2
 
     status, deleted_second = _delete_note(client, project["id"], second["id"])
     assert status == 200, deleted_second
     assert [note["id"] for note in deleted_second["notes"]] == [first_id]
     assert _note_by_id(deleted_second, first_id)["flags"] == []
+    assert _note_by_id(deleted_second, first_id)["durationBeats"] == 1
     assert _note_by_id(deleted_second, first_id)["position"] == {
         "string": 2,
         "fret": 1,
