@@ -20,26 +20,26 @@ from app.models.project import (
     QuantizationSettings,
     Tempo,
     TimeSignature,
-    Tuning,
-    TuningString,
 )
 from app.services.export import export_ascii_tab, export_musicxml
 from app.services.fretboard import solve_positions
 from app.services.projection import build_notation_projection
+from app.services.tunings import default_tuning
 from tests.conftest import transcribed_note
 
-STANDARD_TUNING = Tuning(
-    id="standard",
-    name="Standard",
-    strings=[
-        TuningString(string=6, openPitch=40),
-        TuningString(string=5, openPitch=45),
-        TuningString(string=4, openPitch=50),
-        TuningString(string=3, openPitch=55),
-        TuningString(string=2, openPitch=59),
-        TuningString(string=1, openPitch=64),
+STANDARD_TUNING = default_tuning()
+LOW_E_ONLY_TUNING = {
+    "id": "custom",
+    "name": "Low E Only",
+    "strings": [
+        {"string": 1, "openPitch": 100},
+        {"string": 2, "openPitch": 100},
+        {"string": 3, "openPitch": 100},
+        {"string": 4, "openPitch": 100},
+        {"string": 5, "openPitch": 100},
+        {"string": 6, "openPitch": 40},
     ],
-)
+}
 
 
 def _bend(points: list[tuple[float, float]]) -> BendCurve:
@@ -76,6 +76,36 @@ def _solver_note(
         bend=bend,
         flags=flags or [],
     )
+
+
+def _restore_note(
+    note_id: str,
+    pitch: int,
+    start_beat: float,
+    duration_beats: float,
+    *,
+    confidence: float | None = None,
+    source: str = "user",
+    review: str = "unreviewed",
+    edited: bool = True,
+    position: dict | None = None,
+    bend: dict | None = None,
+    flags: list[str] | None = None,
+) -> dict:
+    return {
+        "id": note_id,
+        "pitch": pitch,
+        "startBeat": start_beat,
+        "durationBeats": duration_beats,
+        "velocity": 100,
+        "confidence": confidence,
+        "source": source,
+        "reviewStatus": review,
+        "editedByUser": edited,
+        "position": position,
+        "bend": bend,
+        "flags": flags or [],
+    }
 
 
 def _notes_by_pitch(project: dict) -> dict[int, dict]:
@@ -153,6 +183,17 @@ def test_positive_overlap_trims_earlier_locked_user_note_and_bend_preserving_met
     assert resolved_again["later"] == later_note
 
 
+def test_untrimmed_fractional_note_keeps_exact_duration_and_bend() -> None:
+    bend = _bend([(0.0, 0.0), (0.2, 1.0)])
+    fractional = _solver_note("fractional", 64, 0.1, 0.2, bend=bend)
+
+    solved = solve_positions([fractional], STANDARD_TUNING, 0.8)
+
+    assert solved[0].durationBeats == 0.2
+    assert solved[0].bend == bend
+    assert solved[0].flags == []
+
+
 def test_same_onset_same_string_conflicts_remain_flagged_and_untrimmed() -> None:
     earlier = _solver_note(
         "earlier",
@@ -183,24 +224,12 @@ def test_same_onset_same_string_conflicts_remain_flagged_and_untrimmed() -> None
 def test_analysis_applies_trimming_to_detected_notes_and_exports_in_api_json_and_midi(
     client, upload_wav, transcriber
 ) -> None:
-    tuning = {
-        "id": "custom",
-        "name": "Low E Only",
-        "strings": [
-            {"string": 1, "openPitch": 100},
-            {"string": 2, "openPitch": 100},
-            {"string": 3, "openPitch": 100},
-            {"string": 4, "openPitch": 100},
-            {"string": 5, "openPitch": 100},
-            {"string": 6, "openPitch": 40},
-        ],
-    }
     transcriber.events = [
         transcribed_note(41, 0.0, 2.0, confidence=0.9),
         transcribed_note(52, 1.0, 2.0, confidence=0.9),
     ]
 
-    response = upload_wav(data={"tuning": json.dumps(tuning)})
+    response = upload_wav(data={"tuning": json.dumps(LOW_E_ONLY_TUNING)})
 
     assert response.status_code == 201, response.text
     project = response.json()
@@ -348,20 +377,7 @@ def test_tuning_change_rebuilds_and_trims_earlier_locked_note(
 
     tuned = client.post(
         f"/api/projects/{project_id}/tuning",
-        json={
-            "tuning": {
-                "id": "custom",
-                "name": "Low E Only",
-                "strings": [
-                    {"string": 1, "openPitch": 100},
-                    {"string": 2, "openPitch": 100},
-                    {"string": 3, "openPitch": 100},
-                    {"string": 4, "openPitch": 100},
-                    {"string": 5, "openPitch": 100},
-                    {"string": 6, "openPitch": 40},
-                ],
-            }
-        },
+        json={"tuning": LOW_E_ONLY_TUNING},
     )
     assert tuned.status_code == 200, tuned.text
     after = {note["id"]: note for note in tuned.json()["notes"]}
@@ -385,40 +401,34 @@ def test_put_restore_trims_overlapping_locked_notes_without_dropping(
     body = copy.deepcopy(baseline)
     body["measures"] = []
     body["notes"] = [
-        {
-            "id": "note_earlier",
-            "pitch": 41,
-            "startBeat": 0.0,
-            "durationBeats": 3.0,
-            "velocity": 100,
-            "confidence": None,
-            "source": "user",
-            "reviewStatus": "confirmed",
-            "editedByUser": True,
-            "position": {"string": 6, "fret": 1, "locked": True},
-            "bend": {
+        _restore_note(
+            "note_earlier",
+            41,
+            0.0,
+            3.0,
+            review="confirmed",
+            position={"string": 6, "fret": 1, "locked": True},
+            bend={
                 "points": [
                     {"offsetBeats": 0.0, "semitones": 0.0},
                     {"offsetBeats": 0.5, "semitones": 2.0},
                     {"offsetBeats": 3.0, "semitones": 0.0},
                 ]
             },
-            "flags": ["string-overlap"],
-        },
-        {
-            "id": "note_later",
-            "pitch": 40,
-            "startBeat": 1.25,
-            "durationBeats": 1.0,
-            "velocity": 100,
-            "confidence": 0.3,
-            "source": "detected",
-            "reviewStatus": "confirmed",
-            "editedByUser": False,
-            "position": {"string": 6, "fret": 0, "locked": True},
-            "bend": None,
-            "flags": ["string-overlap"],
-        },
+            flags=["string-overlap"],
+        ),
+        _restore_note(
+            "note_later",
+            40,
+            1.25,
+            1.0,
+            confidence=0.3,
+            source="detected",
+            review="confirmed",
+            edited=False,
+            position={"string": 6, "fret": 0, "locked": True},
+            flags=["string-overlap"],
+        ),
     ]
 
     response = client.put(f"/api/projects/{baseline['id']}", json=body)
@@ -461,34 +471,8 @@ def test_quantization_rebuild_snaps_and_trims_created_overlap(
     body = copy.deepcopy(baseline)
     body["measures"] = []
     body["notes"] = [
-        {
-            "id": "note_a",
-            "pitch": 64,
-            "startBeat": 0.14,
-            "durationBeats": 0.38,
-            "velocity": 100,
-            "confidence": None,
-            "source": "user",
-            "reviewStatus": "unreviewed",
-            "editedByUser": True,
-            "position": None,
-            "bend": None,
-            "flags": [],
-        },
-        {
-            "id": "note_b",
-            "pitch": 67,
-            "startBeat": 0.54,
-            "durationBeats": 0.5,
-            "velocity": 100,
-            "confidence": None,
-            "source": "user",
-            "reviewStatus": "unreviewed",
-            "editedByUser": True,
-            "position": None,
-            "bend": None,
-            "flags": [],
-        },
+        _restore_note("note_a", 64, 0.14, 0.38),
+        _restore_note("note_b", 67, 0.54, 0.5),
     ]
     restored = client.put(f"/api/projects/{project_id}", json=body)
     assert restored.status_code == 200, restored.text
@@ -527,34 +511,8 @@ def test_tempo_change_rebuild_trims_newly_grouped_same_string_notes(
     body = copy.deepcopy(baseline)
     body["measures"] = []
     body["notes"] = [
-        {
-            "id": "note_earlier",
-            "pitch": 46,
-            "startBeat": 0.0,
-            "durationBeats": 1.0,
-            "velocity": 100,
-            "confidence": None,
-            "source": "user",
-            "reviewStatus": "unreviewed",
-            "editedByUser": True,
-            "position": None,
-            "bend": None,
-            "flags": [],
-        },
-        {
-            "id": "note_later",
-            "pitch": 49,
-            "startBeat": 0.1,
-            "durationBeats": 0.5,
-            "velocity": 100,
-            "confidence": None,
-            "source": "user",
-            "reviewStatus": "unreviewed",
-            "editedByUser": True,
-            "position": None,
-            "bend": None,
-            "flags": [],
-        },
+        _restore_note("note_earlier", 46, 0.0, 1.0),
+        _restore_note("note_later", 49, 0.1, 0.5),
     ]
     restored = client.put(f"/api/projects/{project_id}", json=body)
     assert restored.status_code == 200, restored.text

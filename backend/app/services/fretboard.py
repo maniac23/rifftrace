@@ -45,6 +45,13 @@ def is_low_confidence_note(note: Note, threshold: float) -> bool:
     )
 
 
+def _is_trimmed_by(note: Note, later_start: float | None) -> bool:
+    return (
+        later_start is not None
+        and note.startBeat < later_start < note.startBeat + note.durationBeats
+    )
+
+
 def _conflicting_ranks(
     notes: list[Note],
     ordered: list[int],
@@ -187,31 +194,26 @@ def solve_positions(
             previous_positions,
         ) in states.items():
             for assignment in assignments:
-                earliest_group_start_by_string: dict[int, float] = {}
-                latest_group_start_by_string: dict[int, float] = {}
+                earliest_assigned_start_by_string: dict[int, float] = {}
+                latest_assigned_start_by_string: dict[int, float] = {}
                 for index, position in enumerate(assignment.positions):
                     if position is None:
                         continue
                     group_note = notes[ordered[group_ranks[index]]]
                     string = position[0]
-                    previous_earliest = earliest_group_start_by_string.get(string)
+                    previous_earliest = earliest_assigned_start_by_string.get(string)
                     if previous_earliest is None or group_note.startBeat < previous_earliest:
-                        earliest_group_start_by_string[string] = group_note.startBeat
-                    previous_latest = latest_group_start_by_string.get(string)
+                        earliest_assigned_start_by_string[string] = group_note.startBeat
+                    previous_latest = latest_assigned_start_by_string.get(string)
                     if previous_latest is None or group_note.startBeat > previous_latest:
-                        latest_group_start_by_string[string] = group_note.startBeat
+                        latest_assigned_start_by_string[string] = group_note.startBeat
                 active_frets: list[int] = []
                 for active_rank, active_string, active_fret in active_records:
                     if active_fret <= 0:
                         continue
                     active_note = notes[ordered[active_rank]]
-                    earliest = earliest_group_start_by_string.get(active_string)
-                    if (
-                        earliest is not None
-                        and active_note.startBeat
-                        < earliest
-                        < active_note.startBeat + active_note.durationBeats
-                    ):
+                    earliest = earliest_assigned_start_by_string.get(active_string)
+                    if _is_trimmed_by(active_note, earliest):
                         continue
                     active_frets.append(active_fret)
                 union_positions = {
@@ -281,13 +283,8 @@ def solve_positions(
                 if next_group_start is not None:
                     for active_rank, active_string, active_fret in active_records:
                         active_note = notes[ordered[active_rank]]
-                        earliest = earliest_group_start_by_string.get(active_string)
-                        if (
-                            earliest is not None
-                            and active_note.startBeat
-                            < earliest
-                            < active_note.startBeat + active_note.durationBeats
-                        ):
+                        earliest = earliest_assigned_start_by_string.get(active_string)
+                        if _is_trimmed_by(active_note, earliest):
                             continue
                         if active_note.startBeat + active_note.durationBeats > next_group_start:
                             next_active.append((active_rank, active_string, active_fret))
@@ -296,8 +293,8 @@ def solve_positions(
                             continue
                         rank = group_ranks[index]
                         note = notes[ordered[rank]]
-                        latest = latest_group_start_by_string.get(position[0])
-                        if latest is not None and latest > note.startBeat:
+                        latest = latest_assigned_start_by_string.get(position[0])
+                        if _is_trimmed_by(note, latest):
                             continue
                         if note.startBeat + note.durationBeats > next_group_start:
                             next_active.append((rank, position[0], position[1]))
@@ -329,30 +326,20 @@ def solve_positions(
         for rank, position in enumerate(best_positions)
         if position != _UNPOSITIONED
     }
-    trimmed_end_by_rank = {
-        rank: notes[input_index].startBeat + notes[input_index].durationBeats
-        for rank, input_index in enumerate(ordered)
-    }
+    trimmed_duration_by_rank: dict[int, float] = {}
     for earlier_rank, earlier_string in string_by_rank.items():
-        earlier_start = notes[ordered[earlier_rank]].startBeat
-        current_end = trimmed_end_by_rank[earlier_rank]
+        earlier_note = notes[ordered[earlier_rank]]
         for later_rank in range(earlier_rank + 1, total_notes):
             if string_by_rank.get(later_rank) != earlier_string:
                 continue
             later_start = notes[ordered[later_rank]].startBeat
-            if later_start <= earlier_start:
-                continue
-            if later_start < current_end:
-                current_end = later_start
-                trimmed_end_by_rank[earlier_rank] = current_end
-    duration_by_input: dict[int, float] = {}
-    for rank, input_index in enumerate(ordered):
-        if rank not in string_by_rank:
-            duration_by_input[input_index] = notes[input_index].durationBeats
-        else:
-            duration_by_input[input_index] = (
-                trimmed_end_by_rank[rank] - notes[input_index].startBeat
-            )
+            if _is_trimmed_by(earlier_note, later_start):
+                trimmed_duration_by_rank[earlier_rank] = later_start - earlier_note.startBeat
+                break
+    duration_by_input = {
+        input_index: trimmed_duration_by_rank.get(rank, notes[input_index].durationBeats)
+        for rank, input_index in enumerate(ordered)
+    }
 
     position_by_input: dict[int, Position | None] = {}
     flags_by_input: dict[int, list[FlagType]] = {}
