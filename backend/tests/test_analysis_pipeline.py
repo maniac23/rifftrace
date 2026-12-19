@@ -38,6 +38,7 @@ from app.services.transcription import (
     condition_audio,
     condition_audio_components,
     confidence_gate_threshold,
+    deduplicate_same_pitch,
     detect_percussive_onsets,
     merge_legato_vibrato,
     notes_from_events,
@@ -439,6 +440,21 @@ def test_merge_legato_vibrato_keeps_same_pitch_reattacks_separate() -> None:
     ]
 
 
+def test_deduplicate_same_pitch_preserves_overlapping_reattacks_with_onset() -> None:
+    first = transcribed_note(64, 0.0, 0.3, confidence=0.9)
+    second = transcribed_note(64, 0.28, 0.6, confidence=0.8)
+
+    assert deduplicate_same_pitch([first, second], onset_peaks=[0.28]) == [first, second]
+    assert deduplicate_same_pitch([first, second], onset_peaks=[0.0]) == [first]
+
+
+def test_deduplicate_same_pitch_collapses_fragments_without_distinct_reattack() -> None:
+    earlier = transcribed_note(64, 0.464, 0.546, confidence=0.59)
+    later = transcribed_note(64, 0.534, 0.789, confidence=0.62)
+
+    assert deduplicate_same_pitch([earlier, later], onset_peaks=[0.5341]) == [later]
+
+
 def test_merge_legato_vibrato_keeps_distinct_attacks_separate() -> None:
     between = [
         transcribed_note(60, 1.0, 1.5, confidence=0.8),
@@ -501,7 +517,7 @@ def test_merge_legato_vibrato_target_selection_and_deterministic_order() -> None
 
 
 def test_harmonic_phantom_suppression_boundaries() -> None:
-    parent = transcribed_note(57, 1.0, 1.5, confidence=0.9)
+    parent = transcribed_note(57, 1.0, 1.01, confidence=0.9)
 
     at_window = transcribed_note(69, 1.07, 1.3, confidence=0.4)
     assert suppress_harmonic_phantoms([parent, at_window]) == [parent]
@@ -525,6 +541,25 @@ def test_harmonic_phantom_suppression_boundaries() -> None:
     assert suppress_harmonic_phantoms([parent, non_harmonic]) == [parent, non_harmonic]
 
 
+@pytest.mark.parametrize("interval", [12, 19, 24, 28, 31, 34, 36])
+def test_harmonic_phantom_suppression_covers_all_default_intervals(interval: int) -> None:
+    parent = transcribed_note(50, 1.0, 1.5, confidence=0.9)
+    overtone = transcribed_note(50 + interval, 1.0, 1.4, confidence=0.2)
+
+    assert suppress_harmonic_phantoms([parent, overtone]) == [parent]
+
+
+def test_harmonic_phantom_suppression_removes_delayed_tail_overtones() -> None:
+    parent = transcribed_note(57, 1.0, 1.5, confidence=0.9)
+    tail_overtone = transcribed_note(69, 1.25, 1.45, confidence=0.4)
+    equal_ratio_tail = transcribed_note(69, 1.25, 1.45, confidence=0.9 * 0.65)
+    after_parent = transcribed_note(69, 1.51, 1.6, confidence=0.4)
+
+    assert suppress_harmonic_phantoms([parent, tail_overtone]) == [parent]
+    assert suppress_harmonic_phantoms([parent, equal_ratio_tail]) == [parent, equal_ratio_tail]
+    assert suppress_harmonic_phantoms([parent, after_parent]) == [parent, after_parent]
+
+
 def test_harmonic_suppression_removes_strongest_first_and_preserves_order() -> None:
     strongest = transcribed_note(50, 0.0, 0.5, confidence=0.9)
     removed_parent = transcribed_note(69, 0.01, 0.5, confidence=0.4)
@@ -537,7 +572,7 @@ def test_harmonic_suppression_removes_strongest_first_and_preserves_order() -> N
 
 
 def test_harmonic_suppression_configurable_thresholds_and_config_object() -> None:
-    parent = transcribed_note(60, 1.0, 1.5, confidence=0.8)
+    parent = transcribed_note(60, 1.0, 1.02, confidence=0.8)
     candidate = transcribed_note(72, 1.04, 1.2, confidence=0.3)
     config = AnalysisPipelineConfig(
         harmonicSuppression=HarmonicSuppressionConfig(
@@ -668,6 +703,24 @@ def test_confidence_gate_never_gates_user_note_objects_and_supports_config() -> 
         [user_note, detected_low],
         absolute_floor=0.05,
     ) == [user_note, detected_low]
+
+
+def test_notes_from_events_preserves_overlapping_same_pitch_reattacks_with_onset() -> None:
+    events = [
+        transcribed_note(64, 0.0, 0.5, confidence=0.9),
+        transcribed_note(64, 0.4, 0.8, confidence=0.8),
+    ]
+
+    repeated = notes_from_events(events, tempo_bpm=120.0, onset_peaks=[0.4])
+    assert [(note.startBeat, note.durationBeats, note.confidence) for note in repeated] == [
+        (0.0, pytest.approx(1.0), 0.9),
+        (pytest.approx(0.8), pytest.approx(0.8), 0.8),
+    ]
+
+    merged = notes_from_events(events, tempo_bpm=120.0, onset_peaks=[0.0])
+    assert [(note.startBeat, note.durationBeats, note.confidence) for note in merged] == [
+        (0.0, pytest.approx(1.0), 0.9)
+    ]
 
 
 def test_notes_from_events_skips_non_positive_durations_and_sorts() -> None:
@@ -836,6 +889,25 @@ def test_analyze_transcription_passes_onset_peaks_to_merging() -> None:
     notes = _analyze_events(transcriber)
 
     assert [note.pitch for note in notes] == [60, 61]
+
+
+def test_analyze_transcription_preserves_overlapping_same_pitch_reattacks() -> None:
+    def transcriber(
+        _wav_path: Path,
+        _analysis: AnalysisSettings,
+    ) -> TranscriptionResult:
+        return TranscriptionResult(
+            notes=[
+                transcribed_note(60, 0.0, 0.5, confidence=0.9),
+                transcribed_note(60, 0.4, 0.8, confidence=0.8),
+            ],
+            onset_peaks=(0.4,),
+        )
+
+    notes = [note for note in _analyze_events(transcriber) if note.pitch == 60]
+
+    assert len(notes) == 2
+    assert sorted(note.startBeat for note in notes) == pytest.approx([0.0, 0.8])
 
 
 def test_analyze_transcription_empty_events_succeeds() -> None:

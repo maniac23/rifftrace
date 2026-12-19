@@ -36,6 +36,8 @@ MAX_SIMULTANEOUS_NOTES = 6
 BASIC_PITCH_SAMPLE_RATE = 22050
 _ONSET_HOP_LENGTH = 512
 _BOUNDARY_EPSILON = 1e-9
+_SAME_PITCH_REATTACK_MIN_SPACING_SECONDS = 0.25
+_REATTACK_ONSET_TOLERANCE_SECONDS = 0.04
 _NoteLike = TypeVar("_NoteLike")
 
 
@@ -234,7 +236,26 @@ def _cluster_winner(cluster: list[tuple[int, TranscribedNote]]) -> tuple[int, Tr
     )
 
 
-def deduplicate_same_pitch(notes: list[TranscribedNote]) -> list[TranscribedNote]:
+def _is_distinct_reattack(
+    previous: TranscribedNote,
+    note: TranscribedNote,
+    onset_peaks: Sequence[float],
+) -> bool:
+    spacing = note.start_seconds - previous.start_seconds
+    if spacing + _BOUNDARY_EPSILON < _SAME_PITCH_REATTACK_MIN_SPACING_SECONDS:
+        return False
+    return any(
+        previous.start_seconds + _BOUNDARY_EPSILON < peak <= note.start_seconds + _BOUNDARY_EPSILON
+        and note.start_seconds - peak <= _REATTACK_ONSET_TOLERANCE_SECONDS + _BOUNDARY_EPSILON
+        for peak in onset_peaks
+    )
+
+
+def deduplicate_same_pitch(
+    notes: list[TranscribedNote],
+    onset_peaks: Sequence[float] = (),
+) -> list[TranscribedNote]:
+    peaks = tuple(float(peak) for peak in onset_peaks)
     by_pitch: dict[int, list[tuple[int, TranscribedNote]]] = defaultdict(list)
     for index, note in enumerate(notes):
         by_pitch[note.pitch].append((index, note))
@@ -253,7 +274,10 @@ def deduplicate_same_pitch(notes: list[TranscribedNote]) -> list[TranscribedNote
         cluster: list[tuple[int, TranscribedNote]] = []
         cluster_end = float("-inf")
         for index, note in ordered:
-            if cluster and note.start_seconds >= cluster_end:
+            if cluster and (
+                note.start_seconds >= cluster_end
+                or _is_distinct_reattack(cluster[-1][1], note, peaks)
+            ):
                 winners.append(_cluster_winner(cluster))
                 cluster = []
                 cluster_end = float("-inf")
@@ -486,15 +510,11 @@ def merge_legato_vibrato(
             if not _intervals_within_merge_gap(first, second, gap_seconds):
                 continue
             pitch_difference = abs(first.pitch - second.pitch)
-            if pitch_difference == 0:
-                if _has_intervening_onset(first, second, peaks):
+            if pitch_difference != 0:
+                if not 1 <= pitch_difference <= window:
                     continue
-                union(first_index, second_index)
-                continue
-            if not 1 <= pitch_difference <= window:
-                continue
-            if abs(first.start_seconds - second.start_seconds) <= _BOUNDARY_EPSILON:
-                continue
+                if abs(first.start_seconds - second.start_seconds) <= _BOUNDARY_EPSILON:
+                    continue
             if _has_intervening_onset(first, second, peaks):
                 continue
             union(first_index, second_index)
@@ -576,14 +596,17 @@ def suppress_harmonic_phantoms(
         for _parent_index, parent in accepted:
             if candidate.pitch - parent.pitch not in intervals:
                 continue
-            if (
-                abs(candidate.start_seconds - parent.start_seconds)
-                > window_seconds + _BOUNDARY_EPSILON
-            ):
-                continue
             if parent.confidence <= 0:
                 continue
-            if candidate.confidence / parent.confidence < ratio_limit:
+            if candidate.confidence / parent.confidence >= ratio_limit:
+                continue
+            start_delta = candidate.start_seconds - parent.start_seconds
+            near_onset = abs(start_delta) <= window_seconds + _BOUNDARY_EPSILON
+            during_tail = (
+                start_delta > window_seconds + _BOUNDARY_EPSILON
+                and candidate.start_seconds <= parent.end_seconds + _BOUNDARY_EPSILON
+            )
+            if near_onset or during_tail:
                 is_phantom = True
                 break
         if not is_phantom:
@@ -663,8 +686,9 @@ def notes_from_events(
     events: list[TranscribedNote],
     *,
     tempo_bpm: float,
+    onset_peaks: Sequence[float] = (),
 ) -> list[Note]:
-    normalized = limit_simultaneous_notes(deduplicate_same_pitch(events))
+    normalized = limit_simultaneous_notes(deduplicate_same_pitch(events, onset_peaks=onset_peaks))
     notes: list[Note] = []
     for event in normalized:
         start_seconds = max(0.0, event.start_seconds)

@@ -114,7 +114,7 @@ def analyze_transcription(
     merged_notes = len(suppressed) - len(merged)
     gated = apply_confidence_gate(merged, pipeline_config.confidenceGate)
     gate_removed = len(merged) - len(gated)
-    notes = notes_from_events(gated, tempo_bpm=tempo.bpm)
+    notes = notes_from_events(gated, tempo_bpm=tempo.bpm, onset_peaks=onset_peaks)
     final_detected_notes = len(notes)
     selected_quantization, grid_selection = apply_grid_selection_with_diagnostics(
         quantization,
