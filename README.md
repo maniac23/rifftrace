@@ -46,17 +46,18 @@ The pre-commit hook runs `./scripts/check`; the pre-push hook runs `./scripts/ch
 ### Accuracy evaluation report (manual, report-only)
 
 Real-guitar accuracy fixtures live in
-[`backend/tests/fixtures/guitar/`](backend/tests/fixtures/guitar/README.md), including the
-manifest format and licensing/attribution rules. Run the standalone report with:
+[`backend/tests/fixtures/guitar/`](backend/tests/fixtures/guitar/README.md), including four
+bundled CC0 clean/distorted clips, the manifest format, and licensing/attribution rules. Run
+the standalone report with:
 
 ```bash
 cd backend
 uv run python scripts/evaluate_accuracy.py
 ```
 
-Add `--json` for machine-readable output or `--manifest <path>` for another manifest. When
-real fixtures are absent, the report prints `SKIP:` and exits `0`. It is not part of
-`./scripts/check` or `./scripts/check-e2e`.
+Add `--json` for machine-readable output or `--manifest <path>` for another manifest. If a
+manifest or its referenced fixtures are absent, the report prints `SKIP:` and exits `0`. It
+is not part of `./scripts/check` or `./scripts/check-e2e`.
 
 ## Documentation
 

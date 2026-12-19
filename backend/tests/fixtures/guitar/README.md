@@ -5,14 +5,28 @@ high-gain distorted guitar riffs can be added here without code changes. The rep
 objective regression signal, not a production SLA: a small fixture set cannot guarantee
 generalization across amps, pickups, playing styles, or recording chains.
 
-No real recordings are bundled by default. When `manifest.json` or its referenced audio files
-are absent, the evaluation script prints a clear `SKIP:` message and exits `0` rather than
-failing.
+Four CC0 real-guitar recordings are bundled in this directory with
+[`manifest.json`](manifest.json): two clean riffs and two distorted riffs. When a custom
+manifest or its referenced audio files are absent, the evaluation script prints a clear
+`SKIP:` message and exits `0` rather than failing.
+
+## Bundled fixtures
+
+| Clip id | File | Source and attribution | License |
+| --- | --- | --- | --- |
+| `clean-minor-riff` | `clean-minor-riff.wav` | craqs, `cl_min_a1.wav`, <https://freesound.org/people/craqs/sounds/78424/> | `CC0-1.0` |
+| `clean-e-major-chords` | `clean-e-major-chords.wav` | Vrezerino, `gtr_clean_545`, <https://freesound.org/people/Vrezerino/sounds/490955/> | `CC0-1.0` |
+| `distorted-simple-riff` | `distorted-simple-riff.wav` | ChristianDKnight, `Simple guitar riff + distortion + reverb`, <https://freesound.org/people/ChristianDKnight/sounds/773289/> | `CC0-1.0` |
+| `distorted-stoner-riff` | `distorted-stoner-riff.wav` | spanak, `Stoner Riff`, <https://freesound.org/people/spanak/sounds/254891/> | `CC0-1.0` |
+
+The two clean clips were converted to mono 16-bit PCM 44.1 kHz WAVs (the first from 32-bit
+float, the second from stereo); the distorted clips were already mono 16-bit PCM 44.1 kHz
+WAVs and are unchanged. The initial ground-truth annotations are best-effort transcriptions
+of the sounding pitch/Position events from the audio.
 
 ## Fixture format
 
-Add `manifest.json` in this directory and place the referenced WAV files beside it (or in a
-relative subdirectory):
+Manifests live in this directory beside their referenced WAV files:
 
 ```json
 {

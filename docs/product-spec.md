@@ -155,7 +155,7 @@ The MVP is a local-first, single-user web application.
 - API contracts are typed in backend Pydantic models and mirrored on the frontend with Zod.
 - Design system meets WCAG 2.2 AA, dark default + light, color + icon + label flags.
 - Backend tests use small synthetic audio fixtures plus a manifest-backed fixture area for short permissively/user-licensed real clean and high-gain distorted guitar riffs (`backend/tests/fixtures/guitar/`) recording attribution, license, expected grid, and ground-truth events (pitch, start/end seconds, string, fret); the report-only eval script reports precision/recall/F1, grid accuracy, and exact Position `(string, fret)` accuracy, and skips clearly when no real manifest/clips are present; export tests validate each generated format, tuplets, bends, and the single-voice projection.
-- Diagnostics and evaluation must make accuracy changes objectively measurable; real clips added under `backend/tests/fixtures/guitar/` must be user-provided with attribution/license manifest notes (see that directory's `README.md`), and no real recordings are bundled by default.
+- Diagnostics and evaluation must make accuracy changes objectively measurable; real clips under `backend/tests/fixtures/guitar/` must have attribution/license manifest notes (see that directory's `README.md`), which ships a small CC0 clean/distorted fixture set.
 
 ## 6. Acceptance criteria
 
