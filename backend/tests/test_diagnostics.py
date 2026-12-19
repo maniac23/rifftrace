@@ -170,6 +170,18 @@ def test_grid_candidate_scores_reflect_effective_config(
         "densityPenalty": 0.08,
         "tripletBias": 0.02,
     }
+    selection = diagnostics["gridSelection"]
+    assert selection["enabled"] is True
+    assert [candidate["grid"] for candidate in selection["candidates"]] == [
+        "1/8",
+        "1/16",
+        "1/8T",
+        "1/16T",
+    ]
+    selected = [candidate for candidate in selection["candidates"] if candidate["selected"]]
+    assert len(selected) == 1
+    assert selection["selectedGrid"] == selected[0]["grid"]
+    assert project["quantization"]["grid"] == selection["selectedGrid"]
     onsets = [note["startBeat"] for note in project["notes"]]
     for candidate in diagnostics["gridSelection"]["candidates"]:
         step = quantization.GRID_BEATS[candidate["grid"]]
@@ -263,20 +275,29 @@ def test_diagnostics_survive_edits_restore_tuning_quantization_and_delete_remove
     original_payload = client.get(f"/api/projects/{project['id']}/analysis-diagnostics").json()
 
     note_id = project["notes"][0]["id"]
+    added = client.post(
+        f"/api/projects/{project['id']}/notes",
+        json={"pitch": 60, "startBeat": 0, "durationBeats": 1},
+    )
+    assert added.status_code == 200, added.text
+    added_note_id = next(note["id"] for note in added.json()["notes"] if note["id"] != note_id)
     edits = [
         client.patch(
             f"/api/projects/{project['id']}/notes/{note_id}",
             json={"reviewStatus": "confirmed", "durationBeats": 0.5},
         ),
-        client.post(
-            f"/api/projects/{project['id']}/notes",
-            json={"pitch": 60, "startBeat": 0, "durationBeats": 1},
+        client.patch(
+            f"/api/projects/{project['id']}",
+            json={"title": "Renamed", "analysis": {"lowConfidenceThreshold": 0.4}},
         ),
+        added,
+        client.delete(f"/api/projects/{project['id']}/notes/{added_note_id}"),
         client.post(f"/api/projects/{project['id']}/tuning", json={"tuningId": "drop-d"}),
         client.post(
             f"/api/projects/{project['id']}/quantize",
             json={"enabled": True, "grid": "1/8"},
         ),
+        client.put(f"/api/projects/{project['id']}", json=project),
         client.put(f"/api/projects/{project['id']}", json=project),
     ]
     for response in edits:
@@ -417,15 +438,14 @@ def test_create_diagnostics_write_failure_leaves_no_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transcriber.events.append(transcribed_note(64, 0.0, 0.5, confidence=0.9))
+    original_replace = storage_projects.os.replace
 
-    def failing_diagnostics_write(*_args: Any, **_kwargs: Any) -> None:
-        raise OSError("disk full")
+    def failing_replace(source: Any, target: Any) -> None:
+        if Path(target).name == "analysis-diagnostics.json":
+            raise OSError("disk full")
+        original_replace(source, target)
 
-    monkeypatch.setattr(
-        storage_projects.ProjectStore,
-        "_write_diagnostics_file",
-        failing_diagnostics_write,
-    )
+    monkeypatch.setattr(storage_projects.os, "replace", failing_replace)
     response = upload_wav()
 
     assert response.status_code == 500
