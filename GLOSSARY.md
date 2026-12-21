@@ -18,16 +18,16 @@ _Avoid_: upload, original file
 A temporary score-beat range of a **Practice Project** chosen for repeated playback during a practice session; it is mapped to **Source Audio** seconds and not stored with the **Practice Project**.
 _Avoid_: loop setting, saved loop, A/B loop
 
-**Practice Project**:
-A **Project** built around imported **Source Audio** and an **Imported Tab** for alignment and practice rather than automatic transcription.
-_Avoid_: practice session, song, file
-
 **Project**:
-The root workspace holding one **Source Audio**, its imported or transcribed score, alignment, and exports.
+The legacy pitch-authoritative workspace holding one **Source Audio**, its transcribed score, alignment, and exports; distinct from a **Practice Project**.
 _Avoid_: song, file, session
 
+**Practice Project**:
+The root practice document built around **Source Audio** and an **Imported Tab**, holding their alignment and persisted practice data rather than automatic transcription.
+_Avoid_: practice session, song, file
+
 **Imported Tab**:
-An existing Guitar Pro or MIDI tablature score loaded into a **Practice Project**, with source **Positions** preserved where present and imported timing kept as written.
+The authoritative existing Guitar Pro or MIDI tablature score loaded into a **Practice Project**, with source **Positions** preserved where present and imported timing kept as written.
 _Avoid_: transcription, auto-tab, detected tab
 
 **Sync Anchor**:
@@ -65,7 +65,7 @@ A time span of a **Project** defined by the **Time Signature** and **Tempo**, co
 _Avoid_: bar
 
 **Note**:
-A single sounding pitch in a **Project**, canonically identified by MIDI pitch, start beat, and duration in beats, with an optional **Position**.
+A single sounding event in a **Practice Project** or legacy **Project**. In a **Practice Project** its source **Position**, start, and duration are canonical and its pitch is derived from the **Tuning**; in a legacy **Project** MIDI pitch and beat timing are canonical with an optional **Position**.
 _Avoid_: tone, pitch event
 
 **Chord**:
@@ -135,7 +135,7 @@ A position on a string from `0` (open string) through `24` inclusive.
 _Avoid_: key
 
 **Position**:
-A `(string, fret)` pair that fingers a **Note**'s pitch under a **Tuning**; it is derived automatically unless locked by the user.
+A `(string, fret)` pair that fingers a **Note** under a **Tuning**. In a **Practice Project** the **Imported Tab** position is authoritative; in a legacy **Project** it is derived automatically unless locked by the user.
 _Avoid_: fingering, placement
 
 **Position Lock**:
@@ -158,10 +158,26 @@ _Avoid_: overlap cut, duration clamp
 Two time-overlapping **Notes** whose **Positions** share a string and cannot be resolved by **Note Trimming**, such as simultaneous attacks; flagged rather than dropped.
 
 **Pitch-Authoritative**:
-The rule that a **Note**'s MIDI pitch and timing are canonical, while its **Position** is derived unless locked.
-_Avoid_: fret-authoritative
+The legacy rule that a **Note**'s MIDI pitch and timing are canonical, while its **Position** is derived unless locked.
+_Avoid_: pitch-first
+
+**Fret-Authoritative**:
+The rule of a **Practice Project** that a **Note**'s source **Position**, start, and duration are canonical, while its sounding pitch follows the staff **Tuning**.
+_Avoid_: position-authoritative, tab-authoritative
 
 ### Practice
+
+**Practice Annotation**:
+A persisted user note attached to a score span of a **Practice Project**, optionally carrying **Practice Tags**.
+_Avoid_: practice comment, reminder
+
+**Practice Tag**:
+A structured label on a **Practice Annotation**, such as palm mute, bend, slide, or riff marker, drawn from a built-in vocabulary or a custom value.
+_Avoid_: marker, label
+
+**MIDI Mapping**:
+The import-time step that assigns **Positions** to pitch-only MIDI notes under a chosen **Tuning** before they become an **Imported Tab**.
+_Avoid_: MIDI tabbing, solver pass
 
 **Pre-roll**:
 Optional playback of one **Measure** of score context before a **Loop Region** begins, played on loop entry but not repeated on every loop iteration.
