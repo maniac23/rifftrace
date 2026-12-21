@@ -38,6 +38,10 @@ _Avoid_: sync marker, alignment marker
 The mapping from score **Beats** to **Source Audio** seconds used to translate the synced cursor, **Loop Region** bounds, and playback timing.
 _Avoid_: alignment curve, time warp
 
+**Source Time**:
+A position on the **Source Audio** timeline in seconds; the canonical timebase for alignment, **Loop Region** bounds, **Pre-roll**, markers, and verification, independent of **Playback Speed**.
+_Avoid_: playback time, stretched time, output time
+
 **Transcription**:
 The result of analyzing a **Project**'s **Source Audio**, consisting of timed **Notes** arranged into **Measures**.
 _Avoid_: detection, result
@@ -178,6 +182,10 @@ _Avoid_: marker, label
 **MIDI Mapping**:
 The import-time step that assigns **Positions** to pitch-only MIDI notes under a chosen **Tuning** before they become an **Imported Tab**.
 _Avoid_: MIDI tabbing, solver pass
+
+**Playback Speed**:
+The pitch-preserving practice playback rate of **Source Audio**, shown as a percentage such as 50%, 65%, 80%, or 100%; distinct from the score's **Tempo**.
+_Avoid_: tempo, BPM, stretch factor
 
 **Pre-roll**:
 Optional playback of one **Measure** of score context before a **Loop Region** begins, played on loop entry but not repeated on every loop iteration.
