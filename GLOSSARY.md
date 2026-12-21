@@ -1,6 +1,6 @@
 # RiffTrace
 
-RiffTrace converts a short recorded guitar riff into editable guitar tablature and MIDI.
+RiffTrace is a local, desktop-first guitar practice and verification instrument: import a recording and an existing tablature score, align them on one timeline, and practice passages efficiently.
 
 ## Language
 
@@ -11,16 +11,32 @@ A short guitar audio recording that is the input to a **Project**.
 _Avoid_: clip, sample, track, song
 
 **Source Audio**:
-The normalized mono 44.1 kHz WAV derived from a **Riff** and used for playback and transcription.
+The normalized mono 44.1 kHz WAV derived from a **Riff** or imported audio file and used for playback, alignment, and legacy transcription.
 _Avoid_: upload, original file
 
 **Loop Region**:
-A temporary start/end range of a **Project**'s audio chosen for repeated playback during an editing session; it is not stored with the **Project**.
-_Avoid_: loop setting, saved loop
+A temporary score-beat range of a **Practice Project** chosen for repeated playback during a practice session; it is mapped to **Source Audio** seconds and not stored with the **Practice Project**.
+_Avoid_: loop setting, saved loop, A/B loop
+
+**Practice Project**:
+A **Project** built around imported **Source Audio** and an **Imported Tab** for alignment and practice rather than automatic transcription.
+_Avoid_: practice session, song, file
 
 **Project**:
-The root workspace holding one **Source Audio**, its **Transcription**, edits, and exports.
+The root workspace holding one **Source Audio**, its imported or transcribed score, alignment, and exports.
 _Avoid_: song, file, session
+
+**Imported Tab**:
+An existing Guitar Pro or MIDI tablature score loaded into a **Practice Project**, with source **Positions** preserved where present and imported timing kept as written.
+_Avoid_: transcription, auto-tab, detected tab
+
+**Sync Anchor**:
+A user-placed correspondence point between a score **Beat** and a **Source Audio** timestamp used to align an **Imported Tab** to its recording.
+_Avoid_: sync marker, alignment marker
+
+**Sync Map**:
+The mapping from score **Beats** to **Source Audio** seconds used to translate the synced cursor, **Loop Region** bounds, and playback timing.
+_Avoid_: alignment curve, time warp
 
 **Transcription**:
 The result of analyzing a **Project**'s **Source Audio**, consisting of timed **Notes** arranged into **Measures**.
@@ -145,11 +161,33 @@ Two time-overlapping **Notes** whose **Positions** share a string and cannot be 
 The rule that a **Note**'s MIDI pitch and timing are canonical, while its **Position** is derived unless locked.
 _Avoid_: fret-authoritative
 
+### Practice
+
+**Pre-roll**:
+Optional playback of one **Measure** of score context before a **Loop Region** begins, played on loop entry but not repeated on every loop iteration.
+_Avoid_: count-in, lead-in
+
+**Pocket EQ**:
+A temporary three-band **Source Audio** equalizer — low-cut high-pass, mid-focus peaking band, and high-cut low-pass — with bypass and reset.
+_Avoid_: amp EQ, EQ preset, tone preset
+
+**A/B Listening**:
+Comparing **Source Audio** and tab synth playback by choosing Audio, Tab Synth, or Mix balance with track mute and solo.
+_Avoid_: A/B loop, monitor switch
+
+**Verification Finding**:
+An advisory measure-level observation about a **Practice Project** — Drift, Missing Attack, or Extra Attack — derived from synchronization and audio evidence, never editing the **Imported Tab** or blocking playback.
+_Avoid_: verification flag, warning, error
+
 ### Editor interface
 
 **Editor**:
 The workspace view of a **Project** where its waveform, **Transcription**, and **Inspector** are shown and **Notes** are edited.
 _Avoid_: studio, workspace, tab view
+
+**Library**:
+The local collection view of saved **Practice Projects** where a user creates, opens, renames, and deletes them.
+_Avoid_: home page, file browser
 
 **Command Bar**:
 The persistent top bar of the **Editor** holding transport, **Tempo**, **Time Signature**, **Quantization**, **Tuning**, and export controls.
