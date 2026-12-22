@@ -47,7 +47,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
 **Project landing view**
 
-- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI creation, separate from the later Studio Desk workspace.
+- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI or Guitar Pro 3–8 creation (with browser-parsed GP review, legacy encoding override, and import report), separate from the later Studio Desk workspace.
 
 **Editor workspace**
 

@@ -11,14 +11,19 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from app.errors import ApiError
+from app.models.guitar_pro import GuitarProDraft
 from app.models.practice import (
+    GP_FILE_EXTENSIONS,
     Alignment,
+    GuitarProPreviewResponse,
     ImportedTab,
+    ImportReport,
     MidiPreviewResponse,
     PracticeProject,
     PracticeProjectSummary,
     RenamePracticeProjectRequest,
     SourceAudioMetadata,
+    TrackSummary,
     make_provisional_alignment,
 )
 from app.models.project import Tuning
@@ -30,6 +35,7 @@ from app.services.audio import (
     validate_audio_filename,
     validate_audio_integrity,
 )
+from app.services.guitar_pro_import import GpImportError, preview_guitar_pro
 from app.services.midi_import import ParsedMidi, parse_midi_file
 from app.services.midi_mapping import (
     build_mapping,
@@ -148,6 +154,91 @@ def _parse_midi_upload(
     finally:
         temp_path.unlink(missing_ok=True)
     return parsed, original_filename, source_sha256
+
+
+def _parse_gp_draft(raw: str) -> GuitarProDraft:
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        raise ApiError("VALIDATION_ERROR", details=["draft must be valid JSON."]) from None
+    try:
+        return GuitarProDraft.model_validate(payload)
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
+
+
+def _gp_preview(
+    draft: GuitarProDraft,
+    tab_bytes: bytes,
+    filename: str | None,
+    store: PracticeProjectStore,
+    limits: PracticeLimits,
+    *,
+    active_track_id: str | None,
+    encoding_override: str | None,
+) -> tuple[GuitarProPreviewResponse, ImportedTab, ImportReport]:
+    if len(tab_bytes) > limits.max_tab_bytes:
+        raise ApiError("REQUEST_TOO_LARGE", details=["Tab file is too large."])
+    original_filename = sanitize_filename(filename) or "tab.gp"
+    if len(original_filename) > 255:
+        raise ApiError(
+            "VALIDATION_ERROR", details=["Tab filename must be 255 characters or fewer."]
+        )
+    suffix = Path(original_filename).suffix.lower()
+    if suffix not in GP_FILE_EXTENSIONS:
+        raise ApiError(
+            "IMPORT_PARSE_ERROR",
+            details=["Guitar Pro import accepts .gp, .gp3, .gp4, .gp5, and .gpx files."],
+        )
+    try:
+        tab, report, source_hash, notes = preview_guitar_pro(
+            draft,
+            active_track_id=active_track_id or None,
+            encoding_override=encoding_override or None,
+            source_filename=original_filename,
+            tab_bytes=tab_bytes,
+            limits=limits,
+        )
+    except GpImportError as exc:
+        details = list(exc.details)
+        if exc.proposed_count is not None:
+            details.append(f"Proposed count: {exc.proposed_count}")
+        raise ApiError(exc.code, exc.message, details=details) from None
+    except ValueError as exc:
+        raise ApiError("VALIDATION_ERROR", details=[str(exc)]) from None
+    imported_track = next(track for track in tab.tracks if track.id == tab.activeTrackId)
+    summary_tracks = [
+        TrackSummary(
+            id=track.id,
+            name=track.name,
+            sourceChannel=track.sourceChannel,
+            noteCount=len(track.notes),
+            unmappedCount=0,
+        )
+        for track in tab.tracks
+    ]
+    response = GuitarProPreviewResponse(
+        sourceSha256=source_hash,
+        originalFilename=original_filename,
+        title=tab.title,
+        sourceFormat=tab.sourceFormat,
+        parser=tab.parser,
+        parserVersion=tab.parserVersion,
+        encoding=report.encoding or draft.encoding,
+        tracks=summary_tracks,
+        activeTrackId=tab.activeTrackId,
+        tuning=imported_track.tuning,
+        writtenTempoMap=tab.writtenTempoMap,
+        timeSignatureMap=tab.timeSignatureMap,
+        measures=tab.measures,
+        noteCount=len(notes),
+        sourceMeasureCount=report.sourceMeasureCount,
+        repeatExpansionCount=report.repeatExpansionCount,
+        repeatFallback=report.repeatFallback,
+        importReport=report,
+    )
+    _ = store
+    return response, tab, report
 
 
 def _normalize_audio_upload(
@@ -335,56 +426,109 @@ async def preview_midi(
         raise _validation_error(exc) from None
 
 
+@router.post("/guitar-pro/preview", response_model=GuitarProPreviewResponse)
+async def preview_guitar_pro_route(
+    request: Request,
+    tab: Annotated[UploadFile, File()],
+    draft: Annotated[str, Form()],
+    activeTrackId: Annotated[str | None, Form()] = None,
+    encoding: Annotated[str | None, Form()] = None,
+) -> GuitarProPreviewResponse:
+    store = _get_store(request)
+    limits = _get_limits(request)
+    tab_bytes = await _read_upload(
+        tab, max_bytes=limits.max_tab_bytes, code="REQUEST_TOO_LARGE", label="Tab file"
+    )
+    parsed_draft = _parse_gp_draft(draft)
+    response, _, _ = _gp_preview(
+        parsed_draft,
+        tab_bytes,
+        tab.filename,
+        store,
+        limits,
+        active_track_id=activeTrackId,
+        encoding_override=encoding,
+    )
+    return response
+
+
 @router.post("/projects", response_model=PracticeProject, status_code=201)
 async def create_project(
     request: Request,
     name: Annotated[str, Form()],
     audio: Annotated[UploadFile, File()],
     tab: Annotated[UploadFile, File()],
-    tuningId: Annotated[str, Form()],
     tabSha256: Annotated[str, Form()],
+    tuningId: Annotated[str | None, Form()] = None,
     confirmed: Annotated[bool, Form()] = False,
     excludedNoteIds: Annotated[str, Form()] = "[]",
     activeTrackId: Annotated[str | None, Form()] = None,
+    draft: Annotated[str | None, Form()] = None,
+    encoding: Annotated[str | None, Form()] = None,
 ) -> PracticeProject:
     store = _get_store(request)
     limits = _get_limits(request)
     if not confirmed:
         raise ApiError(
             "CONFIRMATION_REQUIRED",
-            "The MIDI Mapping preview must be explicitly confirmed before commit.",
+            "The import review must be explicitly confirmed before commit.",
         )
     trimmed_name = name.strip()
     if not 1 <= len(trimmed_name) <= 80:
         raise ApiError("VALIDATION_ERROR", details=["name must be 1-80 trimmed characters."])
-    excluded = _parse_excluded(excludedNoteIds)
-    tuning = _resolve_tuning(tuningId, required=True)
-    assert tuning is not None
     tab_bytes = await _read_upload(
         tab, max_bytes=limits.max_tab_bytes, code="REQUEST_TOO_LARGE", label="Tab file"
     )
-    parsed, original_tab_filename, source_sha256 = _parse_midi_upload(
-        tab_bytes, tab.filename, store, limits
-    )
+    raw_filename = sanitize_filename(tab.filename) or "tab.mid"
+    suffix = Path(raw_filename).suffix.lower()
+    gp_import = suffix in GP_FILE_EXTENSIONS
+    if gp_import:
+        if draft is None or not draft.strip():
+            raise ApiError(
+                "REPORT_REQUIRED",
+                "A Guitar Pro import review is required before commit.",
+            )
+        parsed_draft = _parse_gp_draft(draft)
+        _, imported_tab, report = _gp_preview(
+            parsed_draft,
+            tab_bytes,
+            tab.filename,
+            store,
+            limits,
+            active_track_id=activeTrackId,
+            encoding_override=encoding,
+        )
+        original_tab_filename = imported_tab.originalFilename
+        source_sha256 = imported_tab.sourceSha256
+    else:
+        if tuningId is None or not tuningId.strip():
+            raise ApiError("VALIDATION_ERROR", details=["A six-string tuning must be selected."])
+        excluded = _parse_excluded(excludedNoteIds)
+        tuning = _resolve_tuning(tuningId, required=True)
+        assert tuning is not None
+        parsed, original_tab_filename, source_sha256 = _parse_midi_upload(
+            tab_bytes, tab.filename, store, limits
+        )
+        try:
+            mapping = build_mapping(
+                parsed,
+                tuning=tuning,
+                excluded_note_ids=excluded,
+                active_track_id=activeTrackId,
+            )
+            imported_tab = require_committable_mapping(mapping)
+            report = mapping.report
+        except ValidationError as exc:
+            raise _validation_error(exc) from None
     if not tabSha256.strip():
         raise ApiError(
             "VALIDATION_ERROR",
-            details=["tabSha256 is required to confirm the previewed MIDI file."],
+            details=["tabSha256 is required to confirm the previewed tab file."],
         )
     if tabSha256.strip().lower() != source_sha256:
         raise ApiError(
             "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
         )
-    try:
-        mapping = build_mapping(
-            parsed,
-            tuning=tuning,
-            excluded_note_ids=excluded,
-            active_track_id=activeTrackId,
-        )
-        imported_tab: ImportedTab = require_committable_mapping(mapping)
-    except ValidationError as exc:
-        raise _validation_error(exc) from None
     audio_bytes = await _read_upload(
         audio,
         max_bytes=limits.max_audio_upload_bytes,
@@ -406,7 +550,7 @@ async def create_project(
             updatedAt=timestamp,
             sourceAudio=audio_metadata,
             importedTab=imported_tab,
-            importReport=mapping.report,
+            importReport=report,
             alignment=alignment,
             manifest=manifest,
         )

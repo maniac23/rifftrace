@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.errors import ApiError
 from app.models.practice import (
+    TAB_FILE_EXTENSIONS,
     Manifest,
     ManifestFile,
     PracticeProject,
@@ -41,8 +42,11 @@ def sha256_bytes(content: bytes) -> str:
 
 def tab_snapshot_name(original_filename: str) -> str:
     suffix = Path(original_filename).suffix.lower()
-    if suffix not in {".mid", ".midi"}:
-        raise ApiError("VALIDATION_ERROR", details=["Tab filename must end in .mid or .midi."])
+    if suffix not in TAB_FILE_EXTENSIONS:
+        raise ApiError(
+            "VALIDATION_ERROR",
+            details=["Tab filename must end in .mid, .midi, .gp, .gp3, .gp4, .gp5, or .gpx."],
+        )
     return f"tab-source{suffix}"
 
 
@@ -98,7 +102,7 @@ class PracticeProjectStore:
 
     @staticmethod
     def _has_tab_snapshot(directory: Path) -> bool:
-        return (directory / "tab-source.mid").is_file() or (directory / "tab-source.midi").is_file()
+        return any((directory / f"tab-source{suffix}").is_file() for suffix in TAB_FILE_EXTENSIONS)
 
     def create_project(
         self,

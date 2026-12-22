@@ -15,11 +15,19 @@ import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import { midiToNoteName } from '~/lib/format'
 import {
+  GP_LEGACY_ENCODINGS,
+  PRACTICE_TAB_ACCEPT,
+  isGuitarProFilename,
+  parseGuitarProFile,
+  validateGuitarProFile,
+  type GuitarProEncoding,
+  type ParsedGuitarPro,
+} from '~/lib/guitar-pro-import'
+import {
   PRACTICE_AUDIO_ACCEPT,
   PRACTICE_AUDIO_FORMAT_SUMMARY,
   PRACTICE_MAX_AUDIO_BYTES,
   PRACTICE_MAX_AUDIO_MB,
-  PRACTICE_MIDI_ACCEPT,
   formatMeasureCount,
   formatNoteCount,
   formatPracticeNotePosition,
@@ -28,8 +36,9 @@ import {
   validateMidiFile,
   validatePracticeAudioUpload,
 } from '~/lib/practice'
-import { previewMidi } from '~/lib/practice-api'
+import { previewGuitarPro, previewMidi } from '~/lib/practice-api'
 import type {
+  PracticeGuitarProPreview,
   PracticePreviewNote,
   PracticePreviewResponse,
 } from '~/lib/practice-schemas'
@@ -40,6 +49,8 @@ import { usePracticeStore } from '~/stores/practice'
 const props = defineProps<{ isOpen: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
+const LEGACY_GP_FORMATS = new Set(['gp3', 'gp4', 'gp5'])
+
 const store = usePracticeStore()
 const name = ref('')
 const audioFile = ref<File | null>(null)
@@ -48,6 +59,9 @@ const tuningId = ref('')
 const activeTrackId = ref('')
 const excludedNoteIds = ref<string[]>([])
 const preview = ref<PracticePreviewResponse | null>(null)
+const gpDraft = ref<ParsedGuitarPro | null>(null)
+const gpPreview = ref<PracticeGuitarProPreview | null>(null)
+const gpEncoding = ref<GuitarProEncoding>('windows-1252')
 const isPreviewing = ref(false)
 const isConfirmed = ref(false)
 const isCommitting = ref(false)
@@ -57,32 +71,52 @@ const { error, errorMessage, clearError, setError } = useActionError(
 )
 
 const nameValidation = computed(() => validateProjectTitle(name.value))
+const isGuitarPro = computed(() => isGuitarProFilename(tabFile.value?.name ?? ''))
 const previewMapping = computed(() => preview.value?.mapping ?? null)
 const notes = computed<PracticePreviewNote[]>(() => previewMapping.value?.notes ?? [])
 const unmappedCount = computed(() => previewMapping.value?.unmappedCount ?? 0)
 const primaryTempo = computed(() => preview.value?.writtenTempoMap[0] ?? null)
 const primaryTimeSignature = computed(() => preview.value?.timeSignatureMap[0] ?? null)
+const gpPrimaryTempo = computed(() => gpPreview.value?.writtenTempoMap[0] ?? null)
+const gpPrimaryTimeSignature = computed(() => gpPreview.value?.timeSignatureMap[0] ?? null)
+const isLegacyGp = computed(() => {
+  const filename = tabFile.value?.name.toLowerCase() ?? ''
+  return ['.gp3', '.gp4', '.gp5'].some((extension) => filename.endsWith(extension))
+})
 const hasBlockingUnmapped = computed(() => unmappedCount.value > 0)
 const canPreview = computed(
-  () => tabFile.value !== null && tuningId.value.length > 0 && !isPreviewing.value,
+  () =>
+    tabFile.value !== null &&
+    !isPreviewing.value &&
+    (isGuitarPro.value || tuningId.value.length > 0),
 )
 const canCommit = computed(
   () =>
     nameValidation.value.ok &&
     audioFile.value !== null &&
     tabFile.value !== null &&
-    tuningId.value.length > 0 &&
-    preview.value !== null &&
-    previewMapping.value !== null &&
-    !hasBlockingUnmapped.value &&
     isConfirmed.value &&
-    !isCommitting.value,
+    !isCommitting.value &&
+    (isGuitarPro.value
+      ? gpPreview.value !== null
+      : tuningId.value.length > 0 &&
+        preview.value !== null &&
+        previewMapping.value !== null &&
+        !hasBlockingUnmapped.value),
 )
 const audioSizeLabel = computed(() => {
   if (!audioFile.value) return ''
   const megabytes = audioFile.value.size / PRACTICE_MAX_AUDIO_BYTES * PRACTICE_MAX_AUDIO_MB
   return `${audioFile.value.name} · ${megabytes.toFixed(1)} MB`
 })
+const previewButtonLabel = computed(() =>
+  isGuitarPro.value ? 'Parse & review tab' : 'Preview MIDI mapping',
+)
+const previewHint = computed(() =>
+  isGuitarPro.value
+    ? 'GP3–GP8 files are parsed in your browser before the review report is required.'
+    : 'Choose a tuning and preview before confirming the import.',
+)
 
 function resetFlow(): void {
   name.value = ''
@@ -92,6 +126,9 @@ function resetFlow(): void {
   activeTrackId.value = ''
   excludedNoteIds.value = []
   preview.value = null
+  gpDraft.value = null
+  gpPreview.value = null
+  gpEncoding.value = 'windows-1252'
   isPreviewing.value = false
   isConfirmed.value = false
   isCommitting.value = false
@@ -138,16 +175,29 @@ function handleTabChange(event: Event): void {
   clearError()
   if (!file) {
     tabFile.value = null
+    resetPreview()
     return
   }
-  const validationError = validateMidiFile(file)
-  if (validationError) {
-    tabFile.value = null
-    input.value = ''
-    setValidationError(validationError)
-    return
+  if (isGuitarProFilename(file.name)) {
+    const gpError = validateGuitarProFile(file)
+    if (gpError) {
+      tabFile.value = null
+      input.value = ''
+      setError(gpError)
+      return
+    }
+    tabFile.value = file
+    gpEncoding.value = 'windows-1252'
+  } else {
+    const validationError = validateMidiFile(file)
+    if (validationError) {
+      tabFile.value = null
+      input.value = ''
+      setValidationError(validationError)
+      return
+    }
+    tabFile.value = file
   }
-  tabFile.value = file
   activeTrackId.value = ''
   resetPreview()
 }
@@ -163,6 +213,8 @@ function handleActiveTrackChange(): void {
 
 function resetPreview(): void {
   preview.value = null
+  gpDraft.value = null
+  gpPreview.value = null
   isConfirmed.value = false
   excludedNoteIds.value = []
   previewRequestId.value += 1
@@ -170,6 +222,14 @@ function resetPreview(): void {
 }
 
 async function runPreview(): Promise<void> {
+  if (isGuitarPro.value) {
+    await runGuitarProPreview()
+  } else {
+    await runMidiPreview()
+  }
+}
+
+async function runMidiPreview(): Promise<void> {
   if (!tabFile.value || !tuningId.value) return
   const requestId = previewRequestId.value + 1
   previewRequestId.value = requestId
@@ -177,15 +237,12 @@ async function runPreview(): Promise<void> {
   isConfirmed.value = false
   clearError()
   try {
-    const response = await previewMidi(
-      store.apiBase,
-      {
-        tab: tabFile.value,
-        tuningId: tuningId.value,
-        excludedNoteIds: excludedNoteIds.value,
-        activeTrackId: activeTrackId.value || undefined,
-      },
-    )
+    const response = await previewMidi(store.apiBase, {
+      tab: tabFile.value,
+      tuningId: tuningId.value,
+      excludedNoteIds: excludedNoteIds.value,
+      activeTrackId: activeTrackId.value || undefined,
+    })
     if (previewRequestId.value !== requestId) return
     preview.value = response
     if (!activeTrackId.value) activeTrackId.value = response.activeTrackId
@@ -198,13 +255,70 @@ async function runPreview(): Promise<void> {
   }
 }
 
+async function runGuitarProPreview(isReparse = true): Promise<void> {
+  if (!tabFile.value) return
+  const requestId = previewRequestId.value + 1
+  previewRequestId.value = requestId
+  isPreviewing.value = true
+  isConfirmed.value = false
+  clearError()
+  try {
+    let draft = gpDraft.value
+    if (isReparse || !draft) {
+      const parsed = await parseGuitarProFile(tabFile.value, {
+        encoding: gpEncoding.value,
+      })
+      if (previewRequestId.value !== requestId) return
+      draft = parsed
+      gpDraft.value = parsed
+      const isTrackStillPresent = parsed.draft.tracks.some(
+        (track) => track.id === activeTrackId.value,
+      )
+      if (!isTrackStillPresent) {
+        activeTrackId.value = parsed.draft.suggestedActiveTrackId ?? parsed.draft.tracks[0]?.id ?? ''
+      }
+    }
+    const response = await previewGuitarPro(store.apiBase, {
+      tab: tabFile.value,
+      draft: draft.draft,
+      activeTrackId: activeTrackId.value || undefined,
+      encoding: LEGACY_GP_FORMATS.has(draft.draft.sourceFormat) ? draft.encoding : undefined,
+    })
+    if (previewRequestId.value !== requestId) return
+    gpPreview.value = response
+    activeTrackId.value = response.activeTrackId
+  } catch (caught) {
+    if (previewRequestId.value !== requestId) return
+    gpPreview.value = null
+    setError(caught)
+  } finally {
+    if (previewRequestId.value === requestId) isPreviewing.value = false
+  }
+}
+
+function handleEncodingChange(): void {
+  isConfirmed.value = false
+  if (!gpDraft.value) return
+  resetPreviewKeepEncoding()
+  void runGuitarProPreview()
+}
+
+function resetPreviewKeepEncoding(): void {
+  preview.value = null
+  gpDraft.value = null
+  gpPreview.value = null
+  excludedNoteIds.value = []
+  previewRequestId.value += 1
+  isPreviewing.value = false
+}
+
 function toggleExcluded(noteId: string): void {
   if (excludedNoteIds.value.includes(noteId)) {
     excludedNoteIds.value = excludedNoteIds.value.filter((id) => id !== noteId)
   } else {
     excludedNoteIds.value = [...excludedNoteIds.value, noteId]
   }
-  void runPreview()
+  void runMidiPreview()
 }
 
 function close(): void {
@@ -213,19 +327,36 @@ function close(): void {
 }
 
 async function commit(): Promise<void> {
-  if (!canCommit.value || !audioFile.value || !tabFile.value || !preview.value) return
+  if (!canCommit.value || !audioFile.value || !tabFile.value) return
   isCommitting.value = true
   clearError()
   try {
-    await store.createProject({
+    const common = {
       name: nameValidation.value.ok ? nameValidation.value.value : name.value.trim(),
       audio: audioFile.value,
       tab: tabFile.value,
-      tuningId: tuningId.value,
-      excludedNoteIds: excludedNoteIds.value,
-      tabSha256: preview.value.sourceSha256,
       activeTrackId: activeTrackId.value || undefined,
-    })
+    }
+    if (isGuitarPro.value) {
+      if (!gpDraft.value || !gpPreview.value) return
+      await store.createProject({
+        ...common,
+        excludedNoteIds: [],
+        tabSha256: gpPreview.value.sourceSha256,
+        draft: { ...gpDraft.value.draft, encoding: gpDraft.value.encoding },
+        encoding: LEGACY_GP_FORMATS.has(gpDraft.value.draft.sourceFormat)
+          ? gpDraft.value.encoding
+          : undefined,
+      })
+    } else {
+      if (!preview.value) return
+      await store.createProject({
+        ...common,
+        tuningId: tuningId.value,
+        excludedNoteIds: excludedNoteIds.value,
+        tabSha256: preview.value.sourceSha256,
+      })
+    }
     emit('update:open', false)
   } catch (caught) {
     setError(caught)
@@ -249,7 +380,7 @@ async function commit(): Promise<void> {
               Create Practice Project
             </DialogTitle>
             <DialogDescription class="mt-1 text-helper text-text-muted">
-              Choose normalized audio and a Standard MIDI tab, then review the derived MIDI mapping.
+              Choose normalized audio and a Standard MIDI or Guitar Pro 3–8 tab, then review the mapping or import report.
             </DialogDescription>
           </div>
           <DialogClose as-child>
@@ -281,7 +412,7 @@ async function commit(): Promise<void> {
                 data-testid="import-name-input"
               >
             </div>
-            <div class="min-w-0">
+            <div v-if="!isGuitarPro" class="min-w-0">
               <label class="block text-xs font-medium text-text-secondary" for="import-tuning-select">
                 Tuning
               </label>
@@ -329,14 +460,14 @@ async function commit(): Promise<void> {
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileMusic" :size="16" class="text-accent" />
-                MIDI tab
+                MIDI or Guitar Pro tab
               </span>
               <span class="text-[11px] leading-4 text-text-muted">
-                Standard MIDI File type 0 or type 1 (.mid or .midi). Preview stays pitch-only.
+                Standard MIDI (.mid/.midi) or Guitar Pro 3–8 (.gp3/.gp4/.gp5/.gpx/.gp). Guitar Pro is parsed in your browser.
               </span>
               <input
                 type="file"
-                :accept="PRACTICE_MIDI_ACCEPT"
+                :accept="PRACTICE_TAB_ACCEPT"
                 class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
                 data-testid="import-tab-input"
                 @change="handleTabChange"
@@ -345,6 +476,28 @@ async function commit(): Promise<void> {
                 {{ tabFile.name }}
               </span>
             </label>
+          </div>
+
+          <div
+            v-if="isGuitarPro && isLegacyGp"
+            class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
+          >
+            <label for="import-encoding-select" class="font-medium">Legacy text encoding</label>
+            <select
+              id="import-encoding-select"
+              v-model="gpEncoding"
+              class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+              data-testid="import-encoding-select"
+              :disabled="isPreviewing"
+              @change="handleEncodingChange"
+            >
+              <option v-for="encoding in GP_LEGACY_ENCODINGS" :key="encoding" :value="encoding">
+                {{ encoding }}
+              </option>
+            </select>
+            <span class="text-[11px] text-text-muted">
+              Defaults to windows-1252 for GP3–GP5. Changing it re-parses before commit.
+            </span>
           </div>
 
           <div class="mt-4 flex flex-wrap items-center gap-2">
@@ -357,10 +510,10 @@ async function commit(): Promise<void> {
               @click="runPreview"
             >
               <Icon :icon="Upload" :size="16" />
-              Preview MIDI mapping
+              {{ previewButtonLabel }}
             </Button>
             <span class="text-[11px] text-text-muted">
-              Choose a tuning and preview before confirming the import.
+              {{ previewHint }}
             </span>
           </div>
 
@@ -371,6 +524,130 @@ async function commit(): Promise<void> {
             :message="errorMessage"
             data-testid="import-error"
           />
+
+          <section
+            v-if="gpPreview"
+            class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+            aria-labelledby="import-gp-preview-heading"
+            data-testid="import-gp-preview"
+          >
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 id="import-gp-preview-heading" class="text-sm font-semibold text-text-primary">
+                  Guitar Pro import report
+                </h3>
+                <p class="mt-0.5 text-xs text-text-muted">
+                  {{ gpPreview.title }} · {{ gpPreview.sourceFormat.toUpperCase() }} ·
+                  {{ gpPreview.encoding }} ·
+                  {{ formatMeasureCount(gpPreview.measures.length) }} ·
+                  {{ gpPreview.originalFilename }}
+                </p>
+              </div>
+              <span
+                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+              >
+                <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
+                {{ gpPreview.parser }} {{ gpPreview.parserVersion }}
+              </span>
+            </div>
+
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+              <span v-if="gpPrimaryTempo">
+                Tempo:
+                <span class="rt-numeric">{{ formatRationalNumber(gpPrimaryTempo.bpm) }} BPM</span>
+                ({{ gpPreview.writtenTempoMap.length }}
+                {{ gpPreview.writtenTempoMap.length === 1 ? 'entry' : 'entries' }})
+              </span>
+              <span v-if="gpPrimaryTimeSignature">
+                Time signature: {{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}
+                ({{ gpPreview.timeSignatureMap.length }}
+                {{ gpPreview.timeSignatureMap.length === 1 ? 'entry' : 'entries' }})
+              </span>
+              <span>Tuning: {{ gpPreview.tuning.name }}</span>
+              <span>
+                Measures: {{ gpPreview.sourceMeasureCount }} source →
+                {{ gpPreview.measures.length }} expanded
+                ({{ gpPreview.repeatExpansionCount }} repeat expansion)
+              </span>
+              <span>Notes: {{ formatNoteCount(gpPreview.noteCount) }}</span>
+              <span>Encoding used: {{ gpPreview.encoding }}</span>
+            </div>
+
+            <div
+              v-if="gpPreview.repeatFallback"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-flag-out-base bg-flag-out-subtle p-2 text-xs text-flag-out-text"
+              role="alert"
+              data-testid="import-repeat-fallback"
+            >
+              Repeat structure was invalid or non-progressing; imported one source-order pass
+              without expansion.
+            </div>
+
+            <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+              <label for="import-active-track-select" class="font-medium">Active track</label>
+              <select
+                id="import-active-track-select"
+                v-model="activeTrackId"
+                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                data-testid="import-active-track-select"
+                :disabled="isPreviewing"
+                @change="handleActiveTrackChange"
+              >
+                <option
+                  v-for="track in gpDraft?.draft.tracks ?? []"
+                  :key="track.id"
+                  :value="track.id"
+                >
+                  {{ track.name }} ({{ formatNoteCount(track.notes.length) }})
+                </option>
+              </select>
+              <span class="text-[11px] text-text-muted">
+                Supported six-string guitar tracks: {{ gpDraft?.draft.tracks.length ?? 0 }}
+              </span>
+            </div>
+
+            <div
+              v-if="gpPreview.importReport.warnings.length > 0"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+              data-testid="import-warnings"
+            >
+              <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
+                <Icon :icon="AlertTriangle" :size="16" class="text-flag-out-text" />
+                Import warnings
+              </p>
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <li v-for="warning in gpPreview.importReport.warnings" :key="warning.code + warning.message">
+                  {{ warning.message }} [{{ warning.code }}] ({{ warning.count }})
+                </li>
+              </ul>
+            </div>
+
+            <div
+              v-if="gpPreview.importReport.losses.length > 0"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+              data-testid="import-losses"
+            >
+              <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <li v-for="loss in gpPreview.importReport.losses" :key="loss.code">
+                  {{ loss.message }} ({{ loss.count }})
+                </li>
+              </ul>
+            </div>
+
+            <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <input
+                v-model="isConfirmed"
+                type="checkbox"
+                class="mt-0.5"
+                data-testid="import-confirm-gp-review"
+              >
+              <span>
+                I confirm this Guitar Pro import report. The normalized tab is authoritative and
+                the original GP file is retained as provenance.
+              </span>
+            </label>
+          </section>
 
           <section
             v-if="preview"
@@ -552,8 +829,7 @@ async function commit(): Promise<void> {
           </section>
 
           <p v-if="!preview && !isPreviewing" class="mt-4 text-xs text-text-muted">
-            Choose audio, a MIDI tab, and a tuning, then preview to see derived string/fret
-            candidates, warnings, and the loss report.
+            Choose audio and a MIDI or Guitar Pro tab, then preview or review to see positions, timing, warnings, and losses.
           </p>
         </div>
 
@@ -562,7 +838,7 @@ async function commit(): Promise<void> {
             {{ nameValidation.message }}
           </span>
           <span v-else-if="preview && !isConfirmed" class="text-xs text-text-muted">
-            Confirm the mapping preview to create the project.
+            Confirm the import review to create the project.
           </span>
           <span v-else class="text-xs text-text-muted">
             Commit writes an atomic local project bundle.

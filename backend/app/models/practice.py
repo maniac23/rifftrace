@@ -9,7 +9,12 @@ from app.models.project import TimeSignature, Tuning
 
 PARSER_NAME = "rifftrace-midi"
 PARSER_VERSION = "1.0.0"
+GP_PARSER_NAME = "alphatab"
+GP_PARSER_VERSION = "1.9.0"
 SUPPORTED_TIME_SIGNATURE_DENOMINATORS = frozenset({2, 4, 8, 16})
+TAB_FILE_EXTENSIONS = frozenset({".mid", ".midi", ".gp", ".gp3", ".gp4", ".gp5", ".gpx"})
+GP_FILE_EXTENSIONS = frozenset({".gp", ".gp3", ".gp4", ".gp5", ".gpx"})
+HandTechnique = Literal["none", "origin", "destination", "both"]
 
 
 class PracticeModel(BaseModel):
@@ -178,12 +183,44 @@ class Measure(PracticeModel):
         return self
 
 
+class Tuplet(PracticeModel):
+    numerator: int = Field(ge=1, le=16)
+    denominator: int = Field(ge=1, le=16)
+
+
+class BendPoint(PracticeModel):
+    offset: int = Field(ge=0, le=60)
+    value: int = Field(ge=-48, le=48)
+
+
+class NoteNotation(PracticeModel):
+    duration: str | None = Field(default=None, max_length=40)
+    dynamics: str | None = Field(default=None, max_length=16)
+    tieRole: Literal["none", "origin", "middle", "destination"] = "none"
+    tuplet: Tuplet | None = None
+    palmMute: bool = False
+    letRing: bool = False
+    hammerPull: HandTechnique = "none"
+    bendType: str | None = Field(default=None, max_length=40)
+    bendPoints: list[BendPoint] = Field(default_factory=list)
+    slideInType: str | None = Field(default=None, max_length=40)
+    slideOutType: str | None = Field(default=None, max_length=40)
+    harmonicType: str | None = Field(default=None, max_length=40)
+    harmonicValue: float | None = Field(default=None, ge=0, le=48)
+    vibrato: str | None = Field(default=None, max_length=40)
+    isStaccato: bool = False
+    isDead: bool = False
+    isGhost: bool = False
+    isAccentuated: bool = False
+
+
 class ImportedNote(PracticeModel):
     id: str = Field(min_length=1, max_length=160)
     position: Position
     startBeat: Rational
     durationBeats: Rational
     velocity: int = Field(ge=1, le=127)
+    notation: NoteNotation | None = None
 
     @field_validator("velocity", mode="before")
     @classmethod
@@ -259,7 +296,10 @@ class ImportReport(PracticeModel):
     originalFilename: str = Field(min_length=1, max_length=255)
     sourceSha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     unrolledMeasureCount: int = Field(ge=0)
+    sourceMeasureCount: int = Field(default=0, ge=0)
+    repeatExpansionCount: int = Field(default=0, ge=0)
     repeatFallback: bool = False
+    encoding: str | None = Field(default=None, max_length=80)
     warnings: list[ImportWarning] = Field(default_factory=list)
     losses: list[ImportLoss] = Field(default_factory=list)
     excludedNotes: list[ExcludedNote] = Field(default_factory=list)
@@ -455,10 +495,33 @@ class MidiPreviewResponse(PracticeModel):
     requiresTuning: bool = True
 
 
+class GuitarProPreviewResponse(PracticeModel):
+    sourceSha256: str
+    originalFilename: str
+    title: str
+    sourceFormat: str
+    parser: str
+    parserVersion: str
+    encoding: str
+    tracks: list[TrackSummary]
+    activeTrackId: str
+    tuning: Tuning
+    writtenTempoMap: list[TempoMapEntry]
+    timeSignatureMap: list[TimeSignatureMapEntry]
+    measures: list[Measure]
+    noteCount: int = Field(ge=0)
+    sourceMeasureCount: int = Field(ge=0)
+    repeatExpansionCount: int = Field(ge=0)
+    repeatFallback: bool = False
+    importReport: ImportReport
+
+
 def _safe_extension(filename: str) -> str:
     suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if suffix not in {".mid", ".midi"}:
-        raise ValueError("importedTab.originalFilename must end in .mid or .midi")
+    if suffix not in TAB_FILE_EXTENSIONS:
+        raise ValueError(
+            "importedTab.originalFilename must end in .mid, .midi, .gp, .gp3, .gp4, .gp5, or .gpx"
+        )
     return suffix
 
 

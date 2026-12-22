@@ -57,12 +57,44 @@ export const practiceSourceAudioSchema = z.strictObject({
   originalSizeBytes: z.number().int().nonnegative(),
 })
 
+export const practiceTupletSchema = z.strictObject({
+  numerator: z.number().int().min(1).max(16),
+  denominator: z.number().int().min(1).max(16),
+})
+
+export const practiceBendPointSchema = z.strictObject({
+  offset: z.number().int().min(0).max(60),
+  value: z.number().int().min(-48).max(48),
+})
+
+export const practiceNoteNotationSchema = z.strictObject({
+  duration: z.string().nullable().optional(),
+  dynamics: z.string().nullable().optional(),
+  tieRole: z.enum(['none', 'origin', 'middle', 'destination']),
+  tuplet: practiceTupletSchema.nullable().optional(),
+  palmMute: z.boolean(),
+  letRing: z.boolean(),
+  hammerPull: z.enum(['none', 'origin', 'destination', 'both']),
+  bendType: z.string().nullable().optional(),
+  bendPoints: z.array(practiceBendPointSchema),
+  slideInType: z.string().nullable().optional(),
+  slideOutType: z.string().nullable().optional(),
+  harmonicType: z.string().nullable().optional(),
+  harmonicValue: z.number().min(0).max(48).nullable().optional(),
+  vibrato: z.string().nullable().optional(),
+  isStaccato: z.boolean(),
+  isDead: z.boolean(),
+  isGhost: z.boolean(),
+  isAccentuated: z.boolean(),
+})
+
 export const practiceImportedNoteSchema = z.strictObject({
   id: z.string(),
   position: practicePositionSchema,
   startBeat: practiceRationalSchema,
   durationBeats: practiceRationalSchema,
   velocity: z.number().int(),
+  notation: practiceNoteNotationSchema.nullable().optional(),
 })
 
 export const practiceImportedTrackSchema = z.strictObject({
@@ -116,7 +148,10 @@ export const practiceImportReportSchema = z.strictObject({
   originalFilename: z.string(),
   sourceSha256: z.string(),
   unrolledMeasureCount: z.number().int().min(0),
+  sourceMeasureCount: z.number().int().min(0),
+  repeatExpansionCount: z.number().int().min(0),
   repeatFallback: z.boolean(),
+  encoding: z.string().nullable().optional(),
   warnings: z.array(practiceImportWarningSchema),
   losses: z.array(practiceImportLossSchema),
   excludedNotes: z.array(practiceExcludedNoteSchema),
@@ -176,12 +211,83 @@ export const practiceProjectSummarySchema = z.strictObject({
 
 export const practiceProjectListSchema = z.array(practiceProjectSummarySchema)
 
+export const practiceGuitarProDraftTempoChangeSchema = z.strictObject({
+  beatOffset: practiceRationalSchema,
+  bpm: practiceRationalSchema,
+})
+
+export const practiceGuitarProDraftMeasureSchema = z.strictObject({
+  index: z.number().int().min(0),
+  startBeat: practiceRationalSchema,
+  durationBeats: practiceRationalSchema,
+  timeSignature: practiceTimeSignatureSchema,
+  isAnacrusis: z.boolean(),
+  isRepeatStart: z.boolean(),
+  isRepeatEnd: z.boolean(),
+  repeatCount: z.number().int().min(1),
+  alternateEndings: z.number().int().min(0).max(255),
+  tempoChanges: z.array(practiceGuitarProDraftTempoChangeSchema),
+})
+
+export const practiceGuitarProDraftNoteSchema = z.strictObject({
+  id: z.string(),
+  position: practicePositionSchema,
+  startBeat: practiceRationalSchema,
+  durationBeats: practiceRationalSchema,
+  velocity: z.number().int().min(1).max(127),
+  notation: practiceNoteNotationSchema,
+})
+
+export const practiceGuitarProDraftTrackSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  sourceChannel: z.number().int().min(1).max(16).nullable(),
+  tuning: tuningSchema,
+  notes: z.array(practiceGuitarProDraftNoteSchema),
+})
+
+export const practiceGuitarProDraftSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  sourceFormat: z.enum(['gp3', 'gp4', 'gp5', 'gp6', 'gp7', 'gp8']),
+  parser: z.literal('alphatab'),
+  parserVersion: z.literal('1.9.0'),
+  title: z.string(),
+  encoding: z.string(),
+  writtenTempoMap: z.array(practiceTempoMapEntrySchema),
+  measures: z.array(practiceGuitarProDraftMeasureSchema),
+  tracks: z.array(practiceGuitarProDraftTrackSchema),
+  suggestedActiveTrackId: z.string().nullable(),
+  warnings: z.array(practiceImportWarningSchema),
+  losses: z.array(practiceImportLossSchema),
+})
+
 export const practiceTrackSummarySchema = z.strictObject({
   id: z.string(),
   name: z.string(),
   sourceChannel: z.number().int().nullable(),
   noteCount: z.number().int().min(0),
   unmappedCount: z.number().int().min(0),
+})
+
+export const practiceGuitarProPreviewSchema = z.strictObject({
+  sourceSha256: z.string(),
+  originalFilename: z.string(),
+  title: z.string(),
+  sourceFormat: z.string(),
+  parser: z.string(),
+  parserVersion: z.string(),
+  encoding: z.string(),
+  tracks: z.array(practiceTrackSummarySchema),
+  activeTrackId: z.string(),
+  tuning: tuningSchema,
+  writtenTempoMap: z.array(practiceTempoMapEntrySchema),
+  timeSignatureMap: z.array(practiceTimeSignatureMapEntrySchema),
+  measures: z.array(practiceMeasureSchema),
+  noteCount: z.number().int().min(0),
+  sourceMeasureCount: z.number().int().min(0),
+  repeatExpansionCount: z.number().int().min(0),
+  repeatFallback: z.boolean(),
+  importReport: practiceImportReportSchema,
 })
 
 export const practicePreviewNoteSchema = z.strictObject({
@@ -230,6 +336,7 @@ export type PracticeTempoMapEntry = z.infer<typeof practiceTempoMapEntrySchema>
 export type PracticeMeasure = z.infer<typeof practiceMeasureSchema>
 export type PracticeSourceAudio = z.infer<typeof practiceSourceAudioSchema>
 export type PracticeImportedNote = z.infer<typeof practiceImportedNoteSchema>
+export type PracticeNoteNotation = z.infer<typeof practiceNoteNotationSchema>
 export type PracticeImportedTrack = z.infer<typeof practiceImportedTrackSchema>
 export type PracticeImportedTab = z.infer<typeof practiceImportedTabSchema>
 export type PracticeImportWarning = z.infer<typeof practiceImportWarningSchema>
@@ -241,3 +348,5 @@ export type PracticeTrackSummary = z.infer<typeof practiceTrackSummarySchema>
 export type PracticePreviewNote = z.infer<typeof practicePreviewNoteSchema>
 export type PracticeMappingPreview = z.infer<typeof practiceMappingPreviewSchema>
 export type PracticePreviewResponse = z.infer<typeof practicePreviewResponseSchema>
+export type PracticeGuitarProDraft = z.infer<typeof practiceGuitarProDraftSchema>
+export type PracticeGuitarProPreview = z.infer<typeof practiceGuitarProPreviewSchema>

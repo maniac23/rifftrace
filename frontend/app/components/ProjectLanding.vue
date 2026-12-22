@@ -230,12 +230,19 @@ const alignment = computed(() => project.value?.alignment ?? null)
               {{ project.importReport.losses.length === 1 ? 'loss' : 'losses' }} ·
               {{ project.importReport.excludedNotes.length }} excluded
             </p>
+            <p class="mt-1 text-xs text-text-muted">
+              Encoding: {{ project.importReport.encoding ?? '—' }} ·
+              Measures: {{ project.importReport.sourceMeasureCount }} source →
+              {{ project.importReport.unrolledMeasureCount }} expanded
+              ({{ project.importReport.repeatExpansionCount }} repeat expansion) ·
+              Repeat fallback: {{ project.importReport.repeatFallback ? 'yes' : 'no' }}
+            </p>
             <ul
               v-if="project.importReport.warnings.length > 0"
               class="mt-2 list-disc space-y-1 pl-5 text-xs text-text-secondary"
             >
               <li v-for="warning in project.importReport.warnings" :key="warning.code">
-                {{ warning.message }} ({{ warning.count }})
+                {{ warning.message }} [{{ warning.code }}] ({{ warning.count }})
               </li>
             </ul>
             <ul

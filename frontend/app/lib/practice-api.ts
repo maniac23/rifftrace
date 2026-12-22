@@ -2,9 +2,13 @@ import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
 import { ApiRequestError, formatApiError } from '~/lib/api'
 import { errorEnvelopeSchema } from '~/lib/schemas'
 import {
+  practiceGuitarProDraftSchema,
+  practiceGuitarProPreviewSchema,
   practicePreviewResponseSchema,
   practiceProjectListSchema,
   practiceProjectSchema,
+  type PracticeGuitarProDraft,
+  type PracticeGuitarProPreview,
   type PracticePreviewResponse,
   type PracticeProject,
   type PracticeProjectSummary,
@@ -15,6 +19,7 @@ const NETWORK_ERROR_MESSAGE =
 const INVALID_PROJECT_MESSAGE = 'The server returned an invalid project response.'
 const INVALID_PROJECT_LIST_MESSAGE = 'The server returned an invalid project list response.'
 const INVALID_PREVIEW_MESSAGE = 'The server returned an invalid MIDI preview response.'
+const INVALID_GP_PREVIEW_MESSAGE = 'The server returned an invalid Guitar Pro review response.'
 
 function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
   try {
@@ -164,14 +169,53 @@ export async function previewMidi(
   return parsed.data
 }
 
+export interface GuitarProPreviewInput {
+  tab: File
+  draft: PracticeGuitarProDraft
+  activeTrackId?: string
+  encoding?: string
+}
+
+export async function previewGuitarPro(
+  baseUrl: string,
+  input: GuitarProPreviewInput,
+): Promise<PracticeGuitarProPreview> {
+  const draft = practiceGuitarProDraftSchema.parse(input.draft)
+  const form = new FormData()
+  form.append('tab', input.tab, input.tab.name)
+  form.append('draft', JSON.stringify(draft))
+  if (input.activeTrackId) form.append('activeTrackId', input.activeTrackId)
+  if (input.encoding) form.append('encoding', input.encoding)
+  const response = await request(`${baseUrl}/api/v2/guitar-pro/preview`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: form,
+  })
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  const payload = await readJson(response, INVALID_GP_PREVIEW_MESSAGE)
+  const parsed = practiceGuitarProPreviewSchema.safeParse(payload)
+  if (!parsed.success) {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      INVALID_GP_PREVIEW_MESSAGE,
+    )
+  }
+  return parsed.data
+}
+
 export interface CreatePracticeProjectInput {
   name: string
   audio: File
   tab: File
-  tuningId: string
+  tuningId?: string
   excludedNoteIds: string[]
   tabSha256: string
   activeTrackId?: string
+  draft?: PracticeGuitarProDraft
+  encoding?: string
 }
 
 export async function createPracticeProject(
@@ -182,8 +226,13 @@ export async function createPracticeProject(
   form.append('name', input.name.trim())
   form.append('audio', input.audio, input.audio.name)
   form.append('tab', input.tab, input.tab.name)
-  form.append('tuningId', input.tuningId)
+  if (input.tuningId) form.append('tuningId', input.tuningId)
   if (input.activeTrackId) form.append('activeTrackId', input.activeTrackId)
+  if (input.draft) {
+    const draft = practiceGuitarProDraftSchema.parse(input.draft)
+    form.append('draft', JSON.stringify(draft))
+  }
+  if (input.encoding) form.append('encoding', input.encoding)
   form.append('confirmed', 'true')
   form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
   form.append('tabSha256', input.tabSha256)
