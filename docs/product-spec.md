@@ -1,5 +1,7 @@
 # RiffTrace MVP Product Specification
 
+> **Status:** Legacy v1 contract retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`). Automatic transcription, legacy Projects, and their editor/export surfaces are removed. Practice/verification contracts live in ADR-0011–0016 and `GLOSSARY.md`; the full v2 product-spec rewrite is deferred to the implementation-spec phase. Content below describes the retired legacy MVP and is historical.
+
 ## 1. Purpose
 
 RiffTrace turns a recorded guitar riff into editable guitar tablature and MIDI. A user uploads a short audio clip, reviews an automatically generated transcription laid out on a fretboard, edits notes and positions, changes tuning, plays back source audio and synthesized tab, and exports the result.

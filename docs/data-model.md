@@ -1,5 +1,7 @@
 # RiffTrace Data Model and Recalculation Rules
 
+> **Status:** Legacy v1 data model retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`). The Practice Project (`schemaVersion: 2`) is defined by ADR-0011 and `GLOSSARY.md`; the full v2 data-model rewrite is deferred to the implementation-spec phase. Content below describes the retired pitch-authoritative Project and is historical.
+
 ## 1. Entity overview
 
 - **Project**: root document containing audio metadata, musical settings, measures, and notes.

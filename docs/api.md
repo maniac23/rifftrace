@@ -1,5 +1,7 @@
 # RiffTrace REST API Contracts
 
+> **Status:** Legacy v1 REST contract retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`). Legacy v1 routes are removed and `/api/v2` practice routes are added during the implementation-spec phase under ADR-0011–0015; content below describes the retired v1 surface and is historical.
+
 Base path: `/api`. All request and response bodies are JSON unless multipart/binary noted.
 
 ## Error envelope and status codes

@@ -1,6 +1,6 @@
 # Use alphaTab synth as the playback clock and mirror wavesurfer.js
 
-> **Status:** Superseded for practice playback by ADR-0012 (`docs/adr/0012-source-audio-practice-transport.md`). Retained only for the legacy editor's 1× score-preview/playback path until issue #68 decides legacy removal.
+> **Status:** Superseded by ADR-0012 (`docs/adr/0012-source-audio-practice-transport.md`) for practice playback and fully retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`), which removes the legacy editor and its alphaTab-master playback path.
 
 RiffTrace uses alphaTab's synthesized playback (`PlayerMode.EnabledSynthesizer`) as the single master transport clock. wavesurfer.js plays the normalized Source Audio as a mirrored slave at `1×` (no time-stretch): play, pause, seek, and time updates are mirrored both ways, with drift correction when the source audio time diverges from alphaTab's time by about 80 ms. Source audio and synthesized tab have independent mute controls. A Loop Region is session-only and applied to alphaTab's playback range and loop state; it is never stored in Project JSON.
 

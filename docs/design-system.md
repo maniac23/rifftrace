@@ -1,6 +1,6 @@
 # RiffTrace Design System
 
-Status: live production design contract, locked from [#7](https://github.com/maniac23/rifftrace/issues/7), prototyped in [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for the Stage 4 MVP after [#9](https://github.com/maniac23/rifftrace/issues/9). Prototype implementation history is in [prototype-design-record.md](prototype-design-record.md); run instructions, scenario data, and validation records are in [prototype-notes.md](prototype-notes.md).
+Status: design tokens, themes, and base component patterns remain the live visual foundation. Legacy editor surfaces (Inspector, note editing, analysis settings, export menu, Undo/Redo, quantization/tuning controls) are retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`); practice workspace UI is pending the #69 prototype and implementation-spec rewrite. Locked from [#7](https://github.com/maniac23/rifftrace/issues/7), prototyped in [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for the Stage 4 MVP after [#9](https://github.com/maniac23/rifftrace/issues/9). Prototype implementation history is in [prototype-design-record.md](prototype-design-record.md); run instructions, scenario data, and validation records are in [prototype-notes.md](prototype-notes.md).
 
 ## 1. Visual direction
 

@@ -1,9 +1,10 @@
 # RiffTrace
 
-RiffTrace converts a short recorded guitar riff into editable guitar tablature and MIDI.
+RiffTrace is a local, desktop-first guitar practice and verification instrument: import a recording and an existing tablature score, align them on one timeline, and practice passages efficiently.
 
 ## Status
 
+- **Practice pivot (planning):** [ADR-0016](docs/adr/0016-retire-auto-transcription-and-legacy-projects.md) retires automatic transcription, legacy v1 Projects, and their editor/export surfaces. The current implementation is still the legacy v1 app pending the implementation-spec phase; legacy data is abandoned in place.
 - **Stage 1, 2 & 3 (complete):** tech stack confirmed, technical documentation and MVP spec written; design system and clickable UI prototype built, validated, refined, and reviewed for the desktop Command Bar ([prototype notes](docs/prototype-notes.md)).
 - **Planning finalized (issue [#9](https://github.com/maniac23/rifftrace/issues/9), complete):** remaining UX and contract edge cases resolved; product spec, data model, API, architecture, ADRs, glossary, and design docs updated and ready for Stage 4 MVP implementation.
 - **Stage 4 (complete):** MVP implemented with the real audio and MIDI pipeline; all Stage 4 work (#12–#27) is complete and verified with `./scripts/check` and `./scripts/check-e2e`, including cross-browser PDF print validation.
@@ -21,7 +22,7 @@ The production Nuxt 4 SPA lives in [`frontend/`](frontend/). The earlier throwaw
 | Audio waveform & playback | wavesurfer.js 8 |
 | Tablature & synth playback | alphaTab 1.9.0 |
 | Backend | Python 3.11, `uv`, FastAPI, Pydantic, Uvicorn |
-| Transcription & DSP | basic-pitch 0.4.0, librosa 0.11.0, scipy 1.15.3, numpy 1.26.4 |
+| Transcription & DSP (legacy) | basic-pitch 0.4.0 retired by ADR-0016; removal pending implementation. Practice DSP: librosa 0.11.0, scipy 1.15.3, numpy 1.26.4 |
 | MIDI / audio tooling | mido 1.3.3, FFmpeg 9.1 |
 | Storage | local JSON project store, single-user |
 
@@ -43,26 +44,14 @@ git config core.hooksPath .githooks
 
 The pre-commit hook runs `./scripts/check`; the pre-push hook runs `./scripts/check-e2e`.
 
-### Accuracy evaluation report (manual, report-only)
+### Accuracy evaluation report (legacy, retired)
 
-Real-guitar accuracy fixtures live in
-[`backend/tests/fixtures/guitar/`](backend/tests/fixtures/guitar/README.md), including four
-bundled CC0 clean/distorted clips, the manifest format, and licensing/attribution rules. Run
-the standalone report with:
-
-```bash
-cd backend
-uv run python scripts/evaluate_accuracy.py
-```
-
-Add `--json` for machine-readable output, `--details` for onset-tolerance, repeat raw
-evidence, harmonic/subharmonic/tail and FN/FP attribution, deduplication/cap stages,
-Position-oracle and playable-alternative, confidence-calibration, and grid-candidate
-diagnostics, or `--manifest <path>` for another manifest. Use
-`--allow-long-audio` for research manifests with recordings longer than 8 seconds (short
-3-second minimum, mono 44.1 kHz 16-bit PCM, and manifest checks still apply). If a
-manifest or its referenced fixtures are absent, the report prints `SKIP:` and exits `0`. It
-is not part of `./scripts/check` or `./scripts/check-e2e`.
+Retired by ADR-0016: the Basic Pitch accuracy harness, scripts, and legacy manifest
+framing are removed during implementation. The four tracked CC0 real-guitar WAVs and
+attribution notes in [`backend/tests/fixtures/guitar/`](backend/tests/fixtures/guitar/README.md)
+are retained as a neutral audio/DSP/verification fixture corpus. The legacy report still
+exists only in the current legacy implementation pending removal; it is not part of
+`./scripts/check` or `./scripts/check-e2e`.
 
 ## Documentation
 
