@@ -90,6 +90,12 @@ class Rational(PracticeModel):
         right = other.numerator * self.denominator
         return (left > right) - (left < right)
 
+    def multiply(self, other: Rational) -> Rational:
+        return Rational.from_fraction(
+            self.numerator * other.numerator,
+            self.denominator * other.denominator,
+        )
+
 
 class Position(PracticeModel):
     string: int = Field(ge=1, le=6)
@@ -331,15 +337,30 @@ class Alignment(PracticeModel):
     tempoScale: Rational
     anchors: list[AlignmentAnchor] = Field(default_factory=list)
 
+    @field_validator("anchorRevision", mode="before")
+    @classmethod
+    def reject_revision_bool(cls, value: object) -> object:
+        return _reject_bool(value, "anchorRevision")
+
     @model_validator(mode="after")
     def validate_alignment(self) -> Alignment:
         if not self.tempoScale.is_positive():
             raise ValueError("tempoScale must be positive")
+        try:
+            scale = self.tempoScale.to_float()
+        except OverflowError:
+            raise ValueError("tempoScale must be finite") from None
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("tempoScale must be finite and positive")
         for previous, current in zip(self.anchors, self.anchors[1:], strict=False):
             if current.scoreBeat.compare(previous.scoreBeat) <= 0:
                 raise ValueError("anchors must be strictly ordered by scoreBeat")
             if current.sourceSeconds <= previous.sourceSeconds:
                 raise ValueError("anchors must be strictly ordered by sourceSeconds")
+        if len(self.anchors) > 1:
+            raise ValueError("Slice 1 supports at most one manual Sync anchor")
+        if not self.anchors and self.tempoScale.compare(Rational.from_fraction(1)) != 0:
+            raise ValueError("tempoScale must be 1 when no manual anchor is present")
         return self
 
 
@@ -445,6 +466,16 @@ class RenamePracticeProjectRequest(PracticeModel):
         if not 1 <= len(trimmed) <= 80:
             raise ValueError("name must be 1-80 trimmed characters")
         return trimmed
+
+
+class UpdateAlignmentRequest(PracticeModel):
+    expectedAnchorRevision: int = Field(ge=0)
+    alignment: Alignment
+
+    @field_validator("expectedAnchorRevision", mode="before")
+    @classmethod
+    def reject_revision_bool(cls, value: object) -> object:
+        return _reject_bool(value, "expectedAnchorRevision")
 
 
 class TrackSummary(PracticeModel):

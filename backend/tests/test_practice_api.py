@@ -642,6 +642,129 @@ def test_alignment_soundness_and_newer_schema_layout(client: TestClient, data_di
     assert mismatch.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
+def test_alignment_update_round_trip_validation_and_conflicts(
+    client: TestClient, data_dir: Path
+) -> None:
+    created = create_project(client, make_midi_bytes())
+    assert created.status_code == 201
+    project = created.json()
+    project_id = project["id"]
+    url = f"/api/v2/projects/{project_id}/alignment"
+
+    pinned = {
+        "expectedAnchorRevision": 0,
+        "alignment": {
+            "anchorRevision": 1,
+            "tempoScale": {"numerator": 1001, "denominator": 1000},
+            "anchors": [
+                {
+                    "scoreBeat": {"numerator": 0, "denominator": 1},
+                    "sourceSeconds": 0.25,
+                    "id": "anchor-1",
+                }
+            ],
+        },
+    }
+    saved = client.put(url, json=pinned)
+    assert saved.status_code == 200
+    saved_body = saved.json()
+    assert saved_body["updatedAt"] != project["updatedAt"]
+    assert saved_body["alignment"] == pinned["alignment"]
+    loaded = client.get(f"/api/v2/projects/{project_id}").json()
+    assert loaded["alignment"] == pinned["alignment"]
+    assert loaded["updatedAt"] == saved_body["updatedAt"]
+
+    conflict = client.put(
+        url,
+        json={
+            "expectedAnchorRevision": 0,
+            "alignment": {
+                "anchorRevision": 2,
+                "tempoScale": {"numerator": 1, "denominator": 1},
+                "anchors": [],
+            },
+        },
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "ALIGNMENT_CONFLICT"
+    assert client.get(f"/api/v2/projects/{project_id}").json()["alignment"] == pinned["alignment"]
+
+    invalid_payloads = [
+        {
+            "anchorRevision": 2,
+            "tempoScale": {"numerator": 1, "denominator": 1},
+            "anchors": [
+                {
+                    "scoreBeat": {"numerator": 0, "denominator": 1},
+                    "sourceSeconds": 5.0,
+                }
+            ],
+        },
+        {
+            "anchorRevision": 2,
+            "tempoScale": {"numerator": 0, "denominator": 1},
+            "anchors": [],
+        },
+        {
+            "anchorRevision": 2,
+            "tempoScale": {"numerator": 1, "denominator": 1},
+            "anchors": [
+                {
+                    "scoreBeat": {"numerator": 0, "denominator": 1},
+                    "sourceSeconds": 0.1,
+                },
+                {
+                    "scoreBeat": {"numerator": 1, "denominator": 1},
+                    "sourceSeconds": 0.2,
+                },
+            ],
+        },
+        {
+            "anchorRevision": 2,
+            "tempoScale": {"numerator": 2, "denominator": 1},
+            "anchors": [],
+        },
+        {
+            "anchorRevision": 2,
+            "tempoScale": {"numerator": 3, "denominator": 2},
+            "anchors": [
+                {
+                    "scoreBeat": {"numerator": 999, "denominator": 1},
+                    "sourceSeconds": 0.5,
+                }
+            ],
+        },
+    ]
+    for invalid_alignment in invalid_payloads:
+        response = client.put(
+            url,
+            json={"expectedAnchorRevision": 1, "alignment": invalid_alignment},
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert client.get(f"/api/v2/projects/{project_id}").json()["alignment"] == pinned["alignment"]
+
+    reset = client.put(
+        url,
+        json={
+            "expectedAnchorRevision": 1,
+            "alignment": {
+                "anchorRevision": 2,
+                "tempoScale": {"numerator": 1, "denominator": 1},
+                "anchors": [],
+            },
+        },
+    )
+    assert reset.status_code == 200
+    reset_body = reset.json()
+    assert reset_body["alignment"] == {
+        "anchorRevision": 2,
+        "tempoScale": {"numerator": 1, "denominator": 1},
+        "anchors": [],
+    }
+    assert reset_body["updatedAt"] != saved_body["updatedAt"]
+
+
 def test_default_data_dir_uses_os_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr("app.main.sys.platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))

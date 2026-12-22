@@ -7,6 +7,7 @@ import {
   practicePreviewResponseSchema,
   practiceProjectListSchema,
   practiceProjectSchema,
+  type PracticeAlignment,
   type PracticeGuitarProDraft,
   type PracticeGuitarProPreview,
   type PracticeImportReport,
@@ -119,6 +120,30 @@ export async function renamePracticeProject(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: name.trim() }),
   })
+  return readPracticeProjectResponse(response)
+}
+
+export interface UpdatePracticeAlignmentInput {
+  expectedAnchorRevision: number
+  alignment: PracticeAlignment
+}
+
+export async function updatePracticeAlignment(
+  baseUrl: string,
+  projectId: string,
+  input: UpdatePracticeAlignmentInput,
+): Promise<PracticeProject> {
+  const response = await request(
+    `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/alignment`,
+    {
+      method: 'PUT',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expectedAnchorRevision: input.expectedAnchorRevision,
+        alignment: input.alignment,
+      }),
+    },
+  )
   return readPracticeProjectResponse(response)
 }
 

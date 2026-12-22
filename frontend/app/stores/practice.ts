@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ApiRequestError } from '~/lib/api'
 import {
   ERROR_CODES,
@@ -15,9 +15,27 @@ import {
   fetchPracticeProject,
   fetchPracticeProjects,
   renamePracticeProject,
+  updatePracticeAlignment,
   type CreatePracticeProjectInput,
 } from '~/lib/practice-api'
-import type { PracticeProject, PracticeProjectSummary } from '~/lib/practice-schemas'
+import type {
+  PracticeAlignment,
+  PracticeProject,
+  PracticeProjectSummary,
+  PracticeRational,
+} from '~/lib/practice-schemas'
+import { rationalToNumber } from '~/lib/practice-rational'
+import {
+  alignmentsEqual,
+  cloneAlignment,
+  createProvisionalAlignment,
+  nudgeTempoScale,
+  offsetAlignment,
+  pinAlignment,
+  projectWithAlignment,
+  resetAlignmentCandidate,
+  type AlignmentMutationResult,
+} from '~/lib/sync-alignment'
 
 export const VIEWS = {
   LIBRARY: 'library',
@@ -44,6 +62,10 @@ export const PROJECT_STATUS = {
 
 type ProjectStatus = (typeof PROJECT_STATUS)[keyof typeof PROJECT_STATUS]
 
+export type PendingLeaveAction =
+  | { type: 'library' }
+  | { type: 'open-project'; projectId: string }
+
 function toApiError(error: unknown): ApiRequestError {
   if (error instanceof ApiRequestError) return error
   return new ApiRequestError(
@@ -66,6 +88,28 @@ export const usePracticeStore = defineStore('practice', () => {
   const activeProject = ref<PracticeProject | null>(null)
   const activeStatus = ref<ProjectStatus>(PROJECT_STATUS.IDLE)
   const activeError = ref<ApiRequestError | null>(null)
+
+  const alignmentDraft = ref<PracticeAlignment | null>(null)
+  const alignmentEditError = ref<string | null>(null)
+  const alignmentSaveError = ref<ApiRequestError | null>(null)
+  const isSavingAlignment = ref(false)
+  const isSyncMode = ref(false)
+  const isResetAlignmentConfirmOpen = ref(false)
+  const pendingLeaveAction = ref<PendingLeaveAction | null>(null)
+
+  const isAlignmentDirty = computed(() => {
+    const saved = activeProject.value?.alignment
+    const draft = alignmentDraft.value
+    if (!saved || !draft) return false
+    return !alignmentsEqual(saved, draft)
+  })
+
+  const displayedProject = computed<PracticeProject | null>(() => {
+    const project = activeProject.value
+    if (!project) return null
+    if (!alignmentDraft.value) return project
+    return projectWithAlignment(project, alignmentDraft.value)
+  })
 
   function applyTheme(nextTheme: Theme): void {
     theme.value = nextTheme
@@ -101,6 +145,15 @@ export const usePracticeStore = defineStore('practice', () => {
     isStudioInspectorOpen.value = isOpen
   }
 
+  function initializeAlignmentSession(project: PracticeProject | null): void {
+    alignmentDraft.value = project ? cloneAlignment(project.alignment) : null
+    alignmentEditError.value = null
+    alignmentSaveError.value = null
+    isSavingAlignment.value = false
+    isSyncMode.value = false
+    isResetAlignmentConfirmOpen.value = false
+  }
+
   async function loadProjects(): Promise<void> {
     libraryStatus.value = LIBRARY_STATUS.LOADING
     libraryError.value = null
@@ -121,21 +174,33 @@ export const usePracticeStore = defineStore('practice', () => {
       const project = await fetchPracticeProject(apiBase, projectId)
       if (activeProjectId.value !== projectId) return
       activeProject.value = project
+      initializeAlignmentSession(project)
       activeStatus.value = PROJECT_STATUS.READY
     } catch (error) {
       if (activeProjectId.value !== projectId) return
       activeProject.value = null
+      initializeAlignmentSession(null)
       activeError.value = toApiError(error)
       activeStatus.value = PROJECT_STATUS.ERROR
     }
   }
 
-  function openProject(projectId: string): void {
+  function performOpenProject(projectId: string): void {
     ensureStudioInspectorDefault()
     view.value = VIEWS.PROJECT
     activeProjectId.value = projectId
     activeProject.value = null
+    initializeAlignmentSession(null)
     void fetchActiveProject(projectId)
+  }
+
+  function openProject(projectId: string): void {
+    if (view.value === VIEWS.PROJECT && activeProjectId.value === projectId) return
+    if (view.value === VIEWS.PROJECT && isAlignmentDirty.value) {
+      pendingLeaveAction.value = { type: 'open-project', projectId }
+      return
+    }
+    performOpenProject(projectId)
   }
 
   function retryActiveProject(): void {
@@ -144,7 +209,8 @@ export const usePracticeStore = defineStore('practice', () => {
     }
   }
 
-  function goToLibrary(): void {
+  function performGoToLibrary(): void {
+    initializeAlignmentSession(null)
     view.value = VIEWS.LIBRARY
     activeProjectId.value = null
     activeProject.value = null
@@ -153,10 +219,155 @@ export const usePracticeStore = defineStore('practice', () => {
     void loadProjects()
   }
 
+  function goToLibrary(): void {
+    if (view.value === VIEWS.PROJECT && isAlignmentDirty.value) {
+      pendingLeaveAction.value = { type: 'library' }
+      return
+    }
+    performGoToLibrary()
+  }
+
+  function cancelPendingLeave(): void {
+    pendingLeaveAction.value = null
+  }
+
+  function confirmPendingLeave(): void {
+    const action = pendingLeaveAction.value
+    pendingLeaveAction.value = null
+    if (!action) return
+    if (action.type === 'library') performGoToLibrary()
+    else performOpenProject(action.projectId)
+  }
+
+  function currentAlignmentDraft(): PracticeAlignment | null {
+    if (!alignmentDraft.value && activeProject.value) {
+      alignmentDraft.value = cloneAlignment(activeProject.value.alignment)
+    }
+    return alignmentDraft.value
+  }
+
+  function applyAlignmentMutation(result: AlignmentMutationResult): boolean {
+    if (!result.ok) {
+      alignmentEditError.value = result.error
+      return false
+    }
+    alignmentDraft.value = result.alignment
+    alignmentEditError.value = null
+    return true
+  }
+
+  function pinAlignmentAt(beat: number, sourceSeconds: number): boolean {
+    const project = activeProject.value
+    const draft = currentAlignmentDraft()
+    if (!project || !draft) return false
+    return applyAlignmentMutation(pinAlignment(project, draft, beat, sourceSeconds))
+  }
+
+  function pinMeasureOne(sourceSeconds: number): boolean {
+    const measure = activeProject.value?.importedTab.measures[0]
+    const beat = measure ? rationalToNumber(measure.startBeat) : 0
+    return pinAlignmentAt(beat, sourceSeconds)
+  }
+
+  function pinSelectedBeat(scoreBeat: number, sourceSeconds: number): boolean {
+    return pinAlignmentAt(scoreBeat, sourceSeconds)
+  }
+
+  function nudgeAlignmentOffset(deltaSeconds: number): boolean {
+    const project = activeProject.value
+    const draft = currentAlignmentDraft()
+    if (!project || !draft) return false
+    return applyAlignmentMutation(offsetAlignment(project, draft, deltaSeconds))
+  }
+
+  function nudgeAlignmentTempoScale(factor: PracticeRational): boolean {
+    const project = activeProject.value
+    const draft = currentAlignmentDraft()
+    if (!project || !draft) return false
+    return applyAlignmentMutation(nudgeTempoScale(project, draft, factor))
+  }
+
+  function requestResetAlignment(): void {
+    if (!activeProject.value || !currentAlignmentDraft()) return
+    isResetAlignmentConfirmOpen.value = true
+  }
+
+  function cancelResetAlignment(): void {
+    isResetAlignmentConfirmOpen.value = false
+  }
+
+  function confirmResetAlignment(): void {
+    const draft = currentAlignmentDraft()
+    if (!draft) return
+    alignmentDraft.value = resetAlignmentCandidate(draft)
+    alignmentEditError.value = null
+    isResetAlignmentConfirmOpen.value = false
+  }
+
+  function setSyncMode(isActive: boolean): void {
+    isSyncMode.value = isActive
+  }
+
+  function toggleSyncMode(): void {
+    isSyncMode.value = !isSyncMode.value
+  }
+
+  async function saveAlignment(): Promise<boolean> {
+    const project = activeProject.value
+    const draft = alignmentDraft.value
+    if (!project || !draft || !isAlignmentDirty.value || isSavingAlignment.value) return false
+    const projectId = project.id
+    const expectedAnchorRevision = project.alignment.anchorRevision
+    const candidate = cloneAlignment(draft)
+    isSavingAlignment.value = true
+    alignmentSaveError.value = null
+    try {
+      const updated = await updatePracticeAlignment(apiBase, projectId, {
+        expectedAnchorRevision,
+        alignment: candidate,
+      })
+      if (activeProjectId.value !== projectId || activeProject.value?.id !== projectId) {
+        return false
+      }
+      activeProject.value = updated
+      alignmentDraft.value = cloneAlignment(updated.alignment)
+      alignmentEditError.value = null
+      alignmentSaveError.value = null
+      const summary = projects.value.find((item) => item.id === projectId)
+      if (summary) summary.updatedAt = updated.updatedAt
+      return true
+    } catch (error) {
+      if (activeProject.value?.id === projectId) {
+        alignmentSaveError.value = toApiError(error)
+      }
+      return false
+    } finally {
+      isSavingAlignment.value = false
+    }
+  }
+
+  async function reloadActiveAlignment(): Promise<void> {
+    const project = activeProject.value
+    if (!project) return
+    const projectId = project.id
+    alignmentEditError.value = null
+    try {
+      const fresh = await fetchPracticeProject(apiBase, projectId)
+      if (activeProjectId.value !== projectId) return
+      activeProject.value = fresh
+      alignmentDraft.value = cloneAlignment(fresh.alignment)
+      alignmentSaveError.value = null
+      isResetAlignmentConfirmOpen.value = false
+    } catch (error) {
+      alignmentSaveError.value = toApiError(error)
+    }
+  }
+
   async function renameProject(projectId: string, name: string): Promise<void> {
     const updated = await renamePracticeProject(apiBase, projectId, name)
     if (activeProjectId.value === updated.id) {
       activeProject.value = updated
+      if (!alignmentDraft.value) alignmentDraft.value = cloneAlignment(updated.alignment)
     }
     await loadProjects()
   }
@@ -164,6 +375,7 @@ export const usePracticeStore = defineStore('practice', () => {
   async function deleteProject(projectId: string): Promise<void> {
     await deletePracticeProject(apiBase, projectId)
     if (activeProjectId.value === projectId) {
+      initializeAlignmentSession(null)
       view.value = VIEWS.LIBRARY
       activeProjectId.value = null
       activeProject.value = null
@@ -190,6 +402,15 @@ export const usePracticeStore = defineStore('practice', () => {
     activeProject,
     activeStatus,
     activeError,
+    alignmentDraft,
+    alignmentEditError,
+    alignmentSaveError,
+    isSavingAlignment,
+    isSyncMode,
+    isResetAlignmentConfirmOpen,
+    pendingLeaveAction,
+    isAlignmentDirty,
+    displayedProject,
     initTheme,
     toggleTheme,
     ensureStudioInspectorDefault,
@@ -198,8 +419,24 @@ export const usePracticeStore = defineStore('practice', () => {
     openProject,
     retryActiveProject,
     goToLibrary,
+    cancelPendingLeave,
+    confirmPendingLeave,
+    initializeAlignmentSession,
+    pinAlignmentAt,
+    pinMeasureOne,
+    pinSelectedBeat,
+    nudgeAlignmentOffset,
+    nudgeAlignmentTempoScale,
+    requestResetAlignment,
+    cancelResetAlignment,
+    confirmResetAlignment,
+    setSyncMode,
+    toggleSyncMode,
+    saveAlignment,
+    reloadActiveAlignment,
     renameProject,
     deleteProject,
     createProject,
+    createProvisionalAlignment,
   }
 })

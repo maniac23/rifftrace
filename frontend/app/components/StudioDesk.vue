@@ -44,7 +44,7 @@ let playbackFrame: number | null = null
 let seekRevision = 0
 let wideQuery: MediaQueryList | null = null
 
-const project = computed<PracticeProject | null>(() => store.activeProject)
+const project = computed<PracticeProject | null>(() => store.displayedProject)
 const isInspectorOpen = computed(() => store.isStudioInspectorOpen === true)
 const activeError = computed(() => store.activeError?.message ?? 'The project could not be opened.')
 
@@ -157,6 +157,17 @@ watch(
   { immediate: true },
 )
 
+watch(
+  () => store.alignmentDraft,
+  () => {
+    const current = project.value
+    if (!current || !selection.value) return
+    selection.value = resolveStudioSelectionAtScoreBeat(current, selection.value.scoreBeat)
+    announceSelection()
+  },
+  { deep: true },
+)
+
 watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
   if (!wide && open) {
     await nextTick()
@@ -193,6 +204,17 @@ function selectAndSeek(next: StudioSelection): void {
 function handleWaveformSeek(sourceSeconds: number): void {
   const current = project.value
   if (!current) return
+  if (!transport || transport.view.status === 'unavailable') return
+  if (store.isSyncMode && selection.value) {
+    const isPinned = store.pinSelectedBeat(selection.value.scoreBeat, sourceSeconds)
+    if (isPinned) {
+      const updated = project.value
+      if (updated) {
+        selectAndSeek(resolveStudioSelectionAtSource(updated, sourceSeconds))
+        return
+      }
+    }
+  }
   selectAndSeek(resolveStudioSelectionAtSource(current, sourceSeconds))
 }
 

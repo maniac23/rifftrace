@@ -6,12 +6,13 @@ import os
 import re
 import shutil
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.errors import ApiError
 from app.models.practice import (
     TAB_FILE_EXTENSIONS,
+    Alignment,
     Manifest,
     ManifestFile,
     PracticeProject,
@@ -30,6 +31,17 @@ PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 
 def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def next_iso_timestamp(previous: str) -> str:
+    now = datetime.now(UTC)
+    try:
+        previous_time = datetime.fromisoformat(previous.replace("Z", "+00:00"))
+    except ValueError:
+        previous_time = None
+    if previous_time is not None and now <= previous_time:
+        now = previous_time + timedelta(milliseconds=1)
+    return now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def new_project_id() -> str:
@@ -284,19 +296,52 @@ class PracticeProjectStore:
         projects.sort(key=lambda project: (project.updatedAt, project.id), reverse=True)
         return projects
 
-    def rename_project(self, project_id: str, name: str) -> PracticeProject:
-        project = self.load_project(project_id)
-        updated = project.model_copy(update={"name": name.strip(), "updatedAt": now_iso()})
-        validated = PracticeProject.model_validate(updated.model_dump(mode="json"))
+    def _write_project(self, project_id: str, project: PracticeProject) -> None:
         directory = self._project_dir(project_id)
         project_file = directory / PROJECT_FILE_NAME
         temp_file = directory / ".project.json.tmp"
         try:
-            temp_file.write_text(self._project_json(validated), encoding="utf-8")
+            temp_file.write_text(self._project_json(project), encoding="utf-8")
             os.replace(temp_file, project_file)
         except OSError:
             temp_file.unlink(missing_ok=True)
             raise ApiError("STORAGE_ERROR") from None
+
+    def rename_project(self, project_id: str, name: str) -> PracticeProject:
+        project = self.load_project(project_id)
+        updated = project.model_copy(update={"name": name.strip(), "updatedAt": now_iso()})
+        validated = PracticeProject.model_validate(updated.model_dump(mode="json"))
+        self._write_project(project_id, validated)
+        return validated
+
+    def update_alignment(
+        self,
+        project_id: str,
+        expected_anchor_revision: int,
+        alignment: Alignment,
+    ) -> PracticeProject:
+        project = self.load_project(project_id)
+        if project.alignment.anchorRevision != expected_anchor_revision:
+            raise ApiError(
+                "ALIGNMENT_CONFLICT",
+                details=[
+                    f"Expected anchorRevision {expected_anchor_revision}, "
+                    f"found {project.alignment.anchorRevision}."
+                ],
+            )
+        next_revision = max(alignment.anchorRevision, expected_anchor_revision + 1)
+        updated_alignment = alignment.model_copy(update={"anchorRevision": next_revision})
+        updated = project.model_copy(
+            update={
+                "alignment": updated_alignment,
+                "updatedAt": next_iso_timestamp(project.updatedAt),
+            }
+        )
+        try:
+            validated = PracticeProject.model_validate(updated.model_dump(mode="json"))
+        except ValueError as exc:
+            raise ApiError("VALIDATION_ERROR", details=[str(exc)]) from None
+        self._write_project(project_id, validated)
         return validated
 
     def delete_project(self, project_id: str) -> None:

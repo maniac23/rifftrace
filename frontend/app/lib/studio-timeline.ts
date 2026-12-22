@@ -1,4 +1,7 @@
-import type { PracticeProject, PracticeRational, PracticeTempoMapEntry } from '~/lib/practice-schemas'
+import type { PracticeProject, PracticeTempoMapEntry } from '~/lib/practice-schemas'
+import { rationalToNumber } from '~/lib/practice-rational'
+
+export { rationalToNumber }
 
 export interface StudioSelection {
   sourceSeconds: number
@@ -17,10 +20,6 @@ export interface StudioTimelineRange {
 
 const DEFAULT_BPM = 120
 const EPSILON = 1e-9
-
-export function rationalToNumber(value: PracticeRational): number {
-  return value.numerator / value.denominator
-}
 
 function tempoPoints(tempoMap: PracticeTempoMapEntry[]): Array<{ beat: number; bps: number }> {
   const source = tempoMap.length > 0 ? tempoMap : [{ beat: { numerator: 0, denominator: 1 }, bpm: { numerator: DEFAULT_BPM, denominator: 1 } }]
@@ -104,7 +103,10 @@ export function sourceTimeAtScoreBeat(project: PracticeProject, beat: number): n
   const anchors = anchorList(project)
   if (anchors.length === 1) {
     const anchor = anchors[0]!
-    const scale = rationalToNumber(project.alignment.tempoScale)
+    const scale =
+      project.alignment.anchors.length === 0
+        ? 1
+        : rationalToNumber(project.alignment.tempoScale)
     return (
       anchor.source +
       scale * (writtenTimeAtBeat(tempoMap, beat) - writtenTimeAtBeat(tempoMap, anchor.beat))
@@ -141,7 +143,10 @@ export function scoreBeatAtSourceTime(project: PracticeProject, sourceSeconds: n
   const anchors = anchorList(project)
   if (anchors.length === 1) {
     const anchor = anchors[0]!
-    const scale = rationalToNumber(project.alignment.tempoScale)
+    const scale =
+      project.alignment.anchors.length === 0
+        ? 1
+        : rationalToNumber(project.alignment.tempoScale)
     if (!Number.isFinite(scale) || Math.abs(scale) < EPSILON) {
       return anchor.beat
     }

@@ -162,15 +162,60 @@ export const practiceImportReportSchema = z.strictObject({
 
 export const practiceAlignmentAnchorSchema = z.strictObject({
   scoreBeat: practiceRationalSchema,
-  sourceSeconds: z.number().nonnegative(),
+  sourceSeconds: z.number().finite().nonnegative(),
   id: z.string().nullable().optional(),
 })
 
-export const practiceAlignmentSchema = z.strictObject({
-  anchorRevision: z.number().int().min(0),
-  tempoScale: practiceRationalSchema,
-  anchors: z.array(practiceAlignmentAnchorSchema),
-})
+export const practiceAlignmentSchema = z
+  .strictObject({
+    anchorRevision: z.number().int().min(0),
+    tempoScale: practiceRationalSchema,
+    anchors: z.array(practiceAlignmentAnchorSchema),
+  })
+  .superRefine((alignment, context) => {
+    const scale =
+      alignment.tempoScale.denominator === 0
+        ? Number.NaN
+        : alignment.tempoScale.numerator / alignment.tempoScale.denominator
+    if (!Number.isFinite(scale) || scale <= 0) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tempoScale'],
+        message: 'Tempo Scale must be a finite positive value.',
+      })
+    }
+    if (alignment.anchors.length > 1) {
+      context.addIssue({
+        code: 'custom',
+        path: ['anchors'],
+        message: 'Slice 1 supports at most one manual Sync anchor.',
+      })
+    }
+    if (
+      alignment.anchors.length === 0
+      && (alignment.tempoScale.numerator !== alignment.tempoScale.denominator)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['tempoScale'],
+        message: 'Tempo Scale must be 1 when no manual anchor is present.',
+      })
+    }
+    for (let index = 1; index < alignment.anchors.length; index += 1) {
+      const previous = alignment.anchors[index - 1]!
+      const current = alignment.anchors[index]!
+      const beatOrder =
+        current.scoreBeat.numerator * previous.scoreBeat.denominator
+        - previous.scoreBeat.numerator * current.scoreBeat.denominator
+      if (beatOrder <= 0 || current.sourceSeconds <= previous.sourceSeconds) {
+        context.addIssue({
+          code: 'custom',
+          path: ['anchors', index],
+          message: 'Anchors must be strictly ordered by score beat and Source Time.',
+        })
+      }
+    }
+  })
 
 export const practiceManifestFileSchema = z.strictObject({
   sha256: z.string(),
@@ -331,6 +376,8 @@ export const practicePreviewResponseSchema = z.strictObject({
 })
 
 export type PracticeRational = z.infer<typeof practiceRationalSchema>
+export type PracticeAlignmentAnchor = z.infer<typeof practiceAlignmentAnchorSchema>
+export type PracticeAlignment = z.infer<typeof practiceAlignmentSchema>
 export type PracticePosition = z.infer<typeof practicePositionSchema>
 export type PracticeTempoMapEntry = z.infer<typeof practiceTempoMapEntrySchema>
 export type PracticeMeasure = z.infer<typeof practiceMeasureSchema>

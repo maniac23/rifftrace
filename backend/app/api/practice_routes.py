@@ -24,6 +24,7 @@ from app.models.practice import (
     RenamePracticeProjectRequest,
     SourceAudioMetadata,
     TrackSummary,
+    UpdateAlignmentRequest,
     make_provisional_alignment,
 )
 from app.models.project import Tuning
@@ -380,6 +381,20 @@ def rename_project(
     request: Request,
 ) -> PracticeProject:
     return _get_store(request).rename_project(project_id, payload.name)
+
+
+@router.put("/projects/{project_id}/alignment", response_model=PracticeProject)
+@router.patch("/projects/{project_id}/alignment", response_model=PracticeProject)
+def update_alignment(
+    project_id: str,
+    payload: UpdateAlignmentRequest,
+    request: Request,
+) -> PracticeProject:
+    return _get_store(request).update_alignment(
+        project_id,
+        payload.expectedAnchorRevision,
+        payload.alignment,
+    )
 
 
 @router.delete("/projects/{project_id}", status_code=204, response_class=Response)

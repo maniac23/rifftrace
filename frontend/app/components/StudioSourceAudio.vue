@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { AudioLines, PanelRight, PanelRightClose, Pin } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { formatRational } from '~/lib/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
+import { rationalToNumber } from '~/lib/practice-rational'
 import {
   formatStudioSelection,
   formatStudioSourceClock,
@@ -9,6 +11,8 @@ import {
   type StudioSelection,
 } from '~/lib/studio-timeline'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
+import { usePracticeStore } from '~/stores/practice'
+import StudioSyncControls from './StudioSyncControls.vue'
 
 const props = defineProps<{
   project: PracticeProject
@@ -34,11 +38,14 @@ const WAVEFORM_VERTICAL_PADDING_PIXELS = 8
 const EMPTY_WAVEFORM_ALPHA = 0.45
 const FLAT_LINE_HEIGHT_PIXELS = 2
 const BAR_CENTER_OFFSET = 0.5
+const BEAT_MATCH_EPSILON = 0.001
 
+const store = usePracticeStore()
 const waveHost = ref<HTMLElement | null>(null)
 const waveCanvas = ref<HTMLCanvasElement | null>(null)
 const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
 const waveformError = ref('')
+const isSyncPopoverOpen = ref(false)
 
 let stopThemeObserver: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -66,13 +73,22 @@ const waveformValueText = computed(
 )
 const anchorMarkers = computed(() => {
   if (duration.value <= 0) return []
-  const anchors =
-    props.project.alignment.anchors.length > 0
-      ? props.project.alignment.anchors
-      : [{ scoreBeat: { numerator: 0, denominator: 1 }, sourceSeconds: 0, id: null }]
-  return anchors.map((anchor, index) => ({
+  const hasManualAnchor = props.project.alignment.anchors.length > 0
+  const anchors = hasManualAnchor
+    ? props.project.alignment.anchors
+    : [{ scoreBeat: { numerator: 0, denominator: 1 }, sourceSeconds: 0, id: null }]
+  const markers = anchors.map((anchor, index) => ({
     key: anchor.id ?? `anchor-${index}`,
     leftPercent: Math.min(MAX_PERCENT, Math.max(0, (anchor.sourceSeconds / duration.value) * MAX_PERCENT)),
+    sourceSeconds: anchor.sourceSeconds,
+    label: hasManualAnchor
+      ? `Beat ${formatRational(anchor.scoreBeat)} ↔ ${formatStudioSourceClock(anchor.sourceSeconds)}`
+      : 'Provisional · Beat 0 ↔ 00:00.00',
+    beat: rationalToNumber(anchor.scoreBeat),
+  }))
+  return markers.map((marker) => ({
+    ...marker,
+    selected: Math.abs(marker.beat - props.selection.scoreBeat) <= BEAT_MATCH_EPSILON,
   }))
 })
 
@@ -294,15 +310,41 @@ onBeforeUnmount(() => {
 
       <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <span
-          class="inline-flex items-center gap-1.5 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-1 text-[11px] text-text-secondary"
-          data-testid="studio-sync-marker"
+          v-if="store.isSyncMode"
+          class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent"
+          data-testid="studio-sync-mode-indicator"
         >
-          <Icon :icon="Pin" :size="16" class="text-text-muted" />
-          <span class="rt-numeric">
-            Sync Map r{{ project.alignment.anchorRevision }} ·
-            {{ anchorSummary }}
-          </span>
+          <Icon :icon="Pin" :size="16" />
+          Sync mode
         </span>
+        <Popover
+          :is-open="isSyncPopoverOpen"
+          label="Sync Map controls"
+          content-class="w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-0"
+          @update:open="isSyncPopoverOpen = $event"
+        >
+          <template #trigger>
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center rounded-[var(--rt-radius-pill)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              :aria-label="`Sync Map controls: ${anchorSummary}, revision ${project.alignment.anchorRevision}`"
+              :aria-expanded="isSyncPopoverOpen"
+              data-testid="studio-sync-popover-trigger"
+            >
+              <span
+                class="inline-flex items-center gap-1.5 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-1 text-[11px] text-text-secondary transition-colors hover:border-border-strong hover:bg-surface-raised"
+                data-testid="studio-sync-marker"
+              >
+                <Icon :icon="Pin" :size="16" class="text-text-muted" />
+                <span class="rt-numeric">
+                  Sync Map r{{ project.alignment.anchorRevision }} ·
+                  {{ anchorSummary }}
+                </span>
+              </span>
+            </button>
+          </template>
+          <StudioSyncControls :project="project" :selection="selection" context="popover" />
+        </Popover>
         <Button
           ref="inspectorToggle"
           variant="secondary"
@@ -320,7 +362,8 @@ onBeforeUnmount(() => {
 
     <div class="mt-2.5">
       <div
-        class="relative h-14 w-full cursor-pointer overflow-hidden rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken focus-visible:border-accent"
+        class="relative h-14 w-full overflow-hidden rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken focus-visible:border-accent"
+        :class="store.isSyncMode ? 'cursor-crosshair' : 'cursor-pointer'"
         role="slider"
         tabindex="0"
         aria-label="Source Time waveform"
@@ -348,17 +391,33 @@ onBeforeUnmount(() => {
           data-testid="studio-loop-handle-end"
         />
 
-        <div class="pointer-events-none absolute inset-x-1 inset-y-0" aria-hidden="true">
-          <span
+        <div class="pointer-events-none absolute inset-x-1 inset-y-0">
+          <button
             v-for="marker in anchorMarkers"
             :key="marker.key"
-            class="absolute inset-y-0 w-0 border-l border-dashed border-text-muted"
+            type="button"
+            tabindex="0"
+            class="group pointer-events-auto absolute inset-y-0 w-3 -translate-x-1/2 cursor-pointer bg-transparent p-0 focus-visible:outline-none"
             :style="{ left: `${marker.leftPercent}%` }"
+            :aria-label="marker.label"
             data-testid="studio-sync-anchor-marker"
-          />
+            @click.stop="emitSeek(marker.sourceSeconds)"
+          >
+            <span
+              class="absolute inset-y-0 left-1/2 w-0 -translate-x-1/2 border-l border-dashed group-focus-visible:border-accent"
+              :class="marker.selected ? 'border-accent' : 'border-text-muted'"
+            />
+            <span
+              class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+              :class="marker.selected ? 'opacity-100' : 'opacity-0'"
+            >
+              {{ marker.label }}
+            </span>
+          </button>
           <span
             class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent"
             :style="{ left: `${playheadPercent}%` }"
+            aria-hidden="true"
             data-testid="studio-waveform-playhead"
           />
         </div>
@@ -366,7 +425,12 @@ onBeforeUnmount(() => {
 
       <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-text-muted">
         <p>
-          Click the waveform or use Left/Right to seek the shared selection.
+          <template v-if="store.isSyncMode">
+            Sync mode is on. Click the waveform to seek and pin the selected beat to that Source Time.
+          </template>
+          <template v-else>
+            Click the waveform or use Left/Right to seek the shared selection.
+          </template>
           <span class="sr-only">Loop Region handles are placeholders in this workspace.</span>
         </p>
         <p v-if="waveformError" class="text-flag-out-text" role="status">
