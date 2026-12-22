@@ -4,11 +4,15 @@ import {
   audibleSourceTimeAt,
   createPracticeTransport,
   type PracticeTransportEngine,
+  type PracticeTransportEngineMode,
   type PracticeTransportSnapshot,
 } from '~/lib/practice-transport'
+import { PLAYBACK_SPEED_OPTIONS } from '~/lib/practice-speed'
 
 class FakeEngine implements PracticeTransportEngine {
   readonly waveformPeaks = [0.1, 0.8, 0.3]
+  readonly mode: PracticeTransportEngineMode
+  readonly compatibilityNotice?: string
   position: number
   rate = 1
   isRunning = false
@@ -32,10 +36,19 @@ class FakeEngine implements PracticeTransportEngine {
   readonly seek = vi.fn(async (positionSeconds: number) => {
     this.position = positionSeconds
   })
+  readonly setPlaybackSpeed = vi.fn(async (rate: number) => {
+    this.rate = rate
+  })
   readonly getSourceTime = vi.fn(() => this.position)
 
-  constructor(initialPosition = 0) {
+  constructor(
+    initialPosition = 0,
+    mode: PracticeTransportEngineMode = 'default',
+    compatibilityNotice?: string,
+  ) {
     this.position = initialPosition
+    this.mode = mode
+    this.compatibilityNotice = compatibilityNotice
   }
 
   advance(seconds: number): void {
@@ -52,13 +65,22 @@ class FakeEngine implements PracticeTransportEngine {
   }
 }
 
-function setup(options: { startSeconds?: number; durationSeconds?: number; initial?: number } = {}) {
+function setup(options: {
+  startSeconds?: number
+  durationSeconds?: number
+  initial?: number
+  compatibilityEngine?: FakeEngine
+} = {}) {
   const engine = new FakeEngine(options.initial ?? options.startSeconds ?? 0)
   const snapshots: PracticeTransportSnapshot[] = []
   const transport = createPracticeTransport('http://example.test/audio', 'project-1', {
     durationSeconds: options.durationSeconds ?? 10,
     startSeconds: options.startSeconds,
     createEngine: async () => engine,
+    createCompatibilityEngine: async () => {
+      if (options.compatibilityEngine) return options.compatibilityEngine
+      throw new Error('Compatibility audio is unavailable.')
+    },
     onSnapshot: (snapshot) => snapshots.push(snapshot),
   })
   return { engine, snapshots, transport }
@@ -203,7 +225,7 @@ describe('PracticeTransport', () => {
     expect(transport.view.status).toBe('unavailable')
   })
 
-  it('becomes unavailable when the running engine reports a fatal audio error', async () => {
+  it('becomes unavailable when the running engine reports a fatal audio error and compatibility also fails', async () => {
     const { engine, transport } = setup()
     await transport.initialize()
     await transport.play()
@@ -211,11 +233,139 @@ describe('PracticeTransport', () => {
     transport.tick()
 
     engine.errorHandler?.(new Error('The audio context was closed.'))
+    expect(transport.view.status).toBe('loading')
+    await transport.waitUntilReady()
     expect(transport.view.status).toBe('unavailable')
     expect(transport.view.playback).toBe('stopped')
     expect(transport.view.message).toContain('The audio context was closed.')
+    expect(transport.view.message).toContain('Compatibility audio is unavailable.')
     expect(engine.isDisposed).toBe(true)
     expect(transport.tick()).toBe(0.4)
+  })
+
+  it('falls back to compatibility mode on runtime failure while preserving speed, Source Time, and playback', async () => {
+    const compatibilityEngine = new FakeEngine(
+      0,
+      'compatibility',
+      'Compatibility mode: using browser pitch-preserved media playback.',
+    )
+    const { engine, snapshots, transport } = setup({ compatibilityEngine })
+    await transport.initialize()
+    expect(transport.view.engineMode).toBe('default')
+    expect(transport.view.compatibilityNotice).toBeNull()
+    await transport.play()
+    engine.advance(1)
+    expect(transport.tick()).toBeCloseTo(1, 6)
+    await transport.setPlaybackSpeed(0.65)
+    engine.advance(0.5)
+    expect(transport.tick()).toBeCloseTo(1 + 0.5 * 0.65, 6)
+
+    engine.errorHandler?.(new Error('The audio context was closed.'))
+    await transport.waitUntilReady()
+
+    expect(engine.isDisposed).toBe(true)
+    expect(transport.view.status).toBe('ready')
+    expect(transport.view.playback).toBe('playing')
+    expect(transport.view.engineMode).toBe('compatibility')
+    expect(transport.view.compatibilityNotice).toContain('Compatibility mode')
+    expect(transport.view.sourceSeconds).toBeCloseTo(1.325, 6)
+    expect(compatibilityEngine.setPlaybackSpeed).toHaveBeenCalledWith(0.65)
+    expect(compatibilityEngine.start).toHaveBeenCalledWith(
+      expect.closeTo(1.325, 5),
+    )
+    expect(compatibilityEngine.isRunning).toBe(true)
+    expect(snapshots.at(-1)?.compatibilityNotice).toContain('Compatibility mode')
+
+    compatibilityEngine.advance(0.5)
+    expect(transport.tick()).toBeCloseTo(1.325 + 0.5 * 0.65, 6)
+    transport.dispose()
+    expect(compatibilityEngine.isDisposed).toBe(true)
+  })
+
+  it('falls back to compatibility mode when the default engine cannot initialize', async () => {
+    const compatibilityEngine = new FakeEngine(
+      0,
+      'compatibility',
+      'Compatibility mode: using the SoundTouchJS audio worklet.',
+    )
+    const transport = createPracticeTransport('http://example.test/audio', 'project-1', {
+      durationSeconds: 10,
+      createEngine: async () => {
+        throw new Error('AudioWorklet is not supported in this browser.')
+      },
+      createCompatibilityEngine: async () => compatibilityEngine,
+    })
+    await transport.setPlaybackSpeed(0.8)
+    await transport.initialize()
+    expect(transport.view.status).toBe('ready')
+    expect(transport.view.engineMode).toBe('compatibility')
+    expect(transport.view.compatibilityNotice).toBe(
+      'Compatibility mode: using the SoundTouchJS audio worklet.',
+    )
+    expect(compatibilityEngine.setPlaybackSpeed).toHaveBeenCalledWith(0.8)
+    await transport.play()
+    compatibilityEngine.advance(1)
+    expect(transport.tick()).toBeCloseTo(0.8, 6)
+  })
+
+  it('offers the exact pitch-preserving speed choices with 100% as the default', async () => {
+    expect(PLAYBACK_SPEED_OPTIONS.map((option) => option.value)).toEqual([0.5, 0.65, 0.8, 1])
+    expect(PLAYBACK_SPEED_OPTIONS.map((option) => option.label)).toEqual([
+      '50%',
+      '65%',
+      '80%',
+      '100%',
+    ])
+    const { engine, transport } = setup()
+    expect(transport.view.playbackSpeed).toBe(1)
+    await transport.initialize()
+    await expect(transport.setPlaybackSpeed(0.7)).rejects.toThrow(/Unsupported playback speed/)
+
+    for (const option of PLAYBACK_SPEED_OPTIONS) {
+      await transport.setPlaybackSpeed(option.value)
+      expect(transport.view.playbackSpeed).toBe(option.value)
+    }
+    expect(engine.setPlaybackSpeed).toHaveBeenLastCalledWith(1)
+  })
+
+  it('changes speed during playback without restarting, seeking, or moving Source Time backwards', async () => {
+    const { engine, transport } = setup()
+    await transport.initialize()
+    await transport.play()
+    engine.advance(2)
+    expect(transport.tick()).toBeCloseTo(2, 6)
+
+    await transport.setPlaybackSpeed(0.5)
+    expect(transport.view.playback).toBe('playing')
+    expect(transport.view.sourceSeconds).toBeCloseTo(2, 6)
+    expect(engine.start).toHaveBeenCalledOnce()
+    expect(engine.resume).not.toHaveBeenCalled()
+    expect(engine.seek).not.toHaveBeenCalled()
+    expect(engine.setPlaybackSpeed).toHaveBeenCalledWith(0.5)
+
+    engine.advance(1)
+    expect(transport.tick()).toBeCloseTo(2.5, 6)
+    await transport.setPlaybackSpeed(0.8)
+    engine.advance(1)
+    expect(transport.tick()).toBeCloseTo(3.3, 6)
+  })
+
+  it('reports unavailable with both errors when neither engine can start', async () => {
+    const transport = createPracticeTransport('http://example.test/audio', 'project-1', {
+      durationSeconds: 10,
+      createEngine: async () => {
+        throw new Error('Default engine failed.')
+      },
+      createCompatibilityEngine: async () => {
+        throw new Error('Compatibility engine failed.')
+      },
+    })
+    await transport.initialize()
+    expect(transport.view.status).toBe('unavailable')
+    expect(transport.view.playback).toBe('stopped')
+    expect(transport.view.message).toContain('Default engine failed.')
+    expect(transport.view.message).toContain('Compatibility engine failed.')
+    expect(transport.view.canPlay).toBe(false)
   })
 
   it('waits for initialization if Play is requested while loading and disposes the engine once', async () => {

@@ -61,6 +61,21 @@ describe('StretchTimeTracker', () => {
     expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.28, 6)
   })
 
+  it('projects continuously across a queued rate change until the new segment is audible', () => {
+    const { tracker, setContextTime } = setup()
+    setContextTime(1.2)
+    // Previous segment at audible graph 1.18 is source 2 + (1.18 - 1.02) = 2.16.
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.16, 6)
+    tracker.setSegment({ active: true, input: 2.2, output: 1.22, rate: 0.5 })
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.16, 6)
+    setContextTime(1.23)
+    // Audible graph 1.21, still before the rate change at 1.22.
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.19, 6)
+    setContextTime(1.25)
+    // Audible graph 1.23, 0.01 s into the 0.5x segment.
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.205, 6)
+  })
+
   it('holds an inactive segment at its exact source position and clears all state', () => {
     const { tracker } = setup()
     tracker.setSegment({ active: false, input: 4.5, output: 2, rate: 1 })

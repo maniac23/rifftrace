@@ -308,7 +308,7 @@ export default withNuxt(
   },
   {
     rules: {
-      'vue/multi-word-component-names': ['error', { ignores: ['Icon', 'Button', 'Tooltip'] }],
+      'vue/multi-word-component-names': ['error', { ignores: ['Icon', 'Button', 'Tooltip', 'Popover'] }],
     },
   },
   {

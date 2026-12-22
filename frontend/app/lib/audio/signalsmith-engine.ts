@@ -11,15 +11,24 @@ import {
 } from './safe-stretch-scheduler'
 import { StretchTimeTracker } from './stretch-time-tracker'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import {
+  AUDIO_CONTEXT_SAMPLE_RATE,
+  LIMITER_CEILING,
+  LIMITER_LOOKAHEAD_MS,
+  LIMITER_RELEASE_MS,
+  MILLISECONDS_PER_SECOND,
+  POST_STRETCH_INSERT_GAIN,
+  SOURCE_GAIN,
+} from './audio-output-constants'
 
-export const SOURCE_GAIN = 0.85
-export const LIMITER_CEILING = 0.98
-export const LIMITER_LOOKAHEAD_MS = 5
-export const LIMITER_RELEASE_MS = 20
+export {
+  LIMITER_CEILING,
+  LIMITER_LOOKAHEAD_MS,
+  LIMITER_RELEASE_MS,
+  SOURCE_GAIN,
+}
 export const STRETCH_UPDATE_INTERVAL_SECONDS = 0.02
 export const STRETCH_PUMP_INTERVAL_MS = 10
-const AUDIO_CONTEXT_SAMPLE_RATE = 44100
-const MILLISECONDS_PER_SECOND = 1000
 
 export interface SignalsmithEngineOptions {
   audioUrl: string
@@ -59,6 +68,7 @@ export async function createSignalsmithEngine(
 
   let stretchNode: SignalsmithStretchNode | null = null
   let limiterNode: AudioWorkletNode | null = null
+  let postStretchInsert: GainNode | null = null
   let sourceGain: GainNode | null = null
 
   const contextLatencySeconds = (): number => {
@@ -72,7 +82,7 @@ export async function createSignalsmithEngine(
   }
 
   const disconnectGraph = (): void => {
-    for (const node of [stretchNode, sourceGain, limiterNode]) {
+    for (const node of [stretchNode, postStretchInsert, sourceGain, limiterNode]) {
       if (!node) continue
       try {
         node.disconnect()
@@ -97,12 +107,15 @@ export async function createSignalsmithEngine(
       channelCount: 1,
       channelCountMode: 'explicit',
     })
+    postStretchInsert = context.createGain()
+    postStretchInsert.gain.value = POST_STRETCH_INSERT_GAIN
     sourceGain = context.createGain()
     sourceGain.gain.value = SOURCE_GAIN
 
-    // Slice 1 connects the stretched signal directly to source gain. A future
-    // Pocket EQ chain can be inserted on this edge without changing transport.
-    stretchNode.connect(sourceGain)
+    // Post-stretch insert point for a future Pocket EQ chain. It stays
+    // downstream of stretch and upstream of source gain and the limiter.
+    stretchNode.connect(postStretchInsert)
+    postStretchInsert.connect(sourceGain)
     sourceGain.connect(limiterNode)
     limiterNode.connect(context.destination)
 
@@ -133,8 +146,9 @@ export async function createSignalsmithEngine(
 
   const target = stretchNode
   const limiter = limiterNode
+  const insert = postStretchInsert
   const gain = sourceGain
-  if (!target || !limiter || !gain || !tracker) {
+  if (!target || !limiter || !insert || !gain || !tracker) {
     disconnectGraph()
     await safeClose(context)
     throw new Error('Audio processing could not start.')
@@ -142,6 +156,7 @@ export async function createSignalsmithEngine(
 
   let isDisposed = false
   let isPlaying = false
+  let playbackRate = 1
   let frozenPosition = 0
   let activeState: StretchSegmentState | null = null
   let errorHandler: ((error: unknown) => void) | null = null
@@ -192,6 +207,7 @@ export async function createSignalsmithEngine(
   }
 
   const engine: PracticeTransportEngine = {
+    mode: 'default',
     waveformPeaks: Array.from(peaks),
     async start(positionSeconds: number): Promise<void> {
       await ensureContextRunning()
@@ -199,7 +215,7 @@ export async function createSignalsmithEngine(
       const handle = scheduler.enqueue({
         active: true,
         input: position,
-        rate: 1,
+        rate: playbackRate,
       })
       const state = await handle.committed
       if (isDisposed) return
@@ -210,7 +226,7 @@ export async function createSignalsmithEngine(
     },
     async resume(): Promise<void> {
       await ensureContextRunning()
-      const handle = scheduler.enqueue({ active: true })
+      const handle = scheduler.enqueue({ active: true, rate: playbackRate })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
@@ -219,7 +235,7 @@ export async function createSignalsmithEngine(
     },
     async pause(): Promise<number> {
       if (!isPlaying) return frozenPosition
-      const handle = scheduler.enqueue({ active: false })
+      const handle = scheduler.enqueue({ active: false, rate: playbackRate })
       const state = await handle.committed
       if (isDisposed) return frozenPosition
       activeState = state
@@ -232,7 +248,7 @@ export async function createSignalsmithEngine(
     },
     async stop(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
-      const handle = scheduler.enqueue({ active: false, input: position })
+      const handle = scheduler.enqueue({ active: false, input: position, rate: playbackRate })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
@@ -244,13 +260,27 @@ export async function createSignalsmithEngine(
     async seek(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
       const handle = isPlaying
-        ? scheduler.enqueue({ input: position })
-        : scheduler.enqueue({ active: false, input: position })
+        ? scheduler.enqueue({ input: position, rate: playbackRate })
+        : scheduler.enqueue({ active: false, input: position, rate: playbackRate })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
       tracker.setSegment(state)
       frozenPosition = position
+    },
+    async setPlaybackSpeed(rate: number): Promise<void> {
+      if (isDisposed) throw new Error('The transport has been disposed.')
+      if (!Number.isFinite(rate) || rate <= 0) {
+        throw new Error('Playback speed must be positive.')
+      }
+      if (rate === playbackRate) return
+      playbackRate = rate
+      if (!isPlaying) return
+      const handle = scheduler.enqueue({ rate })
+      const state = await handle.committed
+      if (isDisposed) return
+      activeState = state
+      tracker.setSegment(state)
     },
     getSourceTime(): number {
       if (isDisposed || !isPlaying) return frozenPosition

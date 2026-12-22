@@ -3,6 +3,7 @@ import type { StretchSegmentState } from './safe-stretch-scheduler'
 const REPORT_PROJECTION_TOLERANCE_SECONDS = 0.5
 const REPORT_REGRESSION_TOLERANCE_SECONDS = 0.02
 const AUDIBLE_SEGMENT_TOLERANCE_SECONDS = 0.01
+const CONTINUOUS_SEGMENT_TOLERANCE_SECONDS = 0.001
 
 export interface StretchTimeTrackerOptions {
   getContextTime: () => number
@@ -28,6 +29,7 @@ export class StretchTimeTracker {
   private readonly engineLatencySeconds: number
   private readonly defaultRate: number
   private segment: StretchSegmentState | null = null
+  private previousSegment: StretchSegmentState | null = null
   private acceptedReport: AcceptedWorkletReport | null = null
   private pendingScheduleReports = 0
 
@@ -43,6 +45,17 @@ export class StretchTimeTracker {
   }
 
   setSegment(segment: StretchSegmentState): void {
+    const previous = this.segment
+    const isContinuousRateChange = previous !== null
+      && previous.active
+      && segment.active
+      && segment.output > previous.output
+      && segment.rate !== previous.rate
+      && Math.abs(
+        segment.input
+          - this.projectSegmentAt(previous, segment.output + this.contextLatencySeconds()),
+      ) <= CONTINUOUS_SEGMENT_TOLERANCE_SECONDS
+    this.previousSegment = isContinuousRateChange ? previous : null
     this.segment = { ...segment }
     this.acceptedReport = null
   }
@@ -82,27 +95,50 @@ export class StretchTimeTracker {
   }
 
   getAudibleSourceTime(now = this.getContextTime()): number {
-    if (!this.segment) return 0
-    if (!this.segment.active) return this.segment.input
-    if (this.acceptedReport && now >= this.acceptedReport.receivedAtContextTime) {
+    const segment = this.segmentAt(now)
+    if (!segment) return 0
+    if (!segment.active) return segment.input
+    if (
+      segment === this.segment
+      && this.acceptedReport
+      && now >= this.acceptedReport.receivedAtContextTime
+    ) {
       const elapsed = now - this.acceptedReport.receivedAtContextTime
-      return this.acceptedReport.sourceAtReceiptSeconds + elapsed * this.rateFor(this.segment)
+      return this.acceptedReport.sourceAtReceiptSeconds + elapsed * this.rateFor(segment)
     }
-    return this.projectedAt(now)
+    return this.projectSegmentAt(segment, now)
   }
 
   clear(): void {
     this.segment = null
+    this.previousSegment = null
     this.acceptedReport = null
     this.pendingScheduleReports = 0
   }
 
   private projectedAt(contextTime: number): number {
-    if (!this.segment) return 0
-    if (!this.segment.active) return this.segment.input
+    const segment = this.segmentAt(contextTime)
+    if (!segment) return 0
+    return this.projectSegmentAt(segment, contextTime)
+  }
+
+  private projectSegmentAt(
+    segment: StretchSegmentState,
+    contextTime: number,
+  ): number {
+    if (!segment.active) return segment.input
     const audibleGraphTime = contextTime - this.contextLatencySeconds()
-    const elapsed = Math.max(0, audibleGraphTime - this.segment.output)
-    return this.segment.input + elapsed * this.rateFor(this.segment)
+    const elapsed = Math.max(0, audibleGraphTime - segment.output)
+    return segment.input + elapsed * this.rateFor(segment)
+  }
+
+  private segmentAt(contextTime: number): StretchSegmentState | null {
+    if (!this.segment) return null
+    if (this.previousSegment) {
+      const audibleGraphTime = contextTime - this.contextLatencySeconds()
+      if (audibleGraphTime < this.segment.output) return this.previousSegment
+    }
+    return this.segment
   }
 
   private rateFor(segment: StretchSegmentState): number {

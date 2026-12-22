@@ -16,6 +16,7 @@ import {
   type PracticeTransport,
   type PracticeTransportView,
 } from '~/lib/practice-transport'
+import { formatPlaybackSpeed, type PlaybackSpeed } from '~/lib/practice-speed'
 import { PROJECT_STATUS, usePracticeStore } from '~/stores/practice'
 import StudioSourceAudio from './StudioSourceAudio.vue'
 
@@ -110,6 +111,7 @@ watch(
     selection.value = resolveStudioSelectionAtMeasure(current, firstMeasure?.index ?? 0)
     announceSelection()
     let previousPlayback: PracticeTransportView['playback'] = 'stopped'
+    let previousEngineMode: PracticeTransportView['engineMode'] = null
     const controller = createPracticeTransport(
       practiceAudioUrl(store.apiBase, current.id),
       current.id,
@@ -121,9 +123,20 @@ watch(
           transportView.value = controller.view
           if (snapshot.status === 'unavailable') {
             previousPlayback = snapshot.playback
+            previousEngineMode = snapshot.engineMode
             cancelPlaybackFrame()
             liveStatus.value = snapshot.message ?? 'Audio playback is unavailable in this browser.'
             return
+          }
+          if (
+            snapshot.engineMode === 'compatibility'
+            && previousEngineMode !== 'compatibility'
+            && snapshot.compatibilityNotice
+          ) {
+            liveStatus.value = snapshot.compatibilityNotice
+          }
+          if (snapshot.status === 'ready' && snapshot.playback === 'playing') {
+            startPlaybackFrames()
           }
           if (previousPlayback === 'playing' && snapshot.playback === 'paused') {
             cancelPlaybackFrame()
@@ -133,6 +146,7 @@ watch(
             liveStatus.value = `Paused at Source Time ${formatStudioSourceClock(snapshot.sourceSeconds)}.`
           }
           previousPlayback = snapshot.playback
+          previousEngineMode = snapshot.engineMode
         },
       },
     )
@@ -216,6 +230,15 @@ async function togglePlayback(): Promise<void> {
     cancelPlaybackFrame()
     liveStatus.value = view.message ?? 'Audio playback is unavailable in this browser.'
   }
+}
+
+async function changePlaybackSpeed(speed: PlaybackSpeed): Promise<void> {
+  const controller = transport
+  if (!controller) return
+  await controller.setPlaybackSpeed(speed)
+  if (transport !== controller) return
+  transportView.value = controller.view
+  liveStatus.value = `Playback Speed ${formatPlaybackSpeed(speed)}.`
 }
 
 async function stopPlayback(): Promise<void> {
@@ -372,10 +395,14 @@ onBeforeUnmount(() => {
             :duration-seconds="transportView.durationSeconds"
             :selection="selection"
             :message="transportView.message"
+            :playback-speed="transportView.playbackSpeed"
+            :engine-mode="transportView.engineMode"
+            :compatibility-notice="transportView.compatibilityNotice"
             :can-play="transportView.canPlay"
             :can-stop="transportView.canStop"
             @toggle-play="togglePlayback"
             @stop="stopPlayback"
+            @change-speed="changePlaybackSpeed"
           />
         </div>
 

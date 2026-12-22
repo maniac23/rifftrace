@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  LIMITER_CEILING,
+  LIMITER_LOOKAHEAD_MS,
+  LIMITER_RELEASE_MS,
+  POST_STRETCH_INSERT_GAIN,
+} from '~/lib/audio/audio-output-constants'
+import {
   SOURCE_GAIN,
   STRETCH_PUMP_INTERVAL_MS,
   STRETCH_UPDATE_INTERVAL_SECONDS,
@@ -190,13 +196,20 @@ describe('createSignalsmithEngine', () => {
       numberOfOutputs: 1,
       outputChannelCount: [1],
     })
-    const gain = context.gainNodes[0]!
+    const insert = context.gainNodes[0]!
+    const gain = context.gainNodes[1]!
     const limiter = FakeLimiterNode.instances[0]!
+    expect(insert.gain.value).toBe(POST_STRETCH_INSERT_GAIN)
     expect(gain.gain.value).toBe(SOURCE_GAIN)
     expect(limiter.name).toBe('rifftrace-safety-limiter')
-    expect(node.connections[0]).toBe(gain)
+    expect(node.connections[0]).toBe(insert)
+    expect(insert.connections[0]).toBe(gain)
     expect(gain.connections[0]).toBe(limiter)
     expect(limiter.connections[0]).toBe(context.destination)
+    expect(SOURCE_GAIN).toBe(0.85)
+    expect(LIMITER_CEILING).toBe(0.98)
+    expect(LIMITER_LOOKAHEAD_MS).toBe(5)
+    expect(LIMITER_RELEASE_MS).toBe(20)
 
     expect(node.addBuffers).toHaveBeenCalledOnce()
     const [buffers, transfer] = node.addBuffers.mock.calls[0] as unknown as [
@@ -220,6 +233,7 @@ describe('createSignalsmithEngine', () => {
     engine.dispose()
     expect(clearIntervalMock).toHaveBeenCalledWith(1)
     expect(node.disconnect).toHaveBeenCalled()
+    expect(insert.disconnect).toHaveBeenCalled()
     expect(gain.disconnect).toHaveBeenCalled()
     expect(limiter.disconnect).toHaveBeenCalled()
     expect(context.close).toHaveBeenCalledOnce()
@@ -265,9 +279,11 @@ describe('createSignalsmithEngine', () => {
     ).rejects.toThrow(/Audio processing could not start.*latency unavailable/)
 
     const context = FakeAudioContext.instances[0]!
-    const gain = context.gainNodes[0]!
+    const insert = context.gainNodes[0]!
+    const gain = context.gainNodes[1]!
     const limiter = FakeLimiterNode.instances[0]!
     expect(node.disconnect).toHaveBeenCalled()
+    expect(insert.disconnect).toHaveBeenCalled()
     expect(gain.disconnect).toHaveBeenCalled()
     expect(limiter.disconnect).toHaveBeenCalled()
     expect(context.close).toHaveBeenCalledOnce()
@@ -288,6 +304,35 @@ describe('createSignalsmithEngine', () => {
 
     expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalledOnce()
     expect(setIntervalMock).not.toHaveBeenCalled()
+  })
+
+  it('queues pitch-preserving rate changes without resetting Source Time', async () => {
+    const engine = await createSignalsmithEngine({
+      audioUrl: 'http://localhost/audio',
+      projectId: 'p1',
+      limiterWorkletUrl: 'http://localhost/limiter.js',
+    })
+    const context = FakeAudioContext.instances[0]!
+
+    await engine.start(2)
+    context.currentTime = 0.5
+    const beforeSpeedChange = engine.getSourceTime()
+    await engine.setPlaybackSpeed(0.65)
+    expect(node.scheduled.at(-1)).toMatchObject({ rate: 0.65, active: true })
+    expect(engine.getSourceTime()).toBeCloseTo(beforeSpeedChange, 6)
+
+    // The old rate continues through the scheduler lead and output latency
+    // until the new segment starts at audible graph time 0.52 (context time
+    // 0.54), then the rate changes smoothly.
+    context.currentTime = 0.54
+    const atRateChange = beforeSpeedChange + 0.04
+    expect(engine.getSourceTime()).toBeCloseTo(atRateChange, 6)
+    context.currentTime = 0.56
+    expect(engine.getSourceTime()).toBeCloseTo(
+      atRateChange + (0.56 - 0.54) * 0.65,
+      6,
+    )
+    engine.dispose()
   })
 
   it('notifies the runtime error handler when the audio context closes unexpectedly', async () => {

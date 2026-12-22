@@ -1,5 +1,12 @@
+import {
+  DEFAULT_PLAYBACK_SPEED,
+  normalizePlaybackSpeed,
+  type PlaybackSpeed,
+} from './practice-speed'
+
 export type PracticeTransportStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 export type PracticeTransportPlayback = 'stopped' | 'playing' | 'paused'
+export type PracticeTransportEngineMode = 'default' | 'compatibility'
 
 const END_OF_RECORDING_EPSILON_SECONDS = 0.0001
 
@@ -9,15 +16,21 @@ export interface PracticeTransportSnapshot {
   sourceSeconds: number
   durationSeconds: number
   message: string | null
+  playbackSpeed: PlaybackSpeed
+  engineMode: PracticeTransportEngineMode | null
+  compatibilityNotice: string | null
 }
 
 export interface PracticeTransportEngine {
+  readonly mode: PracticeTransportEngineMode
+  readonly compatibilityNotice?: string
   readonly waveformPeaks?: readonly number[]
   start(positionSeconds: number): Promise<void>
   resume(): Promise<void>
   pause(): Promise<number>
   stop(positionSeconds: number): Promise<void>
   seek(positionSeconds: number): Promise<void>
+  setPlaybackSpeed(rate: number): Promise<void>
   getSourceTime(): number
   setErrorHandler?(handler: (error: unknown) => void): void
   dispose(): void
@@ -30,6 +43,7 @@ export type PracticeTransportEngineFactory = (
 
 export interface PracticeTransportOptions {
   createEngine: PracticeTransportEngineFactory
+  createCompatibilityEngine?: PracticeTransportEngineFactory
   durationSeconds: number
   startSeconds?: number
   onSnapshot?: (snapshot: PracticeTransportSnapshot) => void
@@ -41,6 +55,9 @@ export interface PracticeTransportView {
   sourceSeconds: number
   durationSeconds: number
   message: string | null
+  playbackSpeed: PlaybackSpeed
+  engineMode: PracticeTransportEngineMode | null
+  compatibilityNotice: string | null
   waveformPeaks: readonly number[]
   canPlay: boolean
   canStop: boolean
@@ -66,12 +83,16 @@ export function audibleSourceTimeAt(input: {
 
 export class PracticeTransport {
   private readonly createEngine: PracticeTransportEngineFactory
+  private readonly createCompatibilityEngine: PracticeTransportEngineFactory
   private readonly durationSeconds: number
   private readonly startSeconds: number
   private readonly onSnapshot?: (snapshot: PracticeTransportSnapshot) => void
   private engine: PracticeTransportEngine | null = null
   private status: PracticeTransportStatus = 'idle'
   private playback: PracticeTransportPlayback = 'stopped'
+  private playbackSpeed: PlaybackSpeed = DEFAULT_PLAYBACK_SPEED
+  private engineMode: PracticeTransportEngineMode | null = null
+  private compatibilityNotice: string | null = null
   private sourceSeconds: number
   private message: string | null = null
   private waveformPeaks: readonly number[] = []
@@ -90,6 +111,8 @@ export class PracticeTransport {
     this.audioUrl = audioUrl
     this.projectId = projectId
     this.createEngine = options.createEngine
+    this.createCompatibilityEngine = options.createCompatibilityEngine
+      ?? defaultCompatibilityPracticeTransportEngine
     this.durationSeconds = Math.max(0, options.durationSeconds)
     this.startSeconds = clamp(options.startSeconds ?? 0, 0, this.durationSeconds)
     this.sourceSeconds = this.startSeconds
@@ -160,6 +183,23 @@ export class PracticeTransport {
     return this.runOperation(() => this.seekOperation(seconds))
   }
 
+  setPlaybackSpeed(speed: number): Promise<void> {
+    let nextSpeed: PlaybackSpeed
+    try {
+      nextSpeed = normalizePlaybackSpeed(speed)
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    if (nextSpeed === this.playbackSpeed) return Promise.resolve()
+    this.playbackSpeed = nextSpeed
+    if (this.status === 'ready' && this.engine) {
+      this.syncFromEngine()
+    }
+    this.emit()
+    if (this.disposed || this.status !== 'ready' || !this.engine) return Promise.resolve()
+    return this.runOperation(() => this.setPlaybackSpeedOperation(nextSpeed))
+  }
+
   /**
    * Advances the shared audible clock. Called once per animation frame while
    * playing; paused and stopped positions only change through explicit actions.
@@ -192,23 +232,156 @@ export class PracticeTransport {
   private async initializeEngine(generation: number): Promise<void> {
     try {
       const engine = await this.createEngine(this.audioUrl, this.projectId)
-      if (this.disposed || generation !== this.generation) {
-        engine.dispose()
-        return
-      }
-      this.engine = engine
-      this.waveformPeaks = engine.waveformPeaks ? [...engine.waveformPeaks] : []
-      engine.setErrorHandler?.((error) => {
-        if (!this.disposed && generation === this.generation) this.fail(error)
-      })
+      const isActivated = await this.activateEngine(engine, generation, false)
+      if (!isActivated) return
       this.status = 'ready'
       this.playback = 'stopped'
       this.emit()
     } catch (error) {
-      if (!this.disposed && generation === this.generation) this.fail(error)
+      if (this.disposed || generation !== this.generation) return
+      await this.failOverToCompatibility(
+        generation,
+        error,
+        this.sourceSeconds,
+        false,
+      )
     } finally {
       if (generation === this.generation) this.initialization = null
     }
+  }
+
+  private async activateEngine(
+    engine: PracticeTransportEngine,
+    generation: number,
+    isFallback: boolean,
+  ): Promise<boolean> {
+    if (this.disposed || generation !== this.generation) {
+      safeDispose(engine)
+      return false
+    }
+    try {
+      if (this.playbackSpeed !== DEFAULT_PLAYBACK_SPEED) {
+        await engine.setPlaybackSpeed(this.playbackSpeed)
+      }
+      if (this.disposed || generation !== this.generation) {
+        safeDispose(engine)
+        return false
+      }
+    } catch (error) {
+      safeDispose(engine)
+      throw error
+    }
+    this.engine = engine
+    if (engine.waveformPeaks) this.waveformPeaks = [...engine.waveformPeaks]
+    this.engineMode = isFallback || engine.mode === 'compatibility'
+      ? 'compatibility'
+      : 'default'
+    this.compatibilityNotice = this.engineMode === 'compatibility'
+      ? engine.compatibilityNotice ?? 'Compatibility mode: using a fallback audio engine.'
+      : null
+    engine.setErrorHandler?.((error) => {
+      if (
+        !this.disposed
+        && generation === this.generation
+        && this.engine === engine
+      ) {
+        void this.recoverFromEngineFailure(error, engine, generation)
+      }
+    })
+    this.status = 'ready'
+    this.message = null
+    return true
+  }
+
+  private async failOverToCompatibility(
+    generation: number,
+    primaryError: unknown,
+    position: number,
+    shouldResume: boolean,
+  ): Promise<void> {
+    if (this.disposed || generation !== this.generation) return
+    try {
+      const compatibilityEngine = await this.createCompatibilityEngine(
+        this.audioUrl,
+        this.projectId,
+      )
+      const isActivated = await this.activateEngine(compatibilityEngine, generation, true)
+      if (!isActivated) return
+      const activeEngine = this.engine
+      if (!activeEngine || this.disposed || generation !== this.generation) return
+      const safePosition = clamp(position, 0, this.durationSeconds)
+      this.sourceSeconds = safePosition
+      if (
+        shouldResume
+        && this.durationSeconds > 0
+        && safePosition < this.durationSeconds - END_OF_RECORDING_EPSILON_SECONDS
+      ) {
+        await activeEngine.start(safePosition)
+        if (
+          this.disposed
+          || generation !== this.generation
+          || this.engine !== activeEngine
+          || this.status !== 'ready'
+        ) {
+          return
+        }
+        this.playback = 'playing'
+        this.syncFromEngine()
+      } else {
+        this.playback = 'stopped'
+      }
+      this.emit()
+    } catch (compatibilityError) {
+      if (this.disposed || generation !== this.generation) return
+      if (this.engine) {
+        const failedEngine = this.engine
+        this.engine = null
+        safeDispose(failedEngine)
+      }
+      this.fail(primaryError, compatibilityError)
+    }
+  }
+
+  private recoverFromEngineFailure(
+    error: unknown,
+    failedEngine: PracticeTransportEngine,
+    generation: number,
+  ): Promise<void> {
+    if (
+      this.disposed
+      || generation !== this.generation
+      || this.engine !== failedEngine
+    ) {
+      return Promise.resolve()
+    }
+    const isPlayingBefore = this.playback === 'playing'
+    const position = isPlayingBefore
+      ? this.currentEnginePosition(failedEngine)
+      : this.sourceSeconds
+    const shouldResume = isPlayingBefore
+      && position < this.durationSeconds - END_OF_RECORDING_EPSILON_SECONDS
+    this.detachEngine(failedEngine)
+    if (failedEngine.mode === 'compatibility') {
+      this.sourceSeconds = clamp(position, 0, this.durationSeconds)
+      this.fail(error, null)
+      return Promise.resolve()
+    }
+    this.status = 'loading'
+    this.playback = 'stopped'
+    this.message = null
+    this.sourceSeconds = clamp(position, 0, this.durationSeconds)
+    this.emit()
+    const failover = this.failOverToCompatibility(
+      generation,
+      error,
+      position,
+      shouldResume,
+    )
+    this.initialization = failover
+    void failover.finally(() => {
+      if (this.initialization === failover) this.initialization = null
+    })
+    return failover
   }
 
   private runOperation(operation: () => Promise<void>): Promise<void> {
@@ -217,7 +390,14 @@ export class PracticeTransport {
       try {
         await operation()
       } catch (error) {
-        if (!this.disposed) this.fail(error)
+        if (this.disposed) return
+        if (this.status === 'loading' || this.status === 'unavailable') return
+        const engine = this.engine
+        if (engine) {
+          await this.recoverFromEngineFailure(error, engine, this.generation)
+        } else {
+          this.fail(error, null)
+        }
       }
     })
     this.operationQueue = result.catch(() => undefined)
@@ -289,6 +469,15 @@ export class PracticeTransport {
     this.emit()
   }
 
+  private async setPlaybackSpeedOperation(rate: number): Promise<void> {
+    const engine = this.engine
+    if (this.status !== 'ready' || !engine) return
+    await engine.setPlaybackSpeed(rate)
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+    this.syncFromEngine()
+    this.emit()
+  }
+
   private completeAtEnd(): void {
     const engine = this.engine
     if (this.playback !== 'playing' || !engine) return
@@ -316,17 +505,39 @@ export class PracticeTransport {
     this.sourceSeconds = clamp(position, 0, this.durationSeconds)
   }
 
-  private fail(error: unknown): void {
-    const detail = error instanceof Error && error.message ? ` ${error.message}` : ''
-    this.message = `Audio playback is unavailable in this browser.${detail}`
+  private currentEnginePosition(engine: PracticeTransportEngine): number {
+    try {
+      const next = engine.getSourceTime()
+      if (Number.isFinite(next)) return clamp(next, 0, this.durationSeconds)
+    } catch {
+      // Fall back to the last transport sample when the engine is unusable.
+    }
+    return this.sourceSeconds
+  }
+
+  private detachEngine(engine: PracticeTransportEngine): void {
+    if (this.engine === engine) this.engine = null
+    this.engineMode = null
+    this.compatibilityNotice = null
+    safeDispose(engine)
+  }
+
+  private fail(primaryError: unknown, compatibilityError: unknown): void {
+    const details = [primaryError, compatibilityError]
+      .map(errorDetail)
+      .filter((detail) => detail.length > 0)
+    this.message = details.length > 0
+      ? `Audio playback is unavailable in this browser. ${details.join(' ')}`
+      : 'Audio playback is unavailable in this browser.'
     this.status = 'unavailable'
     this.playback = 'stopped'
-    try {
-      this.engine?.dispose()
-    } catch {
-      // The engine is already unusable; disposal is best-effort.
+    this.engineMode = null
+    this.compatibilityNotice = null
+    if (this.engine) {
+      const failedEngine = this.engine
+      this.engine = null
+      safeDispose(failedEngine)
     }
-    this.engine = null
     this.emit()
   }
 
@@ -337,6 +548,9 @@ export class PracticeTransport {
       sourceSeconds: this.sourceSeconds,
       durationSeconds: this.durationSeconds,
       message: this.message,
+      playbackSpeed: this.playbackSpeed,
+      engineMode: this.engineMode,
+      compatibilityNotice: this.compatibilityNotice,
     }
   }
 
@@ -350,6 +564,7 @@ export function createPracticeTransport(
   projectId: string,
   options: {
     createEngine?: PracticeTransportEngineFactory
+    createCompatibilityEngine?: PracticeTransportEngineFactory
     durationSeconds?: number
     startSeconds?: number
     onSnapshot?: (snapshot: PracticeTransportSnapshot) => void
@@ -358,6 +573,7 @@ export function createPracticeTransport(
   const createEngine = options.createEngine ?? defaultPracticeTransportEngine
   return new PracticeTransport(audioUrl, projectId, {
     createEngine,
+    createCompatibilityEngine: options.createCompatibilityEngine,
     durationSeconds: options.durationSeconds ?? 0,
     startSeconds: options.startSeconds,
     onSnapshot: options.onSnapshot,
@@ -368,12 +584,47 @@ async function defaultPracticeTransportEngine(
   audioUrl: string,
   projectId: string,
 ): Promise<PracticeTransportEngine> {
+  const limiterWorkletUrl = resolveLimiterWorkletUrl()
   const { createSignalsmithEngine } = await import('./audio/signalsmith-engine')
   return createSignalsmithEngine({
     audioUrl,
     projectId,
-    limiterWorkletUrl: new URL('/worklets/safety-limiter.js', window.location.origin).href,
+    limiterWorkletUrl,
   })
+}
+
+async function defaultCompatibilityPracticeTransportEngine(
+  audioUrl: string,
+  projectId: string,
+): Promise<PracticeTransportEngine> {
+  const limiterWorkletUrl = resolveLimiterWorkletUrl()
+  const { createCompatibilityEngine } = await import('./audio/compatibility-engine')
+  return createCompatibilityEngine({
+    audioUrl,
+    projectId,
+    limiterWorkletUrl,
+  })
+}
+
+function resolveLimiterWorkletUrl(): string {
+  if (typeof window === 'undefined') {
+    throw new Error('Web Audio is not supported in this browser.')
+  }
+  return new URL('/worklets/safety-limiter.js', window.location.origin).href
+}
+
+function errorDetail(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message
+  if (typeof error === 'string') return error
+  return ''
+}
+
+function safeDispose(engine: PracticeTransportEngine): void {
+  try {
+    engine.dispose()
+  } catch {
+    // The engine is already unusable; disposal is best-effort.
+  }
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
