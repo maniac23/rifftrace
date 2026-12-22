@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import * as alphaTab from '@coderline/alphatab'
-import { FileMusic, ShieldCheck } from 'lucide-vue-next'
+import { FileMusic, ShieldCheck, Upload } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatTempo } from '~/lib/format'
 import { buildStudioScore } from '~/lib/practice-score'
@@ -21,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'select-beat': [scoreBeat: number]
   'select-measure': [measureIndex: number]
+  'replace-tab': []
 }>()
 
 const ALPHATAB_TICKS_PER_BEAT = 960
@@ -591,8 +592,18 @@ onBeforeUnmount(() => {
             M{{ measure.index + 1 }}
           </Button>
         </nav>
+        <Button
+          class="ml-auto"
+          variant="secondary"
+          size="sm"
+          data-testid="studio-replace-tab"
+          @click="emit('replace-tab')"
+        >
+          <Icon :icon="Upload" :size="16" />
+          Replace tab
+        </Button>
         <span
-          class="rt-numeric ml-auto rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-[11px] text-text-secondary"
+          class="rt-numeric rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-[11px] text-text-secondary"
           data-testid="studio-score-selection"
         >
           {{ formatStudioSelection(selection) }}

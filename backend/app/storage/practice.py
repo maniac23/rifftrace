@@ -193,6 +193,77 @@ class PracticeProjectStore:
                 details=[f"Tab exceeds {self.limits.max_notes} notes."],
             )
 
+    def replace_project(
+        self,
+        project_id: str,
+        project: PracticeProject,
+        source_wav: bytes,
+        tab_bytes: bytes,
+    ) -> PracticeProject:
+        if project.id != project_id:
+            raise ApiError("VALIDATION_ERROR", details=["Project id does not match directory."])
+        final_dir = self._project_dir(project_id)
+        self.load_project(project_id)
+        self._validate_create_limits(project, source_wav, tab_bytes)
+        tab_name = tab_snapshot_name(project.importedTab.originalFilename)
+        if set(project.manifest.files) != {SOURCE_AUDIO_FILE_NAME, tab_name}:
+            raise ApiError("VALIDATION_ERROR", details=["Manifest files do not match bundle."])
+        source_entry = project.manifest.files[SOURCE_AUDIO_FILE_NAME]
+        tab_entry = project.manifest.files[tab_name]
+        if source_entry.sha256 != sha256_bytes(source_wav) or source_entry.sizeBytes != len(
+            source_wav
+        ):
+            raise ApiError("HASH_MISMATCH", details=["source.wav does not match manifest."])
+        if tab_entry.sha256 != sha256_bytes(tab_bytes) or tab_entry.sizeBytes != len(tab_bytes):
+            raise ApiError("HASH_MISMATCH", details=["Tab snapshot does not match manifest."])
+
+        staging = self.projects_dir / f".staging-{project_id}-{uuid.uuid4().hex}"
+        backup = self.projects_dir / f".backup-{project_id}-{uuid.uuid4().hex}"
+        try:
+            staging.mkdir(parents=True, exist_ok=False)
+            (staging / SOURCE_AUDIO_FILE_NAME).write_bytes(source_wav)
+            (staging / tab_name).write_bytes(tab_bytes)
+            (staging / PROJECT_FILE_NAME).write_text(self._project_json(project), encoding="utf-8")
+            os.rename(final_dir, backup)
+            try:
+                os.rename(staging, final_dir)
+            except OSError:
+                os.replace(backup, final_dir)
+                raise
+        except ApiError:
+            self._restore_previous_bundle(final_dir, staging, backup)
+            raise
+        except OSError:
+            self._restore_previous_bundle(final_dir, staging, backup)
+            raise ApiError("STORAGE_ERROR") from None
+        self._cleanup_staging(backup)
+        return project
+
+    def _restore_previous_bundle(self, final_dir: Path, staging: Path, backup: Path) -> None:
+        self._cleanup_staging(staging)
+        try:
+            if not final_dir.exists() and backup.exists():
+                os.replace(backup, final_dir)
+        except OSError:
+            return
+        self._cleanup_staging(backup)
+
+    def read_tab_bytes(self, project: PracticeProject) -> bytes:
+        directory = self._project_dir(project.id)
+        path = directory / tab_snapshot_name(project.importedTab.originalFilename)
+        try:
+            return path.read_bytes()
+        except OSError:
+            raise ApiError("STORAGE_ERROR") from None
+
+    def read_source_wav(self, project: PracticeProject) -> bytes:
+        directory = self._project_dir(project.id)
+        path = directory / SOURCE_AUDIO_FILE_NAME
+        try:
+            return path.read_bytes()
+        except OSError:
+            raise ApiError("STORAGE_ERROR") from None
+
     @staticmethod
     def _cleanup_staging(staging: Path) -> None:
         if staging.exists():

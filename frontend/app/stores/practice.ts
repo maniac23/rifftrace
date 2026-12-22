@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ApiRequestError } from '~/lib/api'
 import {
   ERROR_CODES,
+  HTTP_STATUS,
   NETWORK_ERROR_STATUS,
   STUDIO_INSPECTOR_DOCK_QUERY,
   THEME_STORAGE_KEY,
@@ -15,8 +16,11 @@ import {
   fetchPracticeProject,
   fetchPracticeProjects,
   renamePracticeProject,
+  replacePracticeSourceAudio,
+  replacePracticeTab,
   updatePracticeAlignment,
   type CreatePracticeProjectInput,
+  type ReplacePracticeTabInput,
 } from '~/lib/practice-api'
 import type {
   PracticeAlignment,
@@ -66,6 +70,11 @@ export type PendingLeaveAction =
   | { type: 'library' }
   | { type: 'open-project'; projectId: string }
 
+export type ReplacementKind = 'audio' | 'tab'
+
+const DIRTY_ALIGNMENT_REPLACEMENT_MESSAGE =
+  'Save or discard unsaved Sync Map edits before replacing project files.'
+
 function toApiError(error: unknown): ApiRequestError {
   if (error instanceof ApiRequestError) return error
   return new ApiRequestError(
@@ -96,6 +105,10 @@ export const usePracticeStore = defineStore('practice', () => {
   const isSyncMode = ref(false)
   const isResetAlignmentConfirmOpen = ref(false)
   const pendingLeaveAction = ref<PendingLeaveAction | null>(null)
+  const activeReplacementKind = ref<ReplacementKind | null>(null)
+  const pendingReplacementKind = ref<ReplacementKind | null>(null)
+  const isReplacingFile = ref(false)
+  const sourceAudioGeneration = ref(0)
 
   const isAlignmentDirty = computed(() => {
     const saved = activeProject.value?.alignment
@@ -152,6 +165,9 @@ export const usePracticeStore = defineStore('practice', () => {
     isSavingAlignment.value = false
     isSyncMode.value = false
     isResetAlignmentConfirmOpen.value = false
+    activeReplacementKind.value = null
+    pendingReplacementKind.value = null
+    isReplacingFile.value = false
   }
 
   async function loadProjects(): Promise<void> {
@@ -390,6 +406,115 @@ export const usePracticeStore = defineStore('practice', () => {
     return created
   }
 
+  function requestFileReplacement(kind: ReplacementKind): void {
+    if (isReplacingFile.value) return
+    if (isAlignmentDirty.value) {
+      pendingReplacementKind.value = kind
+      return
+    }
+    activeReplacementKind.value = kind
+  }
+
+  function cancelPendingReplacement(): void {
+    pendingReplacementKind.value = null
+  }
+
+  function discardAlignmentChanges(): void {
+    if (!activeProject.value) return
+    alignmentDraft.value = cloneAlignment(activeProject.value.alignment)
+    alignmentEditError.value = null
+    alignmentSaveError.value = null
+  }
+
+  function confirmDiscardPendingReplacement(): void {
+    const kind = pendingReplacementKind.value
+    pendingReplacementKind.value = null
+    discardAlignmentChanges()
+    if (kind) activeReplacementKind.value = kind
+  }
+
+  async function confirmSavePendingReplacement(): Promise<boolean> {
+    const kind = pendingReplacementKind.value
+    if (!kind || isSavingAlignment.value) return false
+    const isSaved = await saveAlignment()
+    pendingReplacementKind.value = null
+    if (isSaved) activeReplacementKind.value = kind
+    return isSaved
+  }
+
+  function cancelActiveReplacement(): void {
+    if (isReplacingFile.value) return
+    activeReplacementKind.value = null
+  }
+
+  function requireCleanAlignmentForReplacement(): PracticeProject {
+    const project = activeProject.value
+    if (!project) {
+      throw new ApiRequestError(
+        NETWORK_ERROR_STATUS,
+        ERROR_CODES.INTERNAL_ERROR,
+        'Open a project before replacing files.',
+      )
+    }
+    if (isAlignmentDirty.value) {
+      throw new ApiRequestError(
+        HTTP_STATUS.CONFLICT,
+        ERROR_CODES.ALIGNMENT_CONFLICT,
+        DIRTY_ALIGNMENT_REPLACEMENT_MESSAGE,
+      )
+    }
+    return project
+  }
+
+  async function replaceSourceAudio(audio: File): Promise<PracticeProject> {
+    const project = requireCleanAlignmentForReplacement()
+    const projectId = project.id
+    isReplacingFile.value = true
+    try {
+      const updated = await replacePracticeSourceAudio(apiBase, projectId, {
+        audio,
+        expectedAnchorRevision: project.alignment.anchorRevision,
+      })
+      sourceAudioGeneration.value += 1
+      if (activeProjectId.value === projectId) {
+        activeProject.value = updated
+        alignmentDraft.value = cloneAlignment(updated.alignment)
+        alignmentEditError.value = null
+        alignmentSaveError.value = null
+        if (activeReplacementKind.value === 'audio') activeReplacementKind.value = null
+      }
+      await loadProjects()
+      return updated
+    } finally {
+      isReplacingFile.value = false
+    }
+  }
+
+  async function replaceImportedTab(
+    input: Omit<ReplacePracticeTabInput, 'expectedAnchorRevision'>,
+  ): Promise<PracticeProject> {
+    const project = requireCleanAlignmentForReplacement()
+    const projectId = project.id
+    isReplacingFile.value = true
+    try {
+      const updated = await replacePracticeTab(apiBase, projectId, {
+        ...input,
+        expectedAnchorRevision: project.alignment.anchorRevision,
+      })
+      if (activeProjectId.value === projectId) {
+        activeProject.value = updated
+        alignmentDraft.value = cloneAlignment(updated.alignment)
+        alignmentEditError.value = null
+        alignmentSaveError.value = null
+        if (activeReplacementKind.value === 'tab') activeReplacementKind.value = null
+      }
+      await loadProjects()
+      return updated
+    } finally {
+      isReplacingFile.value = false
+    }
+  }
+
   return {
     apiBase,
     view,
@@ -409,6 +534,10 @@ export const usePracticeStore = defineStore('practice', () => {
     isSyncMode,
     isResetAlignmentConfirmOpen,
     pendingLeaveAction,
+    activeReplacementKind,
+    pendingReplacementKind,
+    isReplacingFile,
+    sourceAudioGeneration,
     isAlignmentDirty,
     displayedProject,
     initTheme,
@@ -437,6 +566,14 @@ export const usePracticeStore = defineStore('practice', () => {
     renameProject,
     deleteProject,
     createProject,
+    requestFileReplacement,
+    cancelPendingReplacement,
+    discardAlignmentChanges,
+    confirmDiscardPendingReplacement,
+    confirmSavePendingReplacement,
+    cancelActiveReplacement,
+    replaceSourceAudio,
+    replaceImportedTab,
     createProvisionalAlignment,
   }
 })

@@ -167,6 +167,77 @@ export async function importAndOpenStudioProject(
   return projectId
 }
 
+export interface PracticeAlignmentSnapshot {
+  anchorRevision: number
+  tempoScale: { numerator: number; denominator: number }
+  anchors: Array<{
+    scoreBeat: { numerator: number; denominator: number }
+    sourceSeconds: number
+  }>
+}
+
+export interface PracticeProjectSnapshot {
+  name: string
+  createdAt: string
+  updatedAt: string
+  sourceAudio: { originalFilename: string; durationSec: number }
+  importedTab: {
+    originalFilename: string
+    sourceSha256: string
+    activeTrackId: string
+    measures: Array<{ startBeat: { numerator: number; denominator: number } }>
+  }
+  alignment: PracticeAlignmentSnapshot
+}
+
+const SYNC_PIN_WAVEFORM_FRACTION = 0.1
+
+export async function importMidiAndOpenStudioProject(
+  page: Page,
+  name: string,
+  notes: number[],
+  audioDurationSeconds: number = DEFAULT_AUDIO_DURATION_SECONDS,
+): Promise<string> {
+  await openImportDialog(page, name, audioDurationSeconds)
+  await page.getByTestId('import-tab-input').setInputFiles({
+    name: 'riff.mid',
+    mimeType: 'audio/midi',
+    buffer: makeMidiBuffer(notes),
+  })
+  await page.getByTestId('import-tuning-select').selectOption('standard')
+  await page.getByTestId('import-preview-button').click()
+  await expect(page.getByTestId('import-preview')).toBeVisible()
+  await page.getByTestId('import-confirm-mapping').check()
+  await page.getByTestId('import-commit-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeHidden()
+  const projectId = await page
+    .locator('[data-project-id]')
+    .filter({ hasText: name })
+    .first()
+    .getAttribute('data-project-id')
+  if (!projectId) throw new Error(`Missing project ID for ${name}`)
+  await openStudioProject(page, name)
+  return projectId
+}
+
+export async function pinAndSaveSyncAlignment(page: Page): Promise<void> {
+  await seekStudioWaveform(page, SYNC_PIN_WAVEFORM_FRACTION)
+  await page.getByTestId('studio-sync-pin-measure-1').click()
+  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Unsaved')
+  await page.getByTestId('studio-sync-save').click()
+  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
+  await expect(page.getByTestId('studio-sync-state')).toHaveText('Pinned')
+}
+
+export async function fetchPracticeProjectSnapshot(
+  page: Page,
+  projectId: string,
+): Promise<PracticeProjectSnapshot> {
+  const response = await page.request.get(`${BACKEND_URL}/api/v2/projects/${projectId}`)
+  expect(response.ok()).toBe(true)
+  return (await response.json()) as PracticeProjectSnapshot
+}
+
 export async function selectPlaybackSpeed(
   page: Page,
   value: keyof typeof PLAYBACK_SPEED_LABELS,

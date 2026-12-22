@@ -26,6 +26,8 @@ from app.models.practice import (
     TrackSummary,
     UpdateAlignmentRequest,
     make_provisional_alignment,
+    reset_alignment_to_provisional,
+    tab_alignment_is_preservable,
 )
 from app.models.project import Tuning
 from app.services.audio import (
@@ -49,6 +51,7 @@ from app.storage.practice import (
     PracticeProjectStore,
     build_manifest,
     new_project_id,
+    next_iso_timestamp,
     now_iso,
     sha256_bytes,
     tab_snapshot_name,
@@ -422,6 +425,146 @@ def get_project_audio(project_id: str, request: Request) -> Response:
     return _audio_response(audio_path, file_size, byte_range)
 
 
+def _check_expected_anchor_revision(
+    existing: PracticeProject,
+    expected_anchor_revision: int | None,
+) -> None:
+    if (
+        expected_anchor_revision is not None
+        and expected_anchor_revision != existing.alignment.anchorRevision
+    ):
+        raise ApiError(
+            "ALIGNMENT_CONFLICT",
+            details=[
+                f"Expected anchorRevision {expected_anchor_revision}, "
+                f"found {existing.alignment.anchorRevision}."
+            ],
+        )
+
+
+@router.put("/projects/{project_id}/source-audio", response_model=PracticeProject)
+async def replace_project_source_audio(
+    project_id: str,
+    request: Request,
+    audio: Annotated[UploadFile, File()],
+    confirmed: Annotated[bool, Form()] = False,
+    expectedAnchorRevision: Annotated[int | None, Form()] = None,
+) -> PracticeProject:
+    store = _get_store(request)
+    limits = _get_limits(request)
+    existing = store.load_project(project_id)
+    _check_expected_anchor_revision(existing, expectedAnchorRevision)
+    if not confirmed:
+        raise ApiError(
+            "CONFIRMATION_REQUIRED",
+            "Replacing Source Audio resets the Sync Map and requires explicit confirmation.",
+        )
+    audio_bytes = await _read_upload(
+        audio,
+        max_bytes=limits.max_audio_upload_bytes,
+        code="AUDIO_TOO_LARGE",
+        label="Audio file",
+    )
+    audio_metadata, source_wav = _normalize_audio_upload(
+        audio_bytes, audio.filename, audio.content_type, store, limits
+    )
+    tab_bytes = store.read_tab_bytes(existing)
+    alignment = make_provisional_alignment().model_copy(
+        update={"anchorRevision": existing.alignment.anchorRevision + 1}
+    )
+    try:
+        manifest = build_manifest(
+            source_wav,
+            tab_bytes,
+            tab_snapshot_name(existing.importedTab.originalFilename),
+        )
+        updated = PracticeProject.model_validate(
+            existing.model_copy(
+                update={
+                    "sourceAudio": audio_metadata,
+                    "alignment": alignment,
+                    "manifest": manifest,
+                    "updatedAt": next_iso_timestamp(existing.updatedAt),
+                }
+            ).model_dump(mode="json")
+        )
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
+    return store.replace_project(project_id, updated, source_wav, tab_bytes)
+
+
+@router.put("/projects/{project_id}/tab", response_model=PracticeProject)
+async def replace_project_tab(
+    project_id: str,
+    request: Request,
+    tab: Annotated[UploadFile, File()],
+    tabSha256: Annotated[str, Form()],
+    tuningId: Annotated[str | None, Form()] = None,
+    confirmed: Annotated[bool, Form()] = False,
+    excludedNoteIds: Annotated[str, Form()] = "[]",
+    activeTrackId: Annotated[str | None, Form()] = None,
+    draft: Annotated[str | None, Form()] = None,
+    report: Annotated[str | None, Form()] = None,
+    encoding: Annotated[str | None, Form()] = None,
+    expectedAnchorRevision: Annotated[int | None, Form()] = None,
+) -> PracticeProject:
+    store = _get_store(request)
+    limits = _get_limits(request)
+    existing = store.load_project(project_id)
+    _check_expected_anchor_revision(existing, expectedAnchorRevision)
+    tab_bytes, imported_tab, import_report, tab_name = await _validate_tab_import(
+        tab,
+        tab_sha256=tabSha256,
+        tuning_id=tuningId,
+        excluded_note_ids=excludedNoteIds,
+        active_track_id=activeTrackId,
+        draft=draft,
+        report=report,
+        encoding=encoding,
+        store=store,
+        limits=limits,
+    )
+    can_preserve = tab_alignment_is_preservable(
+        existing.importedTab,
+        imported_tab,
+        existing.alignment,
+        existing.sourceAudio.durationSec,
+    )
+    if not confirmed:
+        message = (
+            "Confirm the import review before replacing the Imported Tab."
+            if can_preserve
+            else (
+                "Replacing the Imported Tab changes the measure grid or Written Tempo "
+                "Map (or invalidates the anchor) and resets the Sync Map; explicit "
+                "confirmation is required."
+            )
+        )
+        raise ApiError("CONFIRMATION_REQUIRED", message)
+    source_wav = store.read_source_wav(existing)
+    alignment = (
+        existing.alignment
+        if can_preserve
+        else reset_alignment_to_provisional(existing.alignment.anchorRevision + 1)
+    )
+    try:
+        manifest = build_manifest(source_wav, tab_bytes, tab_name)
+        updated = PracticeProject.model_validate(
+            existing.model_copy(
+                update={
+                    "importedTab": imported_tab,
+                    "importReport": import_report,
+                    "alignment": alignment,
+                    "manifest": manifest,
+                    "updatedAt": next_iso_timestamp(existing.updatedAt),
+                }
+            ).model_dump(mode="json")
+        )
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
+    return store.replace_project(project_id, updated, source_wav, tab_bytes)
+
+
 @router.post("/midi/preview", response_model=MidiPreviewResponse)
 @router.post("/midi/validate", response_model=MidiPreviewResponse)
 async def preview_midi(
@@ -476,6 +619,86 @@ async def preview_guitar_pro_route(
     return response
 
 
+async def _validate_tab_import(
+    tab: UploadFile,
+    *,
+    tab_sha256: str,
+    tuning_id: str | None,
+    excluded_note_ids: str,
+    active_track_id: str | None,
+    draft: str | None,
+    report: str | None,
+    encoding: str | None,
+    store: PracticeProjectStore,
+    limits: PracticeLimits,
+) -> tuple[bytes, ImportedTab, ImportReport, str]:
+    tab_bytes = await _read_upload(
+        tab, max_bytes=limits.max_tab_bytes, code="REQUEST_TOO_LARGE", label="Tab file"
+    )
+    raw_filename = sanitize_filename(tab.filename) or "tab.mid"
+    suffix = Path(raw_filename).suffix.lower()
+    if suffix in GP_FILE_EXTENSIONS:
+        if draft is None or not draft.strip() or report is None or not report.strip():
+            raise ApiError(
+                "REPORT_REQUIRED",
+                "A Guitar Pro import review is required before commit.",
+            )
+        parsed_draft = _parse_gp_draft(draft)
+        _, imported_tab, computed_report = _gp_preview(
+            parsed_draft,
+            tab_bytes,
+            tab.filename,
+            store,
+            limits,
+            active_track_id=active_track_id,
+            encoding_override=encoding,
+        )
+        reviewed_report = _parse_gp_report(report)
+        if reviewed_report != computed_report:
+            raise ApiError(
+                "REPORT_REQUIRED",
+                "The Guitar Pro import report is stale; review the tab again before commit.",
+            )
+        import_report = computed_report
+        original_tab_filename = imported_tab.originalFilename
+        source_sha256 = imported_tab.sourceSha256
+    else:
+        if tuning_id is None or not tuning_id.strip():
+            raise ApiError("VALIDATION_ERROR", details=["A six-string tuning must be selected."])
+        excluded = _parse_excluded(excluded_note_ids)
+        tuning = _resolve_tuning(tuning_id, required=True)
+        assert tuning is not None
+        parsed, original_tab_filename, source_sha256 = _parse_midi_upload(
+            tab_bytes, tab.filename, store, limits
+        )
+        try:
+            mapping = build_mapping(
+                parsed,
+                tuning=tuning,
+                excluded_note_ids=excluded,
+                active_track_id=active_track_id,
+            )
+            imported_tab = require_committable_mapping(mapping)
+            import_report = mapping.report
+        except ValidationError as exc:
+            raise _validation_error(exc) from None
+    if not tab_sha256.strip():
+        raise ApiError(
+            "VALIDATION_ERROR",
+            details=["tabSha256 is required to confirm the previewed tab file."],
+        )
+    if tab_sha256.strip().lower() != source_sha256:
+        raise ApiError(
+            "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
+        )
+    return (
+        tab_bytes,
+        imported_tab,
+        import_report,
+        tab_snapshot_name(original_tab_filename),
+    )
+
+
 @router.post("/projects", response_model=PracticeProject, status_code=201)
 async def create_project(
     request: Request,
@@ -501,66 +724,18 @@ async def create_project(
     trimmed_name = name.strip()
     if not 1 <= len(trimmed_name) <= 80:
         raise ApiError("VALIDATION_ERROR", details=["name must be 1-80 trimmed characters."])
-    tab_bytes = await _read_upload(
-        tab, max_bytes=limits.max_tab_bytes, code="REQUEST_TOO_LARGE", label="Tab file"
+    tab_bytes, imported_tab, import_report, tab_name = await _validate_tab_import(
+        tab,
+        tab_sha256=tabSha256,
+        tuning_id=tuningId,
+        excluded_note_ids=excludedNoteIds,
+        active_track_id=activeTrackId,
+        draft=draft,
+        report=report,
+        encoding=encoding,
+        store=store,
+        limits=limits,
     )
-    raw_filename = sanitize_filename(tab.filename) or "tab.mid"
-    suffix = Path(raw_filename).suffix.lower()
-    gp_import = suffix in GP_FILE_EXTENSIONS
-    if gp_import:
-        if draft is None or not draft.strip() or report is None or not report.strip():
-            raise ApiError(
-                "REPORT_REQUIRED",
-                "A Guitar Pro import review is required before commit.",
-            )
-        parsed_draft = _parse_gp_draft(draft)
-        _, imported_tab, computed_report = _gp_preview(
-            parsed_draft,
-            tab_bytes,
-            tab.filename,
-            store,
-            limits,
-            active_track_id=activeTrackId,
-            encoding_override=encoding,
-        )
-        reviewed_report = _parse_gp_report(report)
-        if reviewed_report != computed_report:
-            raise ApiError(
-                "REPORT_REQUIRED",
-                "The Guitar Pro import report is stale; review the tab again before commit.",
-            )
-        report = computed_report
-        original_tab_filename = imported_tab.originalFilename
-        source_sha256 = imported_tab.sourceSha256
-    else:
-        if tuningId is None or not tuningId.strip():
-            raise ApiError("VALIDATION_ERROR", details=["A six-string tuning must be selected."])
-        excluded = _parse_excluded(excludedNoteIds)
-        tuning = _resolve_tuning(tuningId, required=True)
-        assert tuning is not None
-        parsed, original_tab_filename, source_sha256 = _parse_midi_upload(
-            tab_bytes, tab.filename, store, limits
-        )
-        try:
-            mapping = build_mapping(
-                parsed,
-                tuning=tuning,
-                excluded_note_ids=excluded,
-                active_track_id=activeTrackId,
-            )
-            imported_tab = require_committable_mapping(mapping)
-            report = mapping.report
-        except ValidationError as exc:
-            raise _validation_error(exc) from None
-    if not tabSha256.strip():
-        raise ApiError(
-            "VALIDATION_ERROR",
-            details=["tabSha256 is required to confirm the previewed tab file."],
-        )
-    if tabSha256.strip().lower() != source_sha256:
-        raise ApiError(
-            "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
-        )
     audio_bytes = await _read_upload(
         audio,
         max_bytes=limits.max_audio_upload_bytes,
@@ -571,7 +746,7 @@ async def create_project(
         audio_bytes, audio.filename, audio.content_type, store, limits
     )
     try:
-        manifest = build_manifest(source_wav, tab_bytes, tab_snapshot_name(original_tab_filename))
+        manifest = build_manifest(source_wav, tab_bytes, tab_name)
         timestamp = now_iso()
         alignment: Alignment = make_provisional_alignment()
         project = PracticeProject(
@@ -582,7 +757,7 @@ async def create_project(
             updatedAt=timestamp,
             sourceAudio=audio_metadata,
             importedTab=imported_tab,
-            importReport=report,
+            importReport=import_report,
             alignment=alignment,
             manifest=manifest,
         )

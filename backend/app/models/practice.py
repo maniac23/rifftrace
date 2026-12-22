@@ -615,3 +615,56 @@ def make_provisional_alignment() -> Alignment:
         tempoScale=Rational.from_fraction(1),
         anchors=[],
     )
+
+
+def reset_alignment_to_provisional(anchor_revision: int) -> Alignment:
+    provisional = make_provisional_alignment()
+    return provisional.model_copy(update={"anchorRevision": anchor_revision})
+
+
+def tab_alignment_is_preservable(
+    current_tab: ImportedTab,
+    next_tab: ImportedTab,
+    alignment: Alignment,
+    audio_duration_sec: float,
+) -> bool:
+    if not _measure_grid_matches(current_tab.measures, next_tab.measures):
+        return False
+    if not _written_tempo_map_matches(current_tab.writtenTempoMap, next_tab.writtenTempoMap):
+        return False
+    last_measure = next_tab.measures[-1]
+    timeline_end = last_measure.startBeat.add(last_measure.durationBeats)
+    zero = Rational.from_fraction(0)
+    for anchor in alignment.anchors:
+        if anchor.sourceSeconds < 0 or anchor.sourceSeconds > audio_duration_sec:
+            return False
+        if anchor.scoreBeat.compare(zero) < 0 or anchor.scoreBeat.compare(timeline_end) > 0:
+            return False
+    return True
+
+
+def _measure_grid_matches(current: list[Measure], candidate: list[Measure]) -> bool:
+    if len(current) != len(candidate):
+        return False
+    for left, right in zip(current, candidate, strict=True):
+        if left.startBeat.compare(right.startBeat) != 0:
+            return False
+        if left.durationBeats.compare(right.durationBeats) != 0:
+            return False
+        if (
+            left.timeSignature.numerator != right.timeSignature.numerator
+            or left.timeSignature.denominator != right.timeSignature.denominator
+        ):
+            return False
+    return True
+
+
+def _written_tempo_map_matches(
+    current: list[TempoMapEntry], candidate: list[TempoMapEntry]
+) -> bool:
+    if len(current) != len(candidate):
+        return False
+    return all(
+        left.beat.compare(right.beat) == 0 and left.bpm.compare(right.bpm) == 0
+        for left, right in zip(current, candidate, strict=True)
+    )

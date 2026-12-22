@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AudioLines, PanelRight, PanelRightClose, Pin } from 'lucide-vue-next'
+import { AudioLines, PanelRight, PanelRightClose, Pin, Upload } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatRational } from '~/lib/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
@@ -24,6 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   seek: [sourceSeconds: number]
   'toggle-inspector': []
+  'replace-audio': []
 }>()
 
 const MAX_PERCENT = 100
@@ -251,7 +252,7 @@ watch(
   { deep: false },
 )
 watch(
-  () => props.project.id,
+  () => [props.project.id, props.project.sourceAudio] as const,
   () => {
     void nextTick(scheduleDraw)
   },
@@ -309,6 +310,16 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          :disabled="store.isReplacingFile"
+          data-testid="studio-replace-audio"
+          @click="emit('replace-audio')"
+        >
+          <Icon :icon="Upload" :size="16" />
+          Replace audio
+        </Button>
         <span
           v-if="store.isSyncMode"
           class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent"

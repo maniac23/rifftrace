@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, computed, nextTick, ref, watch } from 'vue'
+import {
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogOverlay,
+  AlertDialogPortal,
+  AlertDialogRoot,
+  AlertDialogTitle,
+} from 'reka-ui'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import { STUDIO_INSPECTOR_DOCK_QUERY } from '~/lib/constants'
 import {
@@ -28,6 +36,7 @@ const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
+const PRACTICE_AUDIO_CACHE_BUST_PARAM = 'generation'
 
 const store = usePracticeStore()
 const studioRoot = ref<HTMLElement | null>(null)
@@ -98,7 +107,7 @@ function disposeTransport(): void {
 }
 
 watch(
-  () => project.value?.id,
+  [() => project.value?.id, () => store.sourceAudioGeneration],
   () => {
     disposeTransport()
     const current = project.value
@@ -112,8 +121,13 @@ watch(
     announceSelection()
     let previousPlayback: PracticeTransportView['playback'] = 'stopped'
     let previousEngineMode: PracticeTransportView['engineMode'] = null
+    const baseAudioUrl = practiceAudioUrl(store.apiBase, current.id)
+    const audioUrl =
+      store.sourceAudioGeneration > 0
+        ? `${baseAudioUrl}?${PRACTICE_AUDIO_CACHE_BUST_PARAM}=${store.sourceAudioGeneration}`
+        : baseAudioUrl
     const controller = createPracticeTransport(
-      practiceAudioUrl(store.apiBase, current.id),
+      audioUrl,
       current.id,
       {
         durationSeconds: current.sourceAudio.durationSec,
@@ -166,6 +180,19 @@ watch(
   },
   { deep: true },
 )
+
+watch(
+  () => project.value?.importedTab.sourceSha256,
+  () => {
+    const current = project.value
+    if (!current || !selection.value) return
+    selectAndSeek(resolveStudioSelectionAtScoreBeat(current, selection.value.scoreBeat))
+  },
+)
+
+function handlePendingReplacementOpenChange(isNextOpen: boolean): void {
+  if (!isNextOpen) store.cancelPendingReplacement()
+}
 
 watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
   if (!wide && open) {
@@ -333,6 +360,7 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 function handleDocumentKeydown(event: KeyboardEvent): void {
+  if (store.activeReplacementKind !== null || store.pendingReplacementKind !== null) return
   if (event.key === 'Escape') {
     if (isWideViewport.value || !isInspectorOpen.value) return
     event.preventDefault()
@@ -401,12 +429,14 @@ onBeforeUnmount(() => {
             :is-inspector-open="isInspectorOpen"
             @seek="handleWaveformSeek"
             @toggle-inspector="toggleInspector"
+            @replace-audio="store.requestFileReplacement('audio')"
           />
           <StudioScoreSurface
             :project="project"
             :selection="selection"
             @select-beat="handleScoreBeatSelect"
             @select-measure="handleMeasureSelect"
+            @replace-tab="store.requestFileReplacement('tab')"
           />
           <StudioTransportBar
             v-if="transportView"
@@ -503,5 +533,60 @@ onBeforeUnmount(() => {
     >
       <p role="status" class="text-sm text-text-secondary">Loading Studio Desk…</p>
     </div>
+
+    <ReplaceProjectFileDialog
+      v-if="store.activeReplacementKind"
+      :kind="store.activeReplacementKind"
+      @close="store.cancelActiveReplacement()"
+    />
+
+    <AlertDialogRoot
+      :open="store.pendingReplacementKind !== null"
+      @update:open="handlePendingReplacementOpenChange"
+    >
+      <AlertDialogPortal>
+        <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+        <AlertDialogContent
+          class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+          data-testid="replace-dirty-dialog"
+        >
+          <AlertDialogTitle class="text-sm font-semibold text-text-primary">
+            Unsaved Sync Map edits
+          </AlertDialogTitle>
+          <AlertDialogDescription class="mt-1 text-helper text-text-muted">
+            Save or discard your unsaved Sync Map changes before replacing project files. Cancel keeps your edits without starting a replacement.
+          </AlertDialogDescription>
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              :disabled="store.isSavingAlignment"
+              data-testid="replace-dirty-cancel"
+              @click="store.cancelPendingReplacement()"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              :disabled="store.isSavingAlignment"
+              data-testid="replace-dirty-discard"
+              @click="store.confirmDiscardPendingReplacement()"
+            >
+              Discard changes
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              :loading="store.isSavingAlignment"
+              data-testid="replace-dirty-save"
+              @click="void store.confirmSavePendingReplacement()"
+            >
+              Save Sync Map
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialogPortal>
+    </AlertDialogRoot>
   </section>
 </template>

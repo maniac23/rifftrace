@@ -232,9 +232,7 @@ export async function previewGuitarPro(
   return parsed.data
 }
 
-export interface CreatePracticeProjectInput {
-  name: string
-  audio: File
+interface TabCommitFields {
   tab: File
   tuningId?: string
   excludedNoteIds: string[]
@@ -245,13 +243,12 @@ export interface CreatePracticeProjectInput {
   encoding?: string
 }
 
-export async function createPracticeProject(
-  baseUrl: string,
-  input: CreatePracticeProjectInput,
-): Promise<PracticeProject> {
-  const form = new FormData()
-  form.append('name', input.name.trim())
-  form.append('audio', input.audio, input.audio.name)
+export interface CreatePracticeProjectInput extends TabCommitFields {
+  name: string
+  audio: File
+}
+
+function appendTabCommitFields(form: FormData, input: TabCommitFields): void {
   form.append('tab', input.tab, input.tab.name)
   if (input.tuningId) form.append('tuningId', input.tuningId)
   if (input.activeTrackId) form.append('activeTrackId', input.activeTrackId)
@@ -264,11 +261,73 @@ export async function createPracticeProject(
   form.append('confirmed', 'true')
   form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
   form.append('tabSha256', input.tabSha256)
+}
+
+export async function createPracticeProject(
+  baseUrl: string,
+  input: CreatePracticeProjectInput,
+): Promise<PracticeProject> {
+  const form = new FormData()
+  form.append('name', input.name.trim())
+  form.append('audio', input.audio, input.audio.name)
+  appendTabCommitFields(form, input)
   const response = await request(`${baseUrl}/api/v2/projects`, {
     method: 'POST',
     headers: { Accept: 'application/json' },
     body: form,
   })
+  return readPracticeProjectResponse(response)
+}
+
+export interface ReplacePracticeSourceAudioInput {
+  audio: File
+  expectedAnchorRevision?: number
+}
+
+export interface ReplacePracticeTabInput extends TabCommitFields {
+  expectedAnchorRevision?: number
+}
+
+export async function replacePracticeSourceAudio(
+  baseUrl: string,
+  projectId: string,
+  input: ReplacePracticeSourceAudioInput,
+): Promise<PracticeProject> {
+  const form = new FormData()
+  form.append('audio', input.audio, input.audio.name)
+  form.append('confirmed', 'true')
+  if (input.expectedAnchorRevision !== undefined) {
+    form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
+  }
+  const response = await request(
+    `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/source-audio`,
+    {
+      method: 'PUT',
+      headers: { Accept: 'application/json' },
+      body: form,
+    },
+  )
+  return readPracticeProjectResponse(response)
+}
+
+export async function replacePracticeTab(
+  baseUrl: string,
+  projectId: string,
+  input: ReplacePracticeTabInput,
+): Promise<PracticeProject> {
+  const form = new FormData()
+  appendTabCommitFields(form, input)
+  if (input.expectedAnchorRevision !== undefined) {
+    form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
+  }
+  const response = await request(
+    `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/tab`,
+    {
+      method: 'PUT',
+      headers: { Accept: 'application/json' },
+      body: form,
+    },
+  )
   return readPracticeProjectResponse(response)
 }
 

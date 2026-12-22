@@ -12,6 +12,8 @@ const apiMocks = vi.hoisted(() => ({
   fetchPracticeProject: vi.fn(),
   fetchPracticeProjects: vi.fn(),
   renamePracticeProject: vi.fn(),
+  replacePracticeSourceAudio: vi.fn(),
+  replacePracticeTab: vi.fn(),
   updatePracticeAlignment: vi.fn(),
 }))
 
@@ -298,5 +300,216 @@ describe('practice store Sync alignment session', () => {
     expect(store.alignmentEditError).toBeNull()
     expect(store.alignmentSaveError).toBeNull()
     expect(store.isAlignmentDirty).toBe(false)
+  })
+})
+
+describe('practice store file replacement', () => {
+  beforeEach(() => {
+    vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBase: 'http://api.test' } }))
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    apiMocks.fetchPracticeProjects.mockResolvedValue([])
+  })
+
+  it('guards dirty alignment edits before opening replacement with cancel, discard, or save', async () => {
+    const savedAlignment = {
+      anchorRevision: 3,
+      tempoScale: r(1),
+      anchors: [{ scoreBeat: r(4), sourceSeconds: 2, id: null }],
+    }
+    const project = makeProject('project-1', savedAlignment)
+    const store = usePracticeStore()
+    loadProject(store, project)
+
+    expect(store.pinSelectedBeat(4, 2.5)).toBe(true)
+    const dirtyDraft = store.alignmentDraft
+    expect(store.isAlignmentDirty).toBe(true)
+
+    store.requestFileReplacement('tab')
+    expect(store.pendingReplacementKind).toBe('tab')
+    expect(store.activeReplacementKind).toBeNull()
+    expect(store.alignmentDraft).toEqual(dirtyDraft)
+
+    store.cancelPendingReplacement()
+    expect(store.pendingReplacementKind).toBeNull()
+    expect(store.activeReplacementKind).toBeNull()
+    expect(store.alignmentDraft).toEqual(dirtyDraft)
+
+    store.requestFileReplacement('audio')
+    expect(store.pendingReplacementKind).toBe('audio')
+    store.confirmDiscardPendingReplacement()
+    expect(store.pendingReplacementKind).toBeNull()
+    expect(store.activeReplacementKind).toBe('audio')
+    expect(store.isAlignmentDirty).toBe(false)
+    expect(store.alignmentDraft).toEqual(savedAlignment)
+
+    store.cancelActiveReplacement()
+    expect(store.activeReplacementKind).toBeNull()
+
+    expect(store.pinSelectedBeat(4, 3.5)).toBe(true)
+    store.requestFileReplacement('tab')
+    expect(store.pendingReplacementKind).toBe('tab')
+    const candidateToSave = store.alignmentDraft!
+    const savedAfterEdit = makeProject('project-1', candidateToSave, '2026-01-05T00:00:00Z')
+    apiMocks.updatePracticeAlignment.mockResolvedValue(savedAfterEdit)
+    await expect(store.confirmSavePendingReplacement()).resolves.toBe(true)
+    expect(apiMocks.updatePracticeAlignment).toHaveBeenCalledWith('http://api.test', 'project-1', {
+      expectedAnchorRevision: 3,
+      alignment: candidateToSave,
+    })
+    expect(store.pendingReplacementKind).toBeNull()
+    expect(store.activeReplacementKind).toBe('tab')
+    expect(store.isAlignmentDirty).toBe(false)
+  })
+
+  it('replaces source audio, resets alignment draft cleanly, and bumps audio generation', async () => {
+    const pinned = {
+      anchorRevision: 1,
+      tempoScale: r(101, 100),
+      anchors: [{ scoreBeat: r(4), sourceSeconds: 2.5, id: null }],
+    }
+    const project = makeProject('project-1', pinned)
+    const store = usePracticeStore()
+    loadProject(store, project)
+
+    store.requestFileReplacement('audio')
+    expect(store.activeReplacementKind).toBe('audio')
+
+    const replaced = makeProject(
+      'project-1',
+      createProvisionalAlignment(2),
+      '2026-01-06T00:00:00Z',
+    )
+    replaced.sourceAudio = {
+      ...replaced.sourceAudio,
+      originalFilename: 'lead.mp3',
+      format: 'mp3',
+      durationSec: 8,
+    }
+    replaced.alignment = createProvisionalAlignment(2)
+    apiMocks.replacePracticeSourceAudio.mockResolvedValue(replaced)
+
+    const audio = new File([new Uint8Array(16)], 'lead.mp3', { type: 'audio/mpeg' })
+    const result = await store.replaceSourceAudio(audio)
+
+    expect(apiMocks.replacePracticeSourceAudio).toHaveBeenCalledWith('http://api.test', 'project-1', {
+      audio,
+      expectedAnchorRevision: 1,
+    })
+    expect(result).toEqual(replaced)
+    expect(store.activeProject).toEqual(replaced)
+    expect(store.alignmentDraft).toEqual(createProvisionalAlignment(2))
+    expect(store.alignmentDraft?.tempoScale).toEqual({ numerator: 1, denominator: 1 })
+    expect(store.isAlignmentDirty).toBe(false)
+    expect(store.activeProject?.importedTab).toEqual(project.importedTab)
+    expect(store.sourceAudioGeneration).toBe(1)
+    expect(store.activeReplacementKind).toBeNull()
+    expect(store.isReplacingFile).toBe(false)
+  })
+
+  it('replaces imported tab preserving alignment draft on preserved server result and supports reset result', async () => {
+    const pinned = {
+      anchorRevision: 2,
+      tempoScale: r(1),
+      anchors: [{ scoreBeat: r(4), sourceSeconds: 2, id: null }],
+    }
+    const project = makeProject('project-1', pinned)
+    const store = usePracticeStore()
+    loadProject(store, project)
+
+    store.requestFileReplacement('tab')
+    expect(store.activeReplacementKind).toBe('tab')
+
+    const preserved = makeProject('project-1', pinned, '2026-01-07T00:00:00Z')
+    preserved.importedTab = {
+      ...preserved.importedTab,
+      title: 'Replacement Riff',
+      originalFilename: 'replacement.mid',
+    }
+    apiMocks.replacePracticeTab.mockResolvedValue(preserved)
+    const tab = new File([new Uint8Array(16)], 'replacement.mid', { type: 'audio/midi' })
+
+    await store.replaceImportedTab({
+      tab,
+      tabSha256: 'new-sha',
+      tuningId: 'standard',
+      excludedNoteIds: [],
+      activeTrackId: 'track-1',
+    })
+    expect(apiMocks.replacePracticeTab).toHaveBeenCalledWith(
+      'http://api.test',
+      'project-1',
+      expect.objectContaining({
+        tab,
+        tabSha256: 'new-sha',
+        tuningId: 'standard',
+        activeTrackId: 'track-1',
+        expectedAnchorRevision: 2,
+      }),
+    )
+    expect(store.activeProject?.importedTab.title).toBe('Replacement Riff')
+    expect(store.alignmentDraft).toEqual(pinned)
+    expect(store.alignmentDraft).not.toBe(store.activeProject?.alignment)
+    expect(store.isAlignmentDirty).toBe(false)
+    expect(store.sourceAudioGeneration).toBe(0)
+
+    store.requestFileReplacement('tab')
+    const reset = makeProject('project-1', createProvisionalAlignment(3), '2026-01-08T00:00:00Z')
+    reset.alignment = createProvisionalAlignment(3)
+    apiMocks.replacePracticeTab.mockResolvedValue(reset)
+    await store.replaceImportedTab({
+      tab,
+      tabSha256: 'new-sha-2',
+      excludedNoteIds: [],
+    })
+    expect(store.alignmentDraft).toEqual(createProvisionalAlignment(3))
+    expect(store.isAlignmentDirty).toBe(false)
+  })
+
+  it('never commits replacement while alignment is dirty or mutates project on API conflict', async () => {
+    const project = makeProject()
+    const store = usePracticeStore()
+    loadProject(store, project)
+    expect(store.pinSelectedBeat(4, 2)).toBe(true)
+
+    const audio = new File([new Uint8Array(16)], 'new.wav', { type: 'audio/wav' })
+    await expect(store.replaceSourceAudio(audio)).rejects.toMatchObject({
+      code: ERROR_CODES.ALIGNMENT_CONFLICT,
+    })
+    expect(apiMocks.replacePracticeSourceAudio).not.toHaveBeenCalled()
+
+    store.discardAlignmentChanges()
+    expect(store.isAlignmentDirty).toBe(false)
+    const beforeProject = store.activeProject
+    const conflict = new ApiRequestError(
+      409,
+      ERROR_CODES.CONFIRMATION_REQUIRED,
+      'Alignment reset confirmation is required.',
+    )
+    apiMocks.replacePracticeTab.mockRejectedValue(conflict)
+    store.requestFileReplacement('tab')
+    await expect(
+      store.replaceImportedTab({
+        tab: new File([new Uint8Array(16)], 'new.mid'),
+        tabSha256: 'sha',
+        excludedNoteIds: [],
+      }),
+    ).rejects.toBe(conflict)
+    expect(store.activeProject).toBe(beforeProject)
+    expect(store.isReplacingFile).toBe(false)
+  })
+
+  it('clears replacement session refs when project session resets', () => {
+    const project = makeProject()
+    const store = usePracticeStore()
+    loadProject(store, project)
+    expect(store.pinSelectedBeat(4, 1)).toBe(true)
+    store.requestFileReplacement('audio')
+    expect(store.pendingReplacementKind).toBe('audio')
+
+    store.initializeAlignmentSession(null)
+    expect(store.pendingReplacementKind).toBeNull()
+    expect(store.activeReplacementKind).toBeNull()
+    expect(store.isReplacingFile).toBe(false)
   })
 })

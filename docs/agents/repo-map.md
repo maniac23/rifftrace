@@ -18,14 +18,14 @@ Key code and test locations for implementation and review work.
 ## Backend
 
 - `backend/app/main.py` — app setup, `RIFFTRACE_DATA_DIR` / OS app-data resolution, v2 router wiring, request-size middleware.
-- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, alignment update with revision conflict handling, normalized Source Audio bytes, MIDI preview/validation, Guitar Pro review/commit, atomic project create.
+- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, alignment update with revision conflict handling, Source Audio and Imported Tab replacement (`PUT /projects/{id}/source-audio`, `PUT /projects/{id}/tab`) with confirmation/stale-revision checks, normalized Source Audio bytes, MIDI preview/validation, Guitar Pro review/commit, atomic project create.
 - `backend/app/models/practice.py` — v2 Practice Project, rational `Beat`/`Bpm`, Imported Tab/notation, ImportReport, Alignment, Manifest, and API response models.
 - `backend/app/models/guitar_pro.py` — renderer-neutral browser Guitar Pro draft models, source formats, encodings, and draft validation.
 - `backend/app/services/midi_import.py` — Standard MIDI type 0/1 parsing, channel/percussion handling, linear measures, tempo/meter maps, warnings and loss reporting.
 - `backend/app/services/midi_mapping.py` — deterministic derived Positions, pitch-only preview, tuning/exclusion handling, commit validation.
 - `backend/app/services/guitar_pro_import.py` — Guitar Pro report validation, repeat/alternate-ending unrolling and fallback, expansion limits, exact rational timeline/tempo/meter maps, notation preservation, and active-track/tuning validation.
 - `backend/app/services/practice_limits.py` — configurable audio, request, measure/note, and JSON limits.
-- `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
+- `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, staged bundle promotion for create and replace with rollback to previous complete bundle on failure, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
 - `backend/app/services/audio.py` — FFmpeg normalization/integrity checks and audio filename/MIME helpers.
 - `backend/app/services/tunings.py` — built-in six-string tunings and Tuning model conversion.
 - `backend/app/errors.py` — structured error envelope, status mapping, and v2 error codes.
@@ -37,7 +37,8 @@ Key code and test locations for implementation and review work.
 - `.nvmrc` / `frontend/.nvmrc` — Node `24.23.0`; run `nvm use` before direct `pnpm` commands in non-interactive shells.
 - `frontend/app/app.vue` — Practice Project shell; renders the adapted Library or the Studio Desk, initializes theme/library loading, and owns global dirty-leave/reset confirmations and the `beforeunload` guard.
 - `frontend/app/stores/practice.ts` — v2 Library/project state, view/theme state, session-only Studio Inspector/Sync state, alignment candidate/draft dirty/save/conflict/reset/leave actions, project mutations, and shared status/view constants.
-- `frontend/app/lib/practice-api.ts` — typed `/api/v2` HTTP wrappers and error parsing.
+- `frontend/app/lib/practice-api.ts` — typed `/api/v2` HTTP wrappers (create, replace audio/tab, alignment, preview) and error parsing.
+- `frontend/app/lib/practice-replacement.ts` — client mirror of tab replacement Sync Map preservation rules (measure grid, Written Tempo Map, anchor bounds).
 - `frontend/app/lib/practice-schemas.ts` — Zod schemas/types mirroring the v2 document and preview contracts.
 - `frontend/app/lib/practice-rational.ts` — exact reduced-rational arithmetic helpers used by Sync math and schemas.
 - `frontend/app/lib/practice.ts` — audio/MIDI upload validation, limits copy, rational/position formatting, and Practice Project search helpers.
@@ -62,13 +63,15 @@ Key code and test locations for implementation and review work.
 
 - `backend/tests/test_practice_api.py` — v2 API/bundle contract tests: preview/mapping/tuning/exclusions, MIDI type 0/1 and rejection/loss rules, atomic lifecycle, manifest hashes, limits, audio validation, alignment validation/revision conflicts/round-trip, legacy preservation, newer-schema rejection, path safety, and storage failure.
 - `backend/tests/test_guitar_pro_import.py` — Guitar Pro draft/preview/commit/reopen contracts: unrolling, alternate endings/fallback, pickup/mid-measure tempo, active tracks, encoding overrides, notation/losses, limits, report binding, snapshot bytes, and failed commit leaving Library unchanged.
+- `backend/tests/test_practice_replace.py` — `/api/v2` Source Audio and Imported Tab replacement contracts: confirmation/stale-revision/hash/report/tuning/exclusion/limits validation, preserved vs reset alignment, snapshot extension cleanup, atomic rollback, legacy/newer-schema protection, and reopen.
 - `backend/tests/conftest.py` — temp data-root/client fixtures and WAV builders.
 - `frontend/tests/unit/practice.test.ts` — v2 upload validation, rational/measure/position formatting, and search helpers.
 - `frontend/tests/unit/guitar-pro-import.test.ts` — browser GP3–GP8 parsing, format/encoding detection, repeat metadata, tuning/string conversion, notation/loss reporting, decoding caps, and fixture coverage.
 - `frontend/tests/unit/practice-score.test.ts` — normalized Imported Tab to read-only AlphaTex serialization, active-track selection, unrolled measures, tuning, timing, and notation effects.
 - `frontend/tests/unit/studio-timeline.test.ts` — written-tempo integration, Source Time/score inversion, clamping, provisional/single-anchor/multi-anchor alignment, and shared selection formatting.
 - `frontend/tests/unit/sync-alignment.test.ts` — rational arithmetic, pinning/snapping, offset/Tempo Scale nudges, validation, performed BPM/warnings, and revision transitions.
-- `frontend/tests/unit/practice-store.test.ts` — alignment draft/dirty/save/conflict/reset, leave confirmation, and session restoration state.
+- `frontend/tests/unit/practice-replacement.test.ts` — client preview of whether Imported Tab replacement preserves or resets alignment from measure grid, Written Tempo Map, and anchor bounds.
+- `frontend/tests/unit/practice-store.test.ts` — alignment draft/dirty/save/conflict/reset, leave confirmation, session restoration, and replacement state/dirty guard state.
 - `frontend/tests/fixtures/guitar-pro/` — curated GP3/GP4/GP5/GPX/GP7/GP8 fixtures plus `README.md`, generation scripts, and exact regeneration commands.
 - `frontend/tests/unit/` — other existing helper/schema/store tests retained during the ADR-0016 transition.
 - `frontend/tests/unit/stretch-time-tracker.test.ts` and `frontend/tests/unit/signalsmith-engine.test.ts` — worklet report normalization, stale rejection, latency-corrected Source Time, and setup cleanup.
@@ -76,6 +79,7 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/e2e/practice-projects.spec.ts` — Library create/preview/commit, reopen, rename, delete, cancel-without-partial, MIDI unmapped-note exclusion, and Guitar Pro review/commit/fallback/encoding/cap-failure coverage.
 - `frontend/tests/e2e/studio-desk.spec.ts` — Studio Desk score/Source Time selection, Inspector drawer, transport playback, Playback Speed, compatibility, and unavailable-audio coverage.
 - `frontend/tests/e2e/studio-sync.spec.ts` — Sync-map pinning/nudging, dirty leave, save/conflict recovery, reset, and reopen restoration coverage.
+- `frontend/tests/e2e/practice-replace.spec.ts` — Source Audio replacement reset/confirmation/cancel/reopen, MIDI Imported Tab replacement preserved vs reset alignment/reopen, dirty alignment guard, and Guitar Pro replacement encoding/track/warnings review coverage.
 - Legacy v1 e2e specs and fixture helpers were deleted under ADR-0016.
 
 ## Change-area pointers
