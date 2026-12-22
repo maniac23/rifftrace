@@ -167,6 +167,13 @@ def _parse_gp_draft(raw: str) -> GuitarProDraft:
         raise _validation_error(exc) from None
 
 
+def _parse_gp_report(raw: str) -> ImportReport:
+    try:
+        return ImportReport.model_validate_json(raw)
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
+
+
 def _gp_preview(
     draft: GuitarProDraft,
     tab_bytes: bytes,
@@ -204,6 +211,8 @@ def _gp_preview(
         if exc.proposed_count is not None:
             details.append(f"Proposed count: {exc.proposed_count}")
         raise ApiError(exc.code, exc.message, details=details) from None
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
     except ValueError as exc:
         raise ApiError("VALIDATION_ERROR", details=[str(exc)]) from None
     imported_track = next(track for track in tab.tracks if track.id == tab.activeTrackId)
@@ -464,6 +473,7 @@ async def create_project(
     excludedNoteIds: Annotated[str, Form()] = "[]",
     activeTrackId: Annotated[str | None, Form()] = None,
     draft: Annotated[str | None, Form()] = None,
+    report: Annotated[str | None, Form()] = None,
     encoding: Annotated[str | None, Form()] = None,
 ) -> PracticeProject:
     store = _get_store(request)
@@ -483,13 +493,13 @@ async def create_project(
     suffix = Path(raw_filename).suffix.lower()
     gp_import = suffix in GP_FILE_EXTENSIONS
     if gp_import:
-        if draft is None or not draft.strip():
+        if draft is None or not draft.strip() or report is None or not report.strip():
             raise ApiError(
                 "REPORT_REQUIRED",
                 "A Guitar Pro import review is required before commit.",
             )
         parsed_draft = _parse_gp_draft(draft)
-        _, imported_tab, report = _gp_preview(
+        _, imported_tab, computed_report = _gp_preview(
             parsed_draft,
             tab_bytes,
             tab.filename,
@@ -498,6 +508,13 @@ async def create_project(
             active_track_id=activeTrackId,
             encoding_override=encoding,
         )
+        reviewed_report = _parse_gp_report(report)
+        if reviewed_report != computed_report:
+            raise ApiError(
+                "REPORT_REQUIRED",
+                "The Guitar Pro import report is stale; review the tab again before commit.",
+            )
+        report = computed_report
         original_tab_filename = imported_tab.originalFilename
         source_sha256 = imported_tab.sourceSha256
     else:

@@ -22,9 +22,7 @@ GP_DRAFT_SCHEMA_VERSION = 1
 GP_SOURCE_FORMATS = frozenset({"gp3", "gp4", "gp5", "gp6", "gp7", "gp8"})
 GP_LEGACY_SOURCE_FORMATS = frozenset({"gp3", "gp4", "gp5"})
 GP_ENCODINGS = frozenset({"windows-1252", "utf-8", "iso-8859-1", "shift_jis"})
-DEFAULT_LEGACY_ENCODING = "windows-1252"
 DEFAULT_MODERN_ENCODING = "utf-8"
-GP_TICKS_PER_QUARTER = 960
 MAX_REPEAT_COUNT = 1_000
 
 

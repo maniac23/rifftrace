@@ -264,6 +264,11 @@ def gp_preview(
     encoding: str | None = None,
 ) -> Any:
     data: dict[str, str] = {"draft": json.dumps(draft)}
+    if active_track_id is None:
+        tracks = draft.get("tracks", [])
+        active_track_id = draft.get("suggestedActiveTrackId") or (
+            tracks[0]["id"] if tracks else None
+        )
     if active_track_id is not None:
         data["activeTrackId"] = active_track_id
     if encoding is not None:
@@ -286,6 +291,8 @@ def gp_create(
     encoding: str | None = None,
     confirmed: bool = True,
     include_draft: bool = True,
+    report: dict[str, Any] | None = None,
+    include_report: bool = True,
     sha_override: str | None = None,
     extra_data: dict[str, str] | None = None,
 ) -> Any:
@@ -294,12 +301,31 @@ def gp_create(
         "confirmed": "true" if confirmed else "false",
         "tabSha256": sha_override or hashlib.sha256(tab_bytes).hexdigest(),
     }
+    if active_track_id is None:
+        tracks = draft.get("tracks", [])
+        active_track_id = draft.get("suggestedActiveTrackId") or (
+            tracks[0]["id"] if tracks else None
+        )
     if active_track_id is not None:
         data["activeTrackId"] = active_track_id
     if encoding is not None:
         data["encoding"] = encoding
     if include_draft:
         data["draft"] = json.dumps(draft)
+        if include_report:
+            if report is None:
+                preview = gp_preview(
+                    client,
+                    draft,
+                    tab_bytes=tab_bytes,
+                    filename=filename,
+                    active_track_id=active_track_id,
+                    encoding=encoding,
+                )
+                report = (
+                    preview.json().get("importReport", {}) if preview.status_code == 200 else {}
+                )
+            data["report"] = json.dumps(report)
     if extra_data:
         data.update(extra_data)
     return client.post(
@@ -507,9 +533,20 @@ def test_gp_legacy_encoding_override_and_commit(client: TestClient) -> None:
     assert body["importReport"]["encoding"] == "windows-1252"
     assert body["title"] == "Café GP5"
 
-    override = gp_preview(
+    mismatch = gp_preview(
         client,
         draft,
+        tab_bytes=b"FICHIER GUITAR PRO v5.10 legacy",
+        filename="legacy.gp5",
+        encoding="utf-8",
+    )
+    assert mismatch.status_code == 422
+    assert mismatch.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    override_draft = {**draft, "encoding": "utf-8", "title": "CafÃ© GP5"}
+    override = gp_preview(
+        client,
+        override_draft,
         tab_bytes=b"FICHIER GUITAR PRO v5.10 legacy",
         filename="legacy.gp5",
         encoding="utf-8",
@@ -518,12 +555,11 @@ def test_gp_legacy_encoding_override_and_commit(client: TestClient) -> None:
     override_body = override.json()
     assert override_body["encoding"] == "utf-8"
     assert override_body["importReport"]["encoding"] == "utf-8"
-    # The override is reported without mutating the browser-decoded draft title.
-    assert override_body["title"] == "Café GP5"
+    assert override_body["title"] == "CafÃ© GP5"
 
     created = gp_create(
         client,
-        draft,
+        override_draft,
         tab_bytes=b"FICHIER GUITAR PRO v5.10 legacy",
         filename="legacy.gp5",
         encoding="utf-8",
@@ -661,6 +697,102 @@ def test_gp_note_limit_is_blocking_with_proposed_count(tmp_path: Path) -> None:
         assert limited_client.get("/api/v2/projects").json() == []
 
 
+def test_gp_time_signature_map_limit_is_enforced(tmp_path: Path) -> None:
+    app = create_app(
+        data_dir=tmp_path / "data",
+        practice_limits=PracticeLimits(max_time_signatures=1),
+    )
+    draft = single_track_draft(
+        [
+            {
+                "index": 0,
+                "startBeat": frac(0),
+                "durationBeats": frac(4),
+                "timeSignature": {"numerator": 4, "denominator": 4},
+                "tempoChanges": [],
+            },
+            {
+                "index": 1,
+                "startBeat": frac(4),
+                "durationBeats": frac(3),
+                "timeSignature": {"numerator": 3, "denominator": 4},
+                "tempoChanges": [],
+            },
+        ],
+        [gp_note("n1", string=6, fret=0, start=0)],
+    )
+    with TestClient(app) as limited_client:
+        response = gp_preview(limited_client, draft)
+        assert response.status_code == 422
+        body = response.json()
+        assert body["error"]["code"] == "IMPORT_LIMIT_EXCEEDED"
+        assert "Time signature map" in body["error"]["message"]
+
+
+def test_gp_requires_explicit_active_track(client: TestClient) -> None:
+    draft = complex_draft()
+    missing_preview = gp_preview(client, draft, active_track_id="")
+    assert missing_preview.status_code == 422
+    assert missing_preview.json()["error"]["code"] == "ACTIVE_TRACK_REQUIRED"
+
+    missing_commit = gp_create(client, draft, active_track_id="")
+    assert missing_commit.status_code == 422
+    assert missing_commit.json()["error"]["code"] == "ACTIVE_TRACK_REQUIRED"
+    assert client.get("/api/v2/projects").json() == []
+
+
+def test_gp_repeat_count_one_is_not_doubled(client: TestClient) -> None:
+    draft = single_track_draft(
+        [
+            {
+                "index": 0,
+                "startBeat": frac(0),
+                "durationBeats": frac(4),
+                "timeSignature": {"numerator": 4, "denominator": 4},
+                "isRepeatStart": True,
+                "isRepeatEnd": True,
+                "repeatCount": 1,
+                "tempoChanges": [],
+            }
+        ],
+        [gp_note("n1", string=6, fret=0, start=0)],
+    )
+    response = gp_preview(client, draft)
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["measures"]) == 1
+    assert body["sourceMeasureCount"] == 1
+    assert body["repeatExpansionCount"] == 0
+
+
+def test_gp_pickup_measure_preserves_mid_measure_tempo(client: TestClient) -> None:
+    draft = single_track_draft(
+        [
+            {
+                "index": 0,
+                "startBeat": frac(0),
+                "durationBeats": frac(2),
+                "timeSignature": {"numerator": 4, "denominator": 4},
+                "isAnacrusis": True,
+                "tempoChanges": [{"beatOffset": frac(1), "bpm": frac(140)}],
+            }
+        ],
+        [gp_note("n1", string=6, fret=0, start=0)],
+        written_tempo_map=[
+            {"beat": frac(0), "bpm": frac(120)},
+            {"beat": frac(1), "bpm": frac(140)},
+        ],
+    )
+    response = gp_preview(client, draft)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["measures"][0]["durationBeats"] == frac(2)
+    assert body["writtenTempoMap"] == [
+        {"beat": frac(0), "bpm": frac(120)},
+        {"beat": frac(1), "bpm": frac(140)},
+    ]
+
+
 def test_gp_commit_requires_review_and_failed_commit_leaves_library_unchanged(
     client: TestClient,
 ) -> None:
@@ -670,6 +802,22 @@ def test_gp_commit_requires_review_and_failed_commit_leaves_library_unchanged(
     missing_report = gp_create(client, draft, tab_bytes=tab_bytes, include_draft=False)
     assert missing_report.status_code == 409
     assert missing_report.json()["error"]["code"] == "REPORT_REQUIRED"
+
+    missing_report_only = gp_create(
+        client,
+        draft,
+        tab_bytes=tab_bytes,
+        include_report=False,
+    )
+    assert missing_report_only.status_code == 409
+    assert missing_report_only.json()["error"]["code"] == "REPORT_REQUIRED"
+
+    preview = gp_preview(client, draft, tab_bytes=tab_bytes)
+    stale_report = preview.json()["importReport"]
+    stale_report["warnings"] = []
+    stale = gp_create(client, draft, tab_bytes=tab_bytes, report=stale_report)
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "REPORT_REQUIRED"
 
     unconfirmed = gp_create(client, draft, tab_bytes=tab_bytes, confirmed=False)
     assert unconfirmed.status_code == 409
@@ -685,9 +833,30 @@ def test_gp_commit_requires_review_and_failed_commit_leaves_library_unchanged(
     assert hash_mismatch.json()["error"]["code"] == "HASH_MISMATCH"
 
     bad_draft = complex_draft()
-    bad_draft["tracks"][0]["tuning"]["strings"] = bad_draft["tracks"][0]["tuning"]["strings"][:5]
+    bad_draft["tracks"][0]["tuning"] = {
+        **bad_draft["tracks"][0]["tuning"],
+        "strings": bad_draft["tracks"][0]["tuning"]["strings"][:5],
+    }
     invalid = gp_create(client, bad_draft, tab_bytes=tab_bytes)
     assert invalid.status_code == 422
     assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
 
     assert client.get("/api/v2/projects").json() == []
+
+
+def test_gp_commit_storage_failure_cleans_staging_and_leaves_library_unchanged(
+    client: TestClient, monkeypatch: Any
+) -> None:
+    draft = complex_draft()
+    tab_bytes = b"FICHIER GUITAR PRO v3.00 synthetic"
+
+    def fail_rename(_source: Any, _destination: Any) -> None:
+        raise OSError("simulated rename failure")
+
+    monkeypatch.setattr("app.storage.practice.os.rename", fail_rename)
+    failed = gp_create(client, draft, tab_bytes=tab_bytes)
+    assert failed.status_code == 500
+    assert failed.json()["error"]["code"] == "STORAGE_ERROR"
+    assert client.get("/api/v2/projects").json() == []
+    projects_dir = Path(client.app.state.practice_store.projects_dir)
+    assert list(projects_dir.iterdir()) == []

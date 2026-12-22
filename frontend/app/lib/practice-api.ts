@@ -9,6 +9,7 @@ import {
   practiceProjectSchema,
   type PracticeGuitarProDraft,
   type PracticeGuitarProPreview,
+  type PracticeImportReport,
   type PracticePreviewResponse,
   type PracticeProject,
   type PracticeProjectSummary,
@@ -215,6 +216,7 @@ export interface CreatePracticeProjectInput {
   tabSha256: string
   activeTrackId?: string
   draft?: PracticeGuitarProDraft
+  report?: PracticeImportReport
   encoding?: string
 }
 
@@ -232,6 +234,7 @@ export async function createPracticeProject(
     const draft = practiceGuitarProDraftSchema.parse(input.draft)
     form.append('draft', JSON.stringify(draft))
   }
+  if (input.report) form.append('report', JSON.stringify(input.report))
   if (input.encoding) form.append('encoding', input.encoding)
   form.append('confirmed', 'true')
   form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))

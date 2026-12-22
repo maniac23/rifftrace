@@ -36,7 +36,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "NOTE_NOT_FOUND": "Note not found.",
     "DIAGNOSTICS_NOT_FOUND": "Analysis diagnostics not found.",
     "VALIDATION_ERROR": "Invalid project settings.",
-    "IMPORT_PARSE_ERROR": "The MIDI file could not be parsed.",
+    "IMPORT_PARSE_ERROR": "The import file could not be parsed.",
     "IMPORT_LIMIT_EXCEEDED": "The import exceeds the configured project limits.",
     "UNSUPPORTED_SCHEMA": "This project uses a newer schema version that this app cannot read.",
     "HASH_MISMATCH": "The file hash does not match the original import.",

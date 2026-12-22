@@ -10,6 +10,7 @@ Curated Guitar Pro 3–8 fixtures used by the browser extractor, backend contrac
 | `multi-track-gpx.gpx` | GPX (GP6) | Multiple six-string guitar tracks preserved, 4-string bass skipped with `track-skipped` warning, active-track choice |
 | `standard-gp7.gp` | GP7 | DADGAD tuning, GP7 format detection, UTF-8 encoding |
 | `complex-gp8.gp` | GP8 | Pickup measure, repeat with alternate endings, fractional mid-measure tempo, meter change, ties, tuplets, dynamics/velocity, palm mute, let ring, bends, slides, hammer/pull, harmonics, vibrato, beat whammy approximation loss |
+| `pickup-tempo-gp8.gp` | GP8 | Pickup measure with a mid-measure tempo automation measured against the full meter duration |
 | `malformed-repeat-gpx.gpx` | GPX (GP6) | Repeat end without repeat start triggers `repeat-structure-invalid` one-pass fallback |
 | `over-limit-gp8.gp` | GP8 | 10 source measures repeated 1000 times exceeds the 5,000 expanded-measure cap and reports the proposed count |
 

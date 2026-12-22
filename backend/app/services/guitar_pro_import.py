@@ -4,6 +4,7 @@ import hashlib
 from functools import cmp_to_key
 
 from app.models.guitar_pro import (
+    GP_ENCODINGS,
     GP_LEGACY_SOURCE_FORMATS,
     GP_SOURCE_FORMATS,
     GpDraftMeasure,
@@ -72,7 +73,7 @@ def _analyze_repeat_groups(measures: list[GpDraftMeasure]) -> dict[int, tuple[in
                 and measures[group_end + 1].alternateEndings != 0
             ):
                 group_end += 1
-            repeat_count = max(2, measure.repeatCount)
+            repeat_count = measure.repeatCount
             _validate_endings(measures, open_start, group_end, repeat_count)
             groups[open_start] = (group_end, repeat_count)
             open_start = None
@@ -170,8 +171,7 @@ def _parse_source_format(draft: GuitarProDraft) -> str:
 def _validate_encoding(draft: GuitarProDraft, override: str | None) -> str:
     encoding = draft.encoding.strip().lower()
     if draft.sourceFormat in GP_LEGACY_SOURCE_FORMATS:
-        allowed = {"windows-1252", "utf-8", "iso-8859-1", "shift_jis"}
-        if encoding not in allowed:
+        if encoding not in GP_ENCODINGS:
             raise GpImportError("VALIDATION_ERROR", f"Unsupported encoding '{encoding}'.")
     elif encoding != "utf-8":
         raise GpImportError("VALIDATION_ERROR", "GP6–GP8 imports must use utf-8 encoding.")
@@ -182,23 +182,26 @@ def _validate_encoding(draft: GuitarProDraft, override: str | None) -> str:
                 "VALIDATION_ERROR",
                 "Encoding override is only available for GP3–GP5 files.",
             )
-        if normalized not in allowed:
+        if normalized not in GP_ENCODINGS:
             raise GpImportError("VALIDATION_ERROR", f"Unsupported encoding '{override}'.")
-        encoding = normalized
+        if normalized != encoding:
+            raise GpImportError(
+                "VALIDATION_ERROR",
+                "Encoding override must match the browser-decoded draft encoding.",
+            )
     return encoding
 
 
 def _resolve_track(draft: GuitarProDraft, active_track_id: str | None) -> GpDraftTrack:
+    if active_track_id is None or not active_track_id.strip():
+        raise GpImportError(
+            "ACTIVE_TRACK_REQUIRED",
+            "Choose an active guitar track before importing.",
+        )
     tracks_by_id = {track.id: track for track in draft.tracks}
-    chosen = active_track_id or draft.suggestedActiveTrackId or draft.tracks[0].id
-    if chosen is None:
-        raise GpImportError("ACTIVE_TRACK_REQUIRED", "Choose an active guitar track before commit.")
-    if chosen not in tracks_by_id:
+    if active_track_id not in tracks_by_id:
         raise GpImportError("VALIDATION_ERROR", "Active track must reference an imported track.")
-    track = tracks_by_id[chosen]
-    if sorted(entry.string for entry in track.tuning.strings) != [1, 2, 3, 4, 5, 6]:
-        raise GpImportError("VALIDATION_ERROR", "Active track must be a six-string guitar track.")
-    return track
+    return tracks_by_id[active_track_id]
 
 
 def _proposed_note_count(
@@ -269,7 +272,9 @@ def _build_timeline(
 ]:
     measures: list[Measure] = []
     time_signatures: list[TimeSignatureMapEntry] = []
-    tempo_changes: list[tuple[Rational, Rational]] = []
+    tempo_changes: list[tuple[Rational, Rational]] = [
+        (entry.beat, entry.bpm) for entry in draft.writtenTempoMap
+    ]
     cursor = Rational.from_fraction(0)
     for index, (source, _pass_number) in enumerate(emitted):
         duration = _expanded_duration(source)
@@ -299,11 +304,6 @@ def _build_timeline(
                 if change_beat_cmp < 0 or change.beatOffset.numerator == 0:
                     tempo_changes.append((change_beat, change.bpm))
         cursor = cursor.add(duration)
-
-    # Merge source-level tempo map with measure-local tempo automations.
-    if not tempo_changes:
-        for entry in draft.writtenTempoMap:
-            tempo_changes.append((entry.beat, entry.bpm))
 
     def _compare_tempo(left: tuple[Rational, Rational], right: tuple[Rational, Rational]) -> int:
         return left[0].compare(right[0])
@@ -351,7 +351,7 @@ def _normalize_draft(draft: GuitarProDraft, limits: PracticeLimits) -> None:
             )
         if measure.timeSignature.numerator < 1 or measure.timeSignature.numerator > 16:
             raise GpImportError("VALIDATION_ERROR", "Time signature numerator is out of range.")
-        if measure.durationBeats.is_negative() or not measure.durationBeats.is_positive():
+        if not measure.durationBeats.is_positive():
             raise GpImportError("VALIDATION_ERROR", "Measure duration must be positive.")
         if (
             measure.isAnacrusis
@@ -361,8 +361,6 @@ def _normalize_draft(draft: GuitarProDraft, limits: PracticeLimits) -> None:
             > 0
         ):
             raise GpImportError("VALIDATION_ERROR", "Pickup measure cannot exceed full measure.")
-    if len(draft.writtenTempoMap) > limits.max_time_signatures:
-        raise GpImportError("IMPORT_LIMIT_EXCEEDED", "Time signature map exceeds the limit.")
 
 
 def preview_guitar_pro(
@@ -385,6 +383,8 @@ def preview_guitar_pro(
     track = _resolve_track(draft, active_track_id)
     emitted, _expansion_count, fallback, emissions = _unroll(draft.measures, limits)
     measures, time_signatures, tempo_map, timeline_end = _build_timeline(draft, emitted)
+    if len(time_signatures) > limits.max_time_signatures:
+        raise GpImportError("IMPORT_LIMIT_EXCEEDED", "Time signature map exceeds the limit.")
     proposed_notes = sum(
         _proposed_note_count(candidate, draft.measures, emissions) for candidate in draft.tracks
     )

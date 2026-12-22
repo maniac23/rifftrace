@@ -104,6 +104,10 @@ describe('Guitar Pro browser import', () => {
     expect(track.notes.some((note) => note.notation.hammerPull === 'destination')).toBe(true)
     expect(track.notes.some((note) => note.notation.harmonicType === 'natural')).toBe(true)
     expect(track.notes.some((note) => note.notation.vibrato !== null)).toBe(true)
+    const beatVibrato = track.notes.find(
+      (note) => note.position.string === 4 && note.position.fret === 7,
+    )
+    expect(beatVibrato?.notation.vibrato).toBe('slight')
     expect(draft.losses.some((loss) => loss.code === 'whammy-bar')).toBe(true)
   })
 
@@ -131,15 +135,33 @@ describe('Guitar Pro browser import', () => {
     expect(warning?.message).toContain('unsupported string count')
   })
 
+  it('maps pickup mid-measure tempo offsets against full meter duration', async () => {
+    const { draft } = await parseGuitarProFile(fixtureFile('pickup-tempo-gp8.gp'))
+    expect(draft.measures[0]?.isAnacrusis).toBe(true)
+    expect(draft.measures[0]?.durationBeats).toEqual({ numerator: 2, denominator: 1 })
+    expect(draft.measures[0]?.tempoChanges).toEqual([
+      { beatOffset: { numerator: 0, denominator: 1 }, bpm: { numerator: 120, denominator: 1 } },
+      { beatOffset: { numerator: 1, denominator: 1 }, bpm: { numerator: 140, denominator: 1 } },
+    ])
+    expect(draft.writtenTempoMap).toEqual([
+      { beat: { numerator: 0, denominator: 1 }, bpm: { numerator: 120, denominator: 1 } },
+      { beat: { numerator: 1, denominator: 1 }, bpm: { numerator: 140, denominator: 1 } },
+    ])
+  })
+
   it('preserves malformed repeat metadata for backend fallback handling', async () => {
     const { draft } = await parseGuitarProFile(fixtureFile('malformed-repeat-gpx.gpx'))
     expect(draft.measures[1]?.isRepeatEnd).toBe(true)
     expect(draft.measures.some((measure) => measure.isRepeatStart)).toBe(false)
   })
 
-  it('enforces the decoding buffer cap before invoking alphaTab', async () => {
+  it('enforces upload and decompression decoding buffer caps', async () => {
+    const fixture = fixtureFile('complex-gp8.gp')
     await expect(
       parseGuitarProFile(fixtureFile('complex-gp8.gp'), { maxTabBytes: 128 }),
+    ).rejects.toMatchObject({ code: 'REQUEST_TOO_LARGE' })
+    await expect(
+      parseGuitarProFile(fixture, { maxTabBytes: fixture.size }),
     ).rejects.toMatchObject({ code: 'REQUEST_TOO_LARGE' })
   })
 

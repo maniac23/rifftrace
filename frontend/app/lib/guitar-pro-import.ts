@@ -12,11 +12,8 @@ import { tuningSchema } from '~/lib/schemas'
 export type GuitarProSourceFormat = 'gp3' | 'gp4' | 'gp5' | 'gp6' | 'gp7' | 'gp8'
 export type GuitarProEncoding = 'windows-1252' | 'utf-8' | 'iso-8859-1' | 'shift_jis'
 export const PRACTICE_GP_EXTENSIONS = new Set(['gp', 'gp3', 'gp4', 'gp5', 'gpx'])
-export const PRACTICE_GP_ACCEPT = '.gp,.gp3,.gp4,.gp5,.gpx'
 export const PRACTICE_TAB_ACCEPT = '.mid,.midi,.gp,.gp3,.gp4,.gp5,.gpx'
 export const PRACTICE_MAX_TAB_BYTES = 5 * 1024 * 1024
-export const PRACTICE_MAX_EXPANDED_MEASURES = 5_000
-export const PRACTICE_MAX_NOTES = 100_000
 export const GP_LEGACY_ENCODINGS: readonly GuitarProEncoding[] = [
   'windows-1252',
   'utf-8',
@@ -153,7 +150,7 @@ function supportDecompression(): boolean {
   return typeof DecompressionStream !== 'undefined'
 }
 
-async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array | null> {
+async function inflateRaw(compressed: Uint8Array, maxBytes: number): Promise<Uint8Array | null> {
   if (!supportDecompression()) return null
   try {
     const stream = new DecompressionStream('deflate-raw')
@@ -163,13 +160,24 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array | null> {
       .write(compressed as unknown as BufferSource)
       .then(() => writer.close())
     const chunks: Uint8Array[] = []
+    let total = 0
     for (;;) {
       const result = await reader.read()
       if (result.done) break
-      if (result.value instanceof Uint8Array) chunks.push(result.value)
+      if (result.value instanceof Uint8Array) {
+        total += result.value.length
+        if (total > maxBytes) {
+          await reader.cancel()
+          throw new ApiRequestError(
+            HTTP_STATUS.PAYLOAD_TOO_LARGE,
+            ERROR_CODES.REQUEST_TOO_LARGE,
+            'Guitar Pro metadata exceeds the configured decoding buffer cap.',
+          )
+        }
+        chunks.push(result.value)
+      }
     }
     await writePromise
-    const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
     const combined = new Uint8Array(total)
     let offset = 0
     for (const chunk of chunks) {
@@ -177,12 +185,13 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array | null> {
       offset += chunk.length
     }
     return combined
-  } catch {
+  } catch (caught) {
+    if (caught instanceof ApiRequestError) throw caught
     return null
   }
 }
 
-async function readGpifXml(bytes: Uint8Array): Promise<string | null> {
+async function readGpifXml(bytes: Uint8Array, maxBytes: number): Promise<string | null> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   for (let offset = 0; offset + 30 <= bytes.length; offset += 1) {
     if (view.getUint32(offset, true) !== ZIP_LOCAL_HEADER) continue
@@ -195,6 +204,13 @@ async function readGpifXml(bytes: Uint8Array): Promise<string | null> {
     if (nameStart + nameLength > bytes.length) continue
     const name = decodeAscii(bytes, nameStart, nameLength)
     if (name !== ZIP_ENTRY_NAME) continue
+    if (uncompressedSize > maxBytes) {
+      throw new ApiRequestError(
+        HTTP_STATUS.PAYLOAD_TOO_LARGE,
+        ERROR_CODES.REQUEST_TOO_LARGE,
+        'Guitar Pro metadata exceeds the configured decoding buffer cap.',
+      )
+    }
     const dataStart = nameStart + nameLength + extraLength
     const dataEnd = dataStart + compressedSize
     if (dataEnd > bytes.length) {
@@ -204,7 +220,7 @@ async function readGpifXml(bytes: Uint8Array): Promise<string | null> {
     const chunk = bytes.slice(dataStart, dataEnd)
     if (method === ZIP_METHOD_STORED) return new TextDecoder('utf-8').decode(chunk)
     if (method === ZIP_METHOD_DEFLATE) {
-      const inflated = await inflateRaw(chunk)
+      const inflated = await inflateRaw(chunk, maxBytes)
       return inflated ? new TextDecoder('utf-8').decode(inflated) : null
     }
   }
@@ -365,9 +381,10 @@ function makeNoteNotation(
     model.HarmonicType as unknown as Record<string, unknown>,
     note.harmonicType,
   )
+  const noteVibrato = note.vibrato ?? model.VibratoType.None
   const vibrato = enumName(
     model.VibratoType as unknown as Record<string, unknown>,
-    note.vibrato,
+    noteVibrato !== model.VibratoType.None ? noteVibrato : beat.vibrato,
   )
   return {
     duration: durationName,
@@ -516,6 +533,7 @@ function buildDraftFromScore(
 
   masterBars.forEach((masterBar, index) => {
     const durationTicks = masterBar.calculateDuration(true)
+    const fullDurationTicks = masterBar.calculateDuration(false)
     const startBeat = ticksToRational(sourceTicks)
     const durationBeats = ticksToRational(durationTicks)
     const numerator = masterBar.timeSignatureNumerator
@@ -534,7 +552,7 @@ function buildDraftFromScore(
         `Unsupported time signature numerator ${numerator} in measure ${index + 1}.`,
       )
     }
-    let events = collectMeasureTempos(masterBar, durationTicks)
+    let events = collectMeasureTempos(masterBar, fullDurationTicks)
     if (index === 0 && !events.some((event) => event.offsetTicks === 0)) {
       events = [{ offsetTicks: 0, bpm: decimalToRational(score.tempo) }, ...events]
     }
@@ -605,6 +623,15 @@ function buildDraftFromScore(
         noteIds: [],
       })
       return
+    }
+    if (track.staves.length > 1) {
+      warnings.push({
+        code: 'track-staves-skipped',
+        message: `Skipped ${track.staves.length - 1} additional stave(s) on track "${track.name || trackId}"; only the first six-string stave is imported.`,
+        count: track.staves.length - 1,
+        trackId,
+        noteIds: [],
+      })
     }
     const extracted = extractTrack(alphaTab, track, trackIndex, masterBars, losses, outOfRange)
     if (extracted) tracks.push(extracted)
@@ -680,7 +707,7 @@ export async function parseGuitarProFile(
   if (legacyFormat) {
     sourceFormat = legacyFormat
   } else {
-    const gpifXml = await readGpifXml(bytes)
+    const gpifXml = await readGpifXml(bytes, maxTabBytes)
     sourceFormat = detectModernFormat(gpifXml, file.name)
   }
   const isLegacy = ['gp3', 'gp4', 'gp5'].includes(sourceFormat)
@@ -717,7 +744,4 @@ export async function parseGuitarProFile(
   return { draft, encoding, sourceFormat, sourceSha256 }
 }
 
-export function formatRational(entry: RationalParts): string {
-  if (entry.denominator === 1) return String(entry.numerator)
-  return `${entry.numerator}/${entry.denominator}`
-}
+

@@ -344,6 +344,7 @@ async function commit(): Promise<void> {
         excludedNoteIds: [],
         tabSha256: gpPreview.value.sourceSha256,
         draft: { ...gpDraft.value.draft, encoding: gpDraft.value.encoding },
+        report: gpPreview.value.importReport,
         encoding: LEGACY_GP_FORMATS.has(gpDraft.value.draft.sourceFormat)
           ? gpDraft.value.encoding
           : undefined,
