@@ -41,6 +41,7 @@ describe('createCompatibilityEngine', () => {
     expect(engine).toBe(soundTouch)
     expect(createSoundTouchEngine).toHaveBeenCalledWith(baseOptions)
     expect(createMediaElementEngine).not.toHaveBeenCalled()
+    expect(soundTouch.createFallbackEngine).toBeTypeOf('function')
   })
 
   it('selects HTML media playback with pitch preservation when the worklet cannot start', async () => {

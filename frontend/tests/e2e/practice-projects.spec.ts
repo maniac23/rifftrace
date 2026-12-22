@@ -10,6 +10,11 @@ import {
   makeMidiBuffer,
   makeWavBuffer,
   openImportDialog,
+  openStudioProject,
+  PLAYBACK_SPEED_LABELS,
+  readStudioSourceSeconds,
+  seekStudioWaveform,
+  selectPlaybackSpeed,
   startBackend,
   stopBackend,
   waitForHealth,
@@ -544,10 +549,8 @@ test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Spa
 }) => {
   const projectName = 'Studio Transport GP'
   await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
+  await openStudioProject(page, projectName)
 
-  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
-  await expect(page.getByTestId('studio-desk')).toBeVisible()
-  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
   const playButton = page.getByTestId('studio-transport-play')
   const stopButton = page.getByTestId('studio-transport-stop')
   const sourceTime = page.getByTestId('studio-source-time')
@@ -598,12 +601,7 @@ test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Spa
   const resumedPauseTime = await sourceTime.textContent()
   expect(resumedPauseTime).not.toBe(pausedTime)
 
-  const waveformBox = await waveform.boundingBox()
-  expect(waveformBox).not.toBeNull()
-  await page.mouse.click(
-    waveformBox!.x + waveformBox!.width * 0.5,
-    waveformBox!.y + waveformBox!.height / 2,
-  )
+  await seekStudioWaveform(page, 0.5)
   await expect(sourceTime).toHaveText('0:15.00')
   await expect(transportTime).toHaveText('0:15.00')
   await expect(playButton).toHaveAttribute('aria-label', 'Resume')
@@ -652,10 +650,7 @@ test('Studio Desk offers each Playback Speed, changes speed during playback with
 }) => {
   const projectName = 'Studio Playback Speed GP'
   await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
-
-  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
-  await expect(page.getByTestId('studio-desk')).toBeVisible()
-  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+  await openStudioProject(page, projectName)
 
   const playButton = page.getByTestId('studio-transport-play')
   const stopButton = page.getByTestId('studio-transport-stop')
@@ -665,13 +660,6 @@ test('Studio Desk offers each Playback Speed, changes speed during playback with
   const transportScore = page.getByTestId('studio-transport-score-position')
   const speedTrigger = page.getByTestId('studio-speed-trigger')
   const popover = page.getByTestId('studio-speed-popover')
-  const waveform = page.getByTestId('studio-waveform')
-
-  const readSeconds = async (): Promise<number> => {
-    const text = (await sourceTime.textContent()) ?? '0:00.00'
-    const [minutes, seconds] = text.split(':')
-    return Number(minutes) * 60 + Number(seconds)
-  }
 
   await expect(playButton).toBeEnabled()
   await expect(speedTrigger).toContainText('100%')
@@ -691,21 +679,14 @@ test('Studio Desk offers each Playback Speed, changes speed during playback with
   await expect(popover).toHaveCount(0)
   await expect(speedTrigger).toBeFocused()
 
-  for (const [value, label] of [
-    ['0.5', '50%'],
-    ['0.65', '65%'],
-    ['0.8', '80%'],
-    ['1', '100%'],
-  ] as const) {
-    await speedTrigger.click()
-    await expect(popover).toBeVisible()
-    await page.getByTestId(`studio-speed-option-${value}`).click()
-    await expect(popover).toHaveCount(0)
-    await expect(speedTrigger).toContainText(label)
+  for (const value of Object.keys(PLAYBACK_SPEED_LABELS) as Array<
+    keyof typeof PLAYBACK_SPEED_LABELS
+  >) {
+    await selectPlaybackSpeed(page, value)
 
     await playButton.click()
     await expect(playButton).toHaveAttribute('aria-label', 'Pause')
-    await expect.poll(readSeconds).toBeGreaterThan(0)
+    await expect.poll(() => readStudioSourceSeconds(page)).toBeGreaterThan(0)
     await playButton.click()
     await expect(playButton).toHaveAttribute('aria-label', 'Resume')
     await stopButton.click()
@@ -715,24 +696,20 @@ test('Studio Desk offers each Playback Speed, changes speed during playback with
 
   await playButton.click()
   await expect(playButton).toHaveAttribute('aria-label', 'Pause')
-  await expect.poll(readSeconds).toBeGreaterThan(0.2)
-  const beforeSpeedChange = await readSeconds()
-  await speedTrigger.click()
-  await page.getByTestId('studio-speed-option-0.5').click()
+  await expect.poll(() => readStudioSourceSeconds(page)).toBeGreaterThan(0.2)
+  const beforeSpeedChange = await readStudioSourceSeconds(page)
+  await selectPlaybackSpeed(page, '0.5')
   await expect(playButton).toHaveAttribute('aria-label', 'Pause')
-  await expect.poll(readSeconds).toBeGreaterThanOrEqual(beforeSpeedChange - 0.05)
-  await expect.poll(readSeconds).toBeGreaterThan(beforeSpeedChange)
+  await expect.poll(() => readStudioSourceSeconds(page)).toBeGreaterThanOrEqual(
+    beforeSpeedChange - 0.05,
+  )
+  await expect.poll(() => readStudioSourceSeconds(page)).toBeGreaterThan(beforeSpeedChange)
   await expect(playButton).toHaveAttribute('aria-label', 'Pause')
   await expect.poll(async () => (await transportTime.textContent()) === (await sourceTime.textContent())).toBe(true)
   await expect.poll(async () => (await transportScore.textContent()) === (await scoreSelection.textContent())).toBe(true)
 
   await playButton.click()
-  const waveformBox = await waveform.boundingBox()
-  expect(waveformBox).not.toBeNull()
-  await page.mouse.click(
-    waveformBox!.x + waveformBox!.width * 0.5,
-    waveformBox!.y + waveformBox!.height / 2,
-  )
+  await seekStudioWaveform(page, 0.5)
   await expect(sourceTime).toHaveText('0:15.00')
   await expect(transportTime).toHaveText('0:15.00')
   await expect(transportScore).toHaveText((await scoreSelection.textContent()) ?? '')
@@ -751,10 +728,7 @@ test('Studio Desk keeps pitch-preserved media compatibility playback, speed, see
   })
   const projectName = 'Studio Compatibility Audio'
   await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
-
-  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
-  await expect(page.getByTestId('studio-desk')).toBeVisible()
-  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+  await openStudioProject(page, projectName)
 
   const compatibility = page.getByTestId('studio-transport-compatibility')
   await expect(compatibility).toBeVisible()
@@ -769,14 +743,9 @@ test('Studio Desk keeps pitch-preserved media compatibility playback, speed, see
   const transportTime = page.getByTestId('studio-transport-source-time')
   const scoreSelection = page.getByTestId('studio-score-selection')
   const transportScore = page.getByTestId('studio-transport-score-position')
-  const speedTrigger = page.getByTestId('studio-speed-trigger')
-  const waveform = page.getByTestId('studio-waveform')
   await expect(playButton).toBeEnabled()
 
-  await speedTrigger.click()
-  await expect(page.getByTestId('studio-speed-popover').getByRole('radio')).toHaveCount(4)
-  await page.getByTestId('studio-speed-option-0.5').click()
-  await expect(speedTrigger).toContainText('50%')
+  await selectPlaybackSpeed(page, '0.5')
   await expect(compatibility).toBeVisible()
 
   await playButton.click()
@@ -788,12 +757,7 @@ test('Studio Desk keeps pitch-preserved media compatibility playback, speed, see
 
   await playButton.click()
   await expect(playButton).toHaveAttribute('aria-label', 'Resume')
-  const waveformBox = await waveform.boundingBox()
-  expect(waveformBox).not.toBeNull()
-  await page.mouse.click(
-    waveformBox!.x + waveformBox!.width * 0.5,
-    waveformBox!.y + waveformBox!.height / 2,
-  )
+  await seekStudioWaveform(page, 0.5)
   await expect(sourceTime).toHaveText('0:15.00')
   await expect(transportTime).toHaveText('0:15.00')
   await expect.poll(async () => (await transportScore.textContent()) === (await scoreSelection.textContent())).toBe(true)
@@ -820,10 +784,8 @@ test('Studio Desk shows an unavailable-audio state without silent fallback or fa
   })
   const projectName = 'Studio Unavailable Audio'
   await importGuitarProProject(page, projectName, 'standard-gp7.gp')
+  await openStudioProject(page, projectName)
 
-  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
-  await expect(page.getByTestId('studio-desk')).toBeVisible()
-  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
   const unavailable = page.getByTestId('studio-transport-unavailable')
   await expect(unavailable).toBeVisible()
   await expect(unavailable).toContainText('Audio playback is unavailable in this browser.')
@@ -842,12 +804,7 @@ test('Studio Desk shows an unavailable-audio state without silent fallback or fa
   await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
   await expect(page.getByTestId('studio-transport-source-time')).toHaveText('0:00.00')
   const waveform = page.getByTestId('studio-waveform')
-  const waveformBox = await waveform.boundingBox()
-  expect(waveformBox).not.toBeNull()
-  await page.mouse.click(
-    waveformBox!.x + waveformBox!.width * 0.5,
-    waveformBox!.y + waveformBox!.height / 2,
-  )
+  await seekStudioWaveform(page, 0.5)
   await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
   await expect(page.getByTestId('studio-transport-source-time')).toHaveText('0:00.00')
   await expect(page.getByTestId('studio-score-selection')).toHaveText('Measure 1 · Beat 1')

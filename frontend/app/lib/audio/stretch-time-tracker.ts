@@ -8,7 +8,8 @@ const CONTINUOUS_SEGMENT_TOLERANCE_SECONDS = 0.001
 export interface StretchTimeTrackerOptions {
   getContextTime: () => number
   getContextOutputLatencySeconds: () => number
-  engineLatencySeconds: number
+  engineInputLatencySeconds: number
+  engineOutputLatencySeconds: number
   rate?: number
 }
 
@@ -26,7 +27,8 @@ interface AcceptedWorkletReport {
 export class StretchTimeTracker {
   private readonly getContextTime: () => number
   private readonly getContextOutputLatencySeconds: () => number
-  private readonly engineLatencySeconds: number
+  private readonly engineInputLatencySeconds: number
+  private readonly engineOutputLatencySeconds: number
   private readonly defaultRate: number
   private segment: StretchSegmentState | null = null
   private previousSegment: StretchSegmentState | null = null
@@ -36,7 +38,8 @@ export class StretchTimeTracker {
   constructor(options: StretchTimeTrackerOptions) {
     this.getContextTime = options.getContextTime
     this.getContextOutputLatencySeconds = options.getContextOutputLatencySeconds
-    this.engineLatencySeconds = Math.max(0, options.engineLatencySeconds)
+    this.engineInputLatencySeconds = Math.max(0, options.engineInputLatencySeconds)
+    this.engineOutputLatencySeconds = Math.max(0, options.engineOutputLatencySeconds)
     this.defaultRate = options.rate ?? 1
   }
 
@@ -74,7 +77,8 @@ export class StretchTimeTracker {
     }
     const rate = this.rateFor(this.segment)
     const sourceAtReceipt = rawInputTime
-      - (this.engineLatencySeconds + contextLatency) * rate
+      - this.engineInputLatencySeconds
+      - (this.engineOutputLatencySeconds + contextLatency) * rate
     if (!Number.isFinite(sourceAtReceipt)) return false
     const projected = this.projectedAt(now)
     if (Math.abs(sourceAtReceipt - projected) > REPORT_PROJECTION_TOLERANCE_SECONDS) {

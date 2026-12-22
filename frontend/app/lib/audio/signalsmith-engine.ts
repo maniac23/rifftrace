@@ -12,7 +12,15 @@ import {
 import { StretchTimeTracker } from './stretch-time-tracker'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
 import {
-  AUDIO_CONTEXT_SAMPLE_RATE,
+  assertPositivePlaybackSpeed,
+  closeAudioContextSafely,
+  createInteractiveAudioContext,
+  disconnectAudioNode,
+  formatAudioError,
+  readContextOutputLatencySeconds,
+  type AudioEngineOptions,
+} from './audio-engine-helpers'
+import {
   LIMITER_CEILING,
   LIMITER_LOOKAHEAD_MS,
   LIMITER_RELEASE_MS,
@@ -29,12 +37,9 @@ export {
 }
 export const STRETCH_UPDATE_INTERVAL_SECONDS = 0.02
 export const STRETCH_PUMP_INTERVAL_MS = 10
+const STRETCH_INPUT_LATENCY_RATIO = 0.5
 
-export interface SignalsmithEngineOptions {
-  audioUrl: string
-  projectId: string
-  limiterWorkletUrl: string
-}
+export type SignalsmithEngineOptions = AudioEngineOptions
 
 export async function createSignalsmithEngine(
   options: SignalsmithEngineOptions,
@@ -54,15 +59,10 @@ export async function createSignalsmithEngine(
   const decoded = decodeNormalizedMonoWav(await response.arrayBuffer())
   const peaks = computeWaveformPeaks(decoded.samples).maximum
 
-  const contextConstructor = (window.AudioContext
-    ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as typeof AudioContext
-  const context = new contextConstructor({
-    sampleRate: AUDIO_CONTEXT_SAMPLE_RATE,
-    latencyHint: 'interactive',
-  })
+  const context = createInteractiveAudioContext()
 
   if (!context.audioWorklet) {
-    await safeClose(context)
+    await closeAudioContextSafely(context)
     throw new Error('AudioWorklet is not supported in this browser.')
   }
 
@@ -71,24 +71,11 @@ export async function createSignalsmithEngine(
   let postStretchInsert: GainNode | null = null
   let sourceGain: GainNode | null = null
 
-  const contextLatencySeconds = (): number => {
-    const outputLatency = (context as AudioContext & { outputLatency?: number }).outputLatency
-    if (typeof outputLatency === 'number' && Number.isFinite(outputLatency) && outputLatency > 0) {
-      return outputLatency
-    }
-    return Number.isFinite(context.baseLatency) && context.baseLatency > 0
-      ? context.baseLatency
-      : 0
-  }
+  const contextLatencySeconds = (): number => readContextOutputLatencySeconds(context)
 
   const disconnectGraph = (): void => {
     for (const node of [stretchNode, postStretchInsert, sourceGain, limiterNode]) {
-      if (!node) continue
-      try {
-        node.disconnect()
-      } catch {
-        // A disconnected or already closed node needs no further cleanup.
-      }
+      disconnectAudioNode(node)
     }
   }
 
@@ -128,10 +115,17 @@ export async function createSignalsmithEngine(
     if (!Number.isFinite(reportedLatency) || reportedLatency < 0) {
       throw new Error('The stretch engine did not report a valid latency.')
     }
+    // signalsmith-stretch@1.3.2's default preset has symmetric 60 ms input
+    // and output latency at 44.1 kHz, while latency() returns only their sum.
+    // Keep the split explicit: input latency is unscaled by rate, output
+    // latency advances by rate.
+    const engineInputLatencySeconds = reportedLatency * STRETCH_INPUT_LATENCY_RATIO
+    const engineOutputLatencySeconds = reportedLatency - engineInputLatencySeconds
     const initializedTracker = new StretchTimeTracker({
       getContextTime: () => context.currentTime,
       getContextOutputLatencySeconds: contextLatencySeconds,
-      engineLatencySeconds: reportedLatency,
+      engineInputLatencySeconds,
+      engineOutputLatencySeconds,
     })
     tracker = initializedTracker
     await stretchNode.setUpdateInterval(
@@ -140,8 +134,8 @@ export async function createSignalsmithEngine(
     )
   } catch (error) {
     disconnectGraph()
-    await safeClose(context)
-    throw new Error(`Audio processing could not start. ${errorMessage(error)}`, { cause: error })
+    await closeAudioContextSafely(context)
+    throw new Error(`Audio processing could not start. ${formatAudioError(error)}`, { cause: error })
   }
 
   const target = stretchNode
@@ -150,7 +144,7 @@ export async function createSignalsmithEngine(
   const gain = sourceGain
   if (!target || !limiter || !insert || !gain || !tracker) {
     disconnectGraph()
-    await safeClose(context)
+    await closeAudioContextSafely(context)
     throw new Error('Audio processing could not start.')
   }
 
@@ -270,9 +264,7 @@ export async function createSignalsmithEngine(
     },
     async setPlaybackSpeed(rate: number): Promise<void> {
       if (isDisposed) throw new Error('The transport has been disposed.')
-      if (!Number.isFinite(rate) || rate <= 0) {
-        throw new Error('Playback speed must be positive.')
-      }
+      assertPositivePlaybackSpeed(rate)
       if (rate === playbackRate) return
       playbackRate = rate
       if (!isPlaying) return
@@ -299,7 +291,7 @@ export async function createSignalsmithEngine(
       scheduler.dispose()
       tracker.clear()
       disconnectGraph()
-      void safeClose(context)
+      void closeAudioContextSafely(context)
     },
   }
 
@@ -311,16 +303,4 @@ export async function createSignalsmithEngine(
   }
 
   return engine
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : 'Unknown audio error.'
-}
-
-async function safeClose(context: AudioContext): Promise<void> {
-  try {
-    if (context.state !== 'closed') await context.close()
-  } catch {
-    // Closing an already interrupted context is harmless during failure cleanup.
-  }
 }

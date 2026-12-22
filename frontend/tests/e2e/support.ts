@@ -16,7 +16,14 @@ const BYTES_PER_SAMPLE = BITS_PER_SAMPLE / 8
 const MIDI_TICKS_PER_BEAT = 480
 const MIDI_VELOCITY = 90
 const MIDI_TEMPO_US = 500_000
+const SECONDS_PER_MINUTE = 60
 const DEFAULT_AUDIO_DURATION_SECONDS = 2
+export const PLAYBACK_SPEED_LABELS = {
+  '0.5': '50%',
+  '0.65': '65%',
+  '0.8': '80%',
+  '1': '100%',
+} as const
 const DEFAULT_AUDIO_FREQUENCY_HZ = 220
 const FIXTURE_AUDIO_NAME = 'riff.wav'
 
@@ -133,6 +140,39 @@ export async function importGuitarProProject(
   await page.getByTestId('import-confirm-gp-review').check()
   await page.getByTestId('import-commit-button').click()
   await expect(page.getByTestId('import-dialog')).toBeHidden()
+}
+
+export async function openStudioProject(page: Page, projectName: string): Promise<void> {
+  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
+  await expect(page.getByTestId('studio-desk')).toBeVisible()
+  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+}
+
+export async function selectPlaybackSpeed(
+  page: Page,
+  value: keyof typeof PLAYBACK_SPEED_LABELS,
+): Promise<void> {
+  await page.getByTestId('studio-speed-trigger').click()
+  const popover = page.getByTestId('studio-speed-popover')
+  await expect(popover).toBeVisible()
+  await page.getByTestId(`studio-speed-option-${value}`).click()
+  await expect(popover).toHaveCount(0)
+  await expect(page.getByTestId('studio-speed-trigger')).toContainText(
+    PLAYBACK_SPEED_LABELS[value],
+  )
+}
+
+export async function seekStudioWaveform(page: Page, fraction: number): Promise<void> {
+  const waveform = page.getByTestId('studio-waveform')
+  const box = await waveform.boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.click(box!.x + box!.width * fraction, box!.y + box!.height / 2)
+}
+
+export async function readStudioSourceSeconds(page: Page): Promise<number> {
+  const text = (await page.getByTestId('studio-source-time').textContent()) ?? '0:00.00'
+  const [minutes, seconds] = text.split(':')
+  return Number(minutes) * SECONDS_PER_MINUTE + Number(seconds)
 }
 
 export async function deleteProjectFromLibrary(page: Page, name: string): Promise<void> {

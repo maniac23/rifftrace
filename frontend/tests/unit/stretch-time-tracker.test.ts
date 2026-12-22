@@ -7,7 +7,8 @@ describe('StretchTimeTracker', () => {
     const tracker = new StretchTimeTracker({
       getContextTime: () => contextTime,
       getContextOutputLatencySeconds: () => 0.02,
-      engineLatencySeconds: 0.06,
+      engineInputLatencySeconds: 0.03,
+      engineOutputLatencySeconds: 0.03,
     })
     tracker.setSegment({
       active: true,
@@ -59,6 +60,25 @@ describe('StretchTimeTracker', () => {
 
     setContextTime(1.32)
     expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.28, 6)
+  })
+
+  it('scales only worklet output latency by playback speed', () => {
+    let contextTime = 1
+    const tracker = new StretchTimeTracker({
+      getContextTime: () => contextTime,
+      getContextOutputLatencySeconds: () => 0.02,
+      engineInputLatencySeconds: 0.03,
+      engineOutputLatencySeconds: 0.03,
+    })
+    tracker.setSegment({ active: true, input: 2, output: 0.5, rate: 0.5 })
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.24, 6)
+
+    // Raw report = 2.24 source + 0.03 input latency + (0.03 output + 0.02 context) * 0.5.
+    expect(tracker.acceptWorkletTime(2.295)).toBe(true)
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.24, 6)
+
+    contextTime = 1.1
+    expect(tracker.getAudibleSourceTime()).toBeCloseTo(2.29, 6)
   })
 
   it('projects continuously across a queued rate change until the new segment is audible', () => {

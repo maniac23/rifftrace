@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { AlertTriangle, Check, Gauge, Info, Pause, Play, Square } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type {
   PracticeTransportEngineMode,
   PracticeTransportPlayback,
@@ -62,9 +62,6 @@ const isSpeedPopoverOpen = computed({
 const isCompatibilityMode = computed(
   () => props.engineMode === 'compatibility' && props.compatibilityNotice !== null,
 )
-const compatibilityMessage = computed(
-  () => props.compatibilityNotice ?? 'Compatibility mode: using a fallback audio engine.',
-)
 
 function handleSpeedPopoverOpen(isOpen: boolean): void {
   isSpeedPopoverOpen.value = isOpen
@@ -73,6 +70,29 @@ function handleSpeedPopoverOpen(isOpen: boolean): void {
 function selectSpeed(speed: PlaybackSpeed): void {
   emit('change-speed', speed)
   openPopover.value = null
+}
+
+function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
+  const optionCount = PLAYBACK_SPEED_OPTIONS.length
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+    nextIndex = (index + 1) % optionCount
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+    nextIndex = (index - 1 + optionCount) % optionCount
+  } else if (event.key === 'Home') {
+    nextIndex = 0
+  } else if (event.key === 'End') {
+    nextIndex = optionCount - 1
+  }
+  if (nextIndex === null) return
+  event.preventDefault()
+  const nextOption = PLAYBACK_SPEED_OPTIONS[nextIndex]
+  if (!nextOption) return
+  emit('change-speed', nextOption.value)
+  const group = (event.currentTarget as HTMLElement).parentElement
+  void nextTick(() => {
+    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIndex]?.focus()
+  })
 }
 </script>
 
@@ -149,7 +169,7 @@ function selectSpeed(speed: PlaybackSpeed): void {
           <template #trigger>
             <button
               type="button"
-              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary outline-none transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:bg-surface-overlay focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-45"
+              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
               :disabled="isUnavailable"
               :aria-label="`Playback Speed: ${speedLabel}`"
               data-testid="studio-speed-trigger"
@@ -172,15 +192,17 @@ function selectSpeed(speed: PlaybackSpeed): void {
             data-testid="studio-speed-popover"
           >
             <button
-              v-for="option in PLAYBACK_SPEED_OPTIONS"
+              v-for="(option, index) in PLAYBACK_SPEED_OPTIONS"
               :key="option.value"
               type="button"
               role="radio"
               :aria-checked="option.value === playbackSpeed ? 'true' : 'false'"
+              :tabindex="option.value === playbackSpeed ? 0 : -1"
               :data-testid="`studio-speed-option-${option.value}`"
-              class="flex w-full cursor-pointer items-center justify-between rounded-[var(--rt-radius-sm)] border border-transparent px-2 py-1.5 text-left outline-none transition-colors duration-[var(--rt-motion-fast)] hover:border-border-default hover:bg-surface-raised focus-visible:border-accent"
+              class="flex w-full cursor-pointer items-center justify-between rounded-[var(--rt-radius-sm)] border border-transparent px-2 py-1.5 text-left transition-colors duration-[var(--rt-motion-fast)] hover:border-border-default hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               :class="option.value === playbackSpeed ? 'bg-surface-raised text-text-primary' : 'text-text-secondary'"
               @click="selectSpeed(option.value)"
+              @keydown="handleSpeedOptionKeydown($event, index)"
             >
               <span class="rt-numeric text-xs font-medium">{{ option.label }}</span>
               <Icon
@@ -203,12 +225,12 @@ function selectSpeed(speed: PlaybackSpeed): void {
 
       <p
         v-if="isCompatibilityMode"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-flag-low-text"
+        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
         role="status"
         data-testid="studio-transport-compatibility"
       >
-        <Icon :icon="Info" :size="16" class="mt-px text-flag-low-text" />
-        <span>{{ compatibilityMessage }}</span>
+        <Icon :icon="Info" :size="16" class="mt-px text-accent" />
+        <span>{{ compatibilityNotice }}</span>
       </p>
 
       <p

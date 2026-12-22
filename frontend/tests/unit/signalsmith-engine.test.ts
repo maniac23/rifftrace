@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LIMITER_CEILING,
@@ -333,6 +334,17 @@ describe('createSignalsmithEngine', () => {
       6,
     )
     engine.dispose()
+  })
+
+  it('keeps the shipped safety limiter worklet aligned with the gain-staging contract', () => {
+    const workletSource = readFileSync(
+      new URL('../../public/worklets/safety-limiter.js', import.meta.url),
+      'utf8',
+    )
+    expect(workletSource).toMatch(new RegExp(`const CEILING = ${LIMITER_CEILING}\\b`))
+    expect(workletSource).toMatch(new RegExp(`const LOOKAHEAD_MS = ${LIMITER_LOOKAHEAD_MS}\\b`))
+    expect(workletSource).toMatch(new RegExp(`const RELEASE_MS = ${LIMITER_RELEASE_MS}\\b`))
+    expect(workletSource).toContain("registerProcessor('rifftrace-safety-limiter'")
   })
 
   it('notifies the runtime error handler when the audio context closes unexpectedly', async () => {

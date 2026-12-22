@@ -2,7 +2,15 @@ import { SoundTouchNode } from '@soundtouchjs/audio-worklet'
 import soundtouchProcessorUrl from '@soundtouchjs/audio-worklet/processor?url'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
 import {
-  AUDIO_CONTEXT_SAMPLE_RATE,
+  assertPositivePlaybackSpeed,
+  type AudioEngineOptions,
+  closeAudioContextSafely,
+  createInteractiveAudioContext,
+  disconnectAudioNode,
+  formatAudioError,
+  readContextOutputLatencySeconds,
+} from './audio-engine-helpers'
+import {
   POST_STRETCH_INSERT_GAIN,
   SOURCE_GAIN,
 } from './audio-output-constants'
@@ -12,11 +20,7 @@ export const SOUNDTOUCH_COMPATIBILITY_NOTICE =
   'Compatibility mode: using the SoundTouchJS audio worklet.'
 export const SOUNDTOUCH_INITIAL_LATENCY_SECONDS = 0.13
 
-export interface SoundTouchEngineOptions {
-  audioUrl: string
-  projectId: string
-  limiterWorkletUrl: string
-}
+export type SoundTouchEngineOptions = AudioEngineOptions
 
 interface PlaybackTimeline {
   sourceSeconds: number
@@ -27,15 +31,15 @@ interface PlaybackTimeline {
 export async function createSoundTouchEngine(
   options: SoundTouchEngineOptions,
 ): Promise<PracticeTransportEngine> {
-  const context = createCompatibilityAudioContext()
+  const context = createInteractiveAudioContext()
   if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
-    await safeClose(context)
+    await closeAudioContextSafely(context)
     throw new Error('AudioWorklet is not supported in this browser.')
   }
 
   const response = await fetch(options.audioUrl)
   if (!response.ok) {
-    await safeClose(context)
+    await closeAudioContextSafely(context)
     throw new Error(`The source audio could not be loaded (${response.status}).`)
   }
   const decoded = decodeNormalizedMonoWav(await response.arrayBuffer())
@@ -55,31 +59,14 @@ export async function createSoundTouchEngine(
   let timeline: PlaybackTimeline | null = null
   let previousTimeline: PlaybackTimeline | null = null
 
-  const contextLatencySeconds = (): number => {
-    const outputLatency = (context as AudioContext & { outputLatency?: number }).outputLatency
-    if (typeof outputLatency === 'number' && Number.isFinite(outputLatency) && outputLatency > 0) {
-      return outputLatency
-    }
-    return Number.isFinite(context.baseLatency) && context.baseLatency > 0
-      ? context.baseLatency
-      : 0
-  }
-
-  const disconnectNode = (node: AudioNode | null): void => {
-    if (!node) return
-    try {
-      node.disconnect()
-    } catch {
-      // Already disconnected nodes need no further cleanup.
-    }
-  }
+  const contextLatencySeconds = (): number => readContextOutputLatencySeconds(context)
 
   const disconnectGraph = (): void => {
-    disconnectNode(sourceNode)
-    disconnectNode(soundTouchNode)
-    disconnectNode(postStretchInsert)
-    disconnectNode(sourceGain)
-    disconnectNode(limiterNode)
+    disconnectAudioNode(sourceNode)
+    disconnectAudioNode(soundTouchNode)
+    disconnectAudioNode(postStretchInsert)
+    disconnectAudioNode(sourceGain)
+    disconnectAudioNode(limiterNode)
   }
 
   const disposeSource = (): void => {
@@ -89,8 +76,18 @@ export async function createSoundTouchEngine(
     } catch {
       // A source that has not started or already ended cannot always stop.
     }
-    disconnectNode(sourceNode)
+    disconnectAudioNode(sourceNode)
     sourceNode = null
+  }
+
+  const clearPlayback = (position: number): void => {
+    disposeSource()
+    disconnectAudioNode(soundTouchNode)
+    soundTouchNode = null
+    timeline = null
+    previousTimeline = null
+    frozenPosition = position
+    isPlaying = false
   }
 
   try {
@@ -122,8 +119,8 @@ export async function createSoundTouchEngine(
     buffer.getChannelData(0).set(decoded.samples)
   } catch (error) {
     disconnectGraph()
-    await safeClose(context)
-    throw new Error(`Compatibility audio could not start. ${errorMessage(error)}`, { cause: error })
+    await closeAudioContextSafely(context)
+    throw new Error(`Compatibility audio could not start. ${formatAudioError(error)}`, { cause: error })
   }
 
   const insert = postStretchInsert
@@ -131,7 +128,7 @@ export async function createSoundTouchEngine(
   const audioBuffer = buffer
   if (!insert || !gain || !audioBuffer) {
     disconnectGraph()
-    await safeClose(context)
+    await closeAudioContextSafely(context)
     throw new Error('Compatibility audio could not start.')
   }
 
@@ -149,7 +146,7 @@ export async function createSoundTouchEngine(
       if (next === soundTouchNode) reportError(new Error('The SoundTouch audio worklet failed.'))
     })
     soundTouchNode = next
-    disconnectNode(previous)
+    disconnectAudioNode(previous)
     return next
   }
 
@@ -211,22 +208,11 @@ export async function createSoundTouchEngine(
     async pause(): Promise<number> {
       if (!isPlaying) return frozenPosition
       const position = Math.max(0, timelineSourceAt(context.currentTime))
-      disposeSource()
-      soundTouchNode = null
-      timeline = null
-      previousTimeline = null
-      frozenPosition = position
-      isPlaying = false
+      clearPlayback(position)
       return frozenPosition
     },
     async stop(positionSeconds: number): Promise<void> {
-      disposeSource()
-      disconnectNode(soundTouchNode)
-      soundTouchNode = null
-      timeline = null
-      previousTimeline = null
-      frozenPosition = Math.max(0, positionSeconds)
-      isPlaying = false
+      clearPlayback(Math.max(0, positionSeconds))
     },
     async seek(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
@@ -240,22 +226,20 @@ export async function createSoundTouchEngine(
     },
     async setPlaybackSpeed(rate: number): Promise<void> {
       if (isDisposed) throw new Error('The transport has been disposed.')
-      if (!Number.isFinite(rate) || rate <= 0) {
-        throw new Error('Playback speed must be positive.')
-      }
+      assertPositivePlaybackSpeed(rate)
       if (rate === playbackRate) return
       const oldRate = playbackRate
       const current = isPlaying ? timelineSourceAt(context.currentTime) : frozenPosition
       playbackRate = rate
       if (!isPlaying || !sourceNode || !soundTouchNode) return
       const now = context.currentTime
+      const nowAudibleGraph = now - contextLatencySeconds()
       sourceNode.playbackRate.setValueAtTime(rate, now)
       soundTouchNode.playbackRate.setValueAtTime(rate, now)
-      const transitionGraphStart = now + SOUNDTOUCH_INITIAL_LATENCY_SECONDS
       previousTimeline = timeline
       timeline = {
         sourceSeconds: current + SOUNDTOUCH_INITIAL_LATENCY_SECONDS * oldRate,
-        audibleGraphStart: transitionGraphStart,
+        audibleGraphStart: nowAudibleGraph + SOUNDTOUCH_INITIAL_LATENCY_SECONDS,
         rate,
       }
     },
@@ -273,37 +257,9 @@ export async function createSoundTouchEngine(
       disposeSource()
       context.removeEventListener('statechange', handleStateChange)
       disconnectGraph()
-      void safeClose(context)
+      void closeAudioContextSafely(context)
     },
   }
 
   return engine
-}
-
-function createCompatibilityAudioContext(): AudioContext {
-  if (typeof window === 'undefined') {
-    throw new Error('Web Audio is not supported in this browser.')
-  }
-  const constructor = (window.AudioContext
-    ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as
-    typeof AudioContext | undefined
-  if (!constructor) {
-    throw new Error('Web Audio is not supported in this browser.')
-  }
-  return new constructor({
-    sampleRate: AUDIO_CONTEXT_SAMPLE_RATE,
-    latencyHint: 'interactive',
-  })
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : 'Unknown audio error.'
-}
-
-async function safeClose(context: AudioContext): Promise<void> {
-  try {
-    if (context.state !== 'closed') await context.close()
-  } catch {
-    // Closing an interrupted context is harmless during failure cleanup.
-  }
 }

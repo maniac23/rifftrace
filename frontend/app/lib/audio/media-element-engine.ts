@@ -1,6 +1,14 @@
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
 import {
-  AUDIO_CONTEXT_SAMPLE_RATE,
+  assertPositivePlaybackSpeed,
+  type AudioEngineOptions,
+  closeAudioContextSafely,
+  createInteractiveAudioContext,
+  disconnectAudioNode,
+  formatAudioError,
+  readContextOutputLatencySeconds,
+} from './audio-engine-helpers'
+import {
   POST_STRETCH_INSERT_GAIN,
   SOURCE_GAIN,
 } from './audio-output-constants'
@@ -17,14 +25,9 @@ const MEDIA_RESYNC_THRESHOLD_SECONDS = 0.15
 const WEBKIT_PRESERVES_PITCH_KEY = 'webkitPreservesPitch'
 const MOZ_PRESERVES_PITCH_KEY = 'mozPreservesPitch'
 
-type PitchPreservingAudioElement = HTMLAudioElement
-type PitchPreservingCapabilities = HTMLAudioElement & Record<string, unknown>
+type PitchPreservationCapabilities = HTMLAudioElement & Record<string, unknown>
 
-export interface MediaElementEngineOptions {
-  audioUrl: string
-  projectId: string
-  limiterWorkletUrl: string
-}
+export type MediaElementEngineOptions = AudioEngineOptions
 
 export async function createMediaElementEngine(
   options: MediaElementEngineOptions,
@@ -32,13 +35,6 @@ export async function createMediaElementEngine(
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     throw new Error('HTML media playback is not supported in this browser.')
   }
-  const contextConstructor = (window.AudioContext
-    ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as
-    typeof AudioContext | undefined
-  if (!contextConstructor) {
-    throw new Error('Web Audio is not supported in this browser.')
-  }
-
   const response = await fetch(options.audioUrl)
   if (!response.ok) {
     throw new Error(`The source audio could not be loaded (${response.status}).`)
@@ -46,20 +42,13 @@ export async function createMediaElementEngine(
   const decoded = decodeNormalizedMonoWav(await response.arrayBuffer())
   const peaks = computeWaveformPeaks(decoded.samples).maximum
 
-  const audio = document.createElement('audio') as PitchPreservingAudioElement
-  const canPreservePitch = validatePitchPreservationSupport(audio)
-  if (!canPreservePitch) {
-    throw new Error('This browser cannot preserve pitch during slow playback.')
-  }
+  const audio = document.createElement('audio')
   ensurePitchPreservation(audio)
   audio.preload = 'auto'
   audio.crossOrigin = 'anonymous'
   audio.src = options.audioUrl
 
-  const context = new contextConstructor({
-    sampleRate: AUDIO_CONTEXT_SAMPLE_RATE,
-    latencyHint: 'interactive',
-  })
+  const context = createInteractiveAudioContext()
 
   let mediaSource: MediaElementAudioSourceNode | null = null
   let postStretchInsert: GainNode | null = null
@@ -74,30 +63,13 @@ export async function createMediaElementEngine(
   let anchorContext = 0
   let lastRawMediaTime = 0
 
-  const contextLatencySeconds = (): number => {
-    const outputLatency = (context as AudioContext & { outputLatency?: number }).outputLatency
-    if (typeof outputLatency === 'number' && Number.isFinite(outputLatency) && outputLatency > 0) {
-      return outputLatency
-    }
-    return Number.isFinite(context.baseLatency) && context.baseLatency > 0
-      ? context.baseLatency
-      : 0
-  }
-
-  const disconnectNode = (node: AudioNode | null): void => {
-    if (!node) return
-    try {
-      node.disconnect()
-    } catch {
-      // Already disconnected nodes need no further cleanup.
-    }
-  }
+  const contextLatencySeconds = (): number => readContextOutputLatencySeconds(context)
 
   const disconnectGraph = (): void => {
-    disconnectNode(mediaSource)
-    disconnectNode(postStretchInsert)
-    disconnectNode(sourceGain)
-    disconnectNode(limiterNode)
+    disconnectAudioNode(mediaSource)
+    disconnectAudioNode(postStretchInsert)
+    disconnectAudioNode(sourceGain)
+    disconnectAudioNode(limiterNode)
   }
 
   const reportError = (error: unknown): void => {
@@ -149,8 +121,8 @@ export async function createMediaElementEngine(
     context.removeEventListener('statechange', handleStateChange)
     audio.removeAttribute('src')
     disconnectGraph()
-    await safeClose(context)
-    throw new Error(`Compatibility audio could not start. ${errorMessage(error)}`, { cause: error })
+    await closeAudioContextSafely(context)
+    throw new Error(`Compatibility audio could not start. ${formatAudioError(error)}`, { cause: error })
   }
 
   const ensureContextRunning = async (): Promise<void> => {
@@ -206,35 +178,38 @@ export async function createMediaElementEngine(
     })
   }
 
+  const setMediaElementPosition = (position: number): void => {
+    try {
+      audio.currentTime = position
+    } catch {
+      // The media element may reject seeking before metadata is ready.
+    }
+  }
+
+  const playFrom = async (positionSeconds: number): Promise<void> => {
+    await ensureContextRunning()
+    if (isDisposed) return
+    const position = Math.max(0, positionSeconds)
+    ensurePitchPreservation(audio)
+    audio.playbackRate = playbackRate
+    await setMediaPosition(position)
+    if (isDisposed) return
+    await audio.play()
+    if (isDisposed) return
+    frozenPosition = position
+    isPlaying = true
+    resetAnchor(position)
+  }
+
   const engine: PracticeTransportEngine = {
     mode: 'compatibility',
     compatibilityNotice: MEDIA_COMPATIBILITY_NOTICE,
     waveformPeaks: Array.from(peaks),
     async start(positionSeconds: number): Promise<void> {
-      await ensureContextRunning()
-      if (isDisposed) return
-      const position = Math.max(0, positionSeconds)
-      ensurePitchPreservation(audio)
-      audio.playbackRate = playbackRate
-      await setMediaPosition(position)
-      if (isDisposed) return
-      await audio.play()
-      if (isDisposed) return
-      frozenPosition = position
-      isPlaying = true
-      resetAnchor(position)
+      await playFrom(positionSeconds)
     },
     async resume(): Promise<void> {
-      await ensureContextRunning()
-      if (isDisposed) return
-      ensurePitchPreservation(audio)
-      audio.playbackRate = playbackRate
-      await setMediaPosition(frozenPosition)
-      if (isDisposed) return
-      await audio.play()
-      if (isDisposed) return
-      isPlaying = true
-      resetAnchor(frozenPosition)
+      await playFrom(frozenPosition)
     },
     async pause(): Promise<number> {
       if (!isPlaying) return frozenPosition
@@ -242,22 +217,14 @@ export async function createMediaElementEngine(
       audio.pause()
       isPlaying = false
       frozenPosition = position
-      try {
-        audio.currentTime = position
-      } catch {
-        // The media element may reject seeking before metadata is ready.
-      }
+      setMediaElementPosition(position)
       return frozenPosition
     },
     async stop(positionSeconds: number): Promise<void> {
       audio.pause()
       isPlaying = false
       frozenPosition = Math.max(0, positionSeconds)
-      try {
-        audio.currentTime = frozenPosition
-      } catch {
-        // The media element may reject seeking before metadata is ready.
-      }
+      setMediaElementPosition(frozenPosition)
     },
     async seek(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
@@ -268,9 +235,7 @@ export async function createMediaElementEngine(
     },
     async setPlaybackSpeed(rate: number): Promise<void> {
       if (isDisposed) throw new Error('The transport has been disposed.')
-      if (!Number.isFinite(rate) || rate <= 0) {
-        throw new Error('Playback speed must be positive.')
-      }
+      assertPositivePlaybackSpeed(rate)
       if (rate === playbackRate) return
       ensurePitchPreservation(audio)
       const current = isPlaying ? getCurrentSourceTime() : frozenPosition
@@ -298,25 +263,25 @@ export async function createMediaElementEngine(
         // Releasing the media source is best-effort.
       }
       disconnectGraph()
-      void safeClose(context)
+      void closeAudioContextSafely(context)
     },
   }
 
   return engine
 }
 
-function validatePitchPreservationSupport(audio: PitchPreservingAudioElement): boolean {
-  const capabilities = audio as PitchPreservingCapabilities
+function validatePitchPreservationSupport(audio: HTMLAudioElement): boolean {
+  const capabilities = audio as PitchPreservationCapabilities
   return 'preservesPitch' in capabilities
     || WEBKIT_PRESERVES_PITCH_KEY in capabilities
     || MOZ_PRESERVES_PITCH_KEY in capabilities
 }
 
-function ensurePitchPreservation(audio: PitchPreservingAudioElement): void {
-  const capabilities = audio as PitchPreservingCapabilities
+function ensurePitchPreservation(audio: HTMLAudioElement): void {
   if (!validatePitchPreservationSupport(audio)) {
     throw new Error('This browser cannot preserve pitch during slow playback.')
   }
+  const capabilities = audio as PitchPreservationCapabilities
   audio.preservesPitch = true
   if (WEBKIT_PRESERVES_PITCH_KEY in capabilities) capabilities[WEBKIT_PRESERVES_PITCH_KEY] = true
   if (MOZ_PRESERVES_PITCH_KEY in capabilities) capabilities[MOZ_PRESERVES_PITCH_KEY] = true
@@ -353,16 +318,4 @@ async function waitForMediaMetadata(audio: HTMLAudioElement): Promise<void> {
     audio.addEventListener('error', handleError)
     audio.load()
   })
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : 'Unknown audio error.'
-}
-
-async function safeClose(context: AudioContext): Promise<void> {
-  try {
-    if (context.state !== 'closed') await context.close()
-  } catch {
-    // Closing an interrupted context is harmless during failure cleanup.
-  }
 }

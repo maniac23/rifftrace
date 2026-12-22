@@ -13,6 +13,7 @@ class FakeEngine implements PracticeTransportEngine {
   readonly waveformPeaks = [0.1, 0.8, 0.3]
   readonly mode: PracticeTransportEngineMode
   readonly compatibilityNotice?: string
+  createFallbackEngine?: () => Promise<PracticeTransportEngine>
   position: number
   rate = 1
   isRunning = false
@@ -282,6 +283,47 @@ describe('PracticeTransport', () => {
     expect(compatibilityEngine.isDisposed).toBe(true)
   })
 
+  it('tries the remaining compatibility engine when the first compatibility engine fails fatally', async () => {
+    const soundTouchEngine = new FakeEngine(
+      0,
+      'compatibility',
+      'Compatibility mode: using the SoundTouchJS audio worklet.',
+    )
+    const mediaEngine = new FakeEngine(
+      0,
+      'compatibility',
+      'Compatibility mode: using browser pitch-preserved media playback.',
+    )
+    const createFallbackEngine = vi.fn(async () => mediaEngine)
+    soundTouchEngine.createFallbackEngine = createFallbackEngine
+    const { engine, transport } = setup({ compatibilityEngine: soundTouchEngine })
+    await transport.initialize()
+    await transport.play()
+    engine.advance(1.5)
+    transport.tick()
+    engine.errorHandler?.(new Error('The audio context was closed.'))
+    await transport.waitUntilReady()
+    expect(transport.view.engineMode).toBe('compatibility')
+    expect(transport.view.compatibilityNotice).toContain('SoundTouchJS')
+    soundTouchEngine.advance(0.5)
+    transport.tick()
+    soundTouchEngine.errorHandler?.(new Error('The SoundTouch audio worklet failed.'))
+    await transport.waitUntilReady()
+
+    expect(createFallbackEngine).toHaveBeenCalledOnce()
+    expect(soundTouchEngine.isDisposed).toBe(true)
+    expect(transport.view.status).toBe('ready')
+    expect(transport.view.playback).toBe('playing')
+    expect(transport.view.compatibilityNotice).toBe(
+      'Compatibility mode: using browser pitch-preserved media playback.',
+    )
+    expect(transport.view.sourceSeconds).toBeCloseTo(2, 6)
+    expect(mediaEngine.start).toHaveBeenCalledWith(expect.closeTo(2, 5))
+    mediaEngine.advance(0.5)
+    expect(transport.tick()).toBeCloseTo(2.5, 6)
+    transport.dispose()
+  })
+
   it('falls back to compatibility mode when the default engine cannot initialize', async () => {
     const compatibilityEngine = new FakeEngine(
       0,
@@ -534,7 +576,8 @@ describe('audibleSourceTimeAt', () => {
     expect(
       audibleSourceTimeAt({
         engineInputTime: 2,
-        engineLatencySeconds: 0.05,
+        engineInputLatencySeconds: 0.025,
+        engineOutputLatencySeconds: 0.025,
         contextOutputLatencySeconds: 0.02,
         elapsedSinceEngineUpdateSeconds: 0.1,
       }),
@@ -543,19 +586,21 @@ describe('audibleSourceTimeAt', () => {
     expect(
       audibleSourceTimeAt({
         engineInputTime: 2,
-        engineLatencySeconds: 0.05,
+        engineInputLatencySeconds: 0.025,
+        engineOutputLatencySeconds: 0.025,
         contextOutputLatencySeconds: 0.02,
         elapsedSinceEngineUpdateSeconds: 0.1,
         rate: 0.5,
       }),
-    ).toBeCloseTo(2 - 0.07 * 0.5 + 0.1 * 0.5, 6)
+    ).toBeCloseTo(2 - 0.025 - 0.045 * 0.5 + 0.1 * 0.5, 6)
   })
 
   it('never adds negative latency or negative elapsed time', () => {
     expect(
       audibleSourceTimeAt({
         engineInputTime: 1.5,
-        engineLatencySeconds: -0.1,
+        engineInputLatencySeconds: -0.1,
+        engineOutputLatencySeconds: -0.1,
         contextOutputLatencySeconds: -0.2,
         elapsedSinceEngineUpdateSeconds: -1,
       }),

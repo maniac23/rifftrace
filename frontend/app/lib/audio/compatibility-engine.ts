@@ -1,10 +1,7 @@
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import { formatAudioError, type AudioEngineOptions } from './audio-engine-helpers'
 
-export interface CompatibilityAudioOptions {
-  audioUrl: string
-  projectId: string
-  limiterWorkletUrl: string
-}
+export type CompatibilityAudioOptions = AudioEngineOptions
 
 export type CompatibilityEngineFactory = (
   options: CompatibilityAudioOptions,
@@ -28,7 +25,9 @@ export async function createCompatibilityEngine(
 
   let soundTouchError: unknown
   try {
-    return await soundTouchFactory(audioOptions)
+    const engine = await soundTouchFactory(audioOptions)
+    engine.createFallbackEngine = () => mediaFactory(audioOptions)
+    return engine
   } catch (error) {
     soundTouchError = error
   }
@@ -37,7 +36,7 @@ export async function createCompatibilityEngine(
     return await mediaFactory(audioOptions)
   } catch (mediaError) {
     throw new Error(
-      `Compatibility audio could not start. ${errorMessage(soundTouchError)} ${errorMessage(mediaError)}`,
+      `Compatibility audio could not start. ${formatAudioError(soundTouchError, 'Unknown compatibility audio error.')} ${formatAudioError(mediaError, 'Unknown compatibility audio error.')}`,
       { cause: mediaError },
     )
   }
@@ -55,8 +54,4 @@ async function defaultCreateMediaElementEngine(
 ): Promise<PracticeTransportEngine> {
   const { createMediaElementEngine } = await import('./media-element-engine')
   return createMediaElementEngine(options)
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : 'Unknown compatibility audio error.'
 }
