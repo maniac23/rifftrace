@@ -42,7 +42,7 @@ Enable the Git hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-The pre-commit hook runs `./scripts/check`; the pre-push hook runs `./scripts/check-e2e`.
+The pre-commit hook runs `./scripts/check` and `./scripts/check-e2e`.
 
 ### Accuracy evaluation report (legacy, retired)
 
