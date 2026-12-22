@@ -7,6 +7,7 @@ Key code and test locations for implementation and review work.
 - Vocabulary and domain language → `GLOSSARY.md`
 - Imported Tab authority and Practice Project bundle → `docs/adr/0011-imported-tab-authority-and-practice-bundle.md`
 - Source Audio practice transport → `docs/adr/0012-source-audio-practice-transport.md`
+- Signalsmith worklet timing and transport latency → `docs/agents/signalsmith-timing.md`
 - Manual piecewise Sync Map → `docs/adr/0013-manual-piecewise-sync-map.md`
 - Advisory measure verification findings → `docs/adr/0014-advisory-measure-verification-findings.md`
 - Local browser delivery and Python backend → `docs/adr/0015-local-browser-delivery-and-python-backend.md`
@@ -33,6 +34,7 @@ Key code and test locations for implementation and review work.
 
 ## Frontend
 
+- `.nvmrc` / `frontend/.nvmrc` — Node `24.23.0`; run `nvm use` before direct `pnpm` commands in non-interactive shells.
 - `frontend/app/app.vue` — Practice Project shell; renders the adapted Library or the Studio Desk and initializes theme/library loading.
 - `frontend/app/stores/practice.ts` — v2 Library/project state, view/theme state, session-only Studio Inspector state, project mutations, and shared status/view constants.
 - `frontend/app/lib/practice-api.ts` — typed `/api/v2` HTTP wrappers and error parsing.
@@ -50,7 +52,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/composables/` — `useActionError` and `useApiErrorMeta` for mutation error banners and API error formatting.
 - `frontend/app/assets/css/main.css` — semantic tokens and theme styles.
 - `frontend/app/lib/practice-transport.ts` — Web Audio practice transport state machine, audible Source Time reporting, and engine boundary.
-- `frontend/app/lib/audio/` — normalized mono 16-bit WAV PCM decoding and waveform peaks (`pcm-wav.ts`), the `signalsmith-stretch@1.3.2` engine with source gain `0.85` (`signalsmith-engine.ts`), and the single-pending-segment `SafeStretchScheduler` (#79).
+- `frontend/app/lib/audio/` — normalized mono 16-bit WAV PCM decoding and waveform peaks (`pcm-wav.ts`), the `signalsmith-stretch@1.3.2` engine with source gain `0.85` (`signalsmith-engine.ts`), audible report normalization (`stretch-time-tracker.ts`), and the single-pending-segment `SafeStretchScheduler` (#79).
 - `frontend/public/worklets/safety-limiter.js` — lookahead safety limiter worklet after source gain (`0.98` ceiling, `5 ms` lookahead, `20 ms` release).
 - Legacy v1 editor stores/libs/components (`stores/studio.ts`, `stores/transport.ts`, `EditorView.vue`, analysis/quantization/export/inspector components, and legacy helpers) are retired under ADR-0016.
 
@@ -65,7 +67,8 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/unit/studio-timeline.test.ts` — written-tempo integration, Source Time/score inversion, clamping, provisional/single-anchor/multi-anchor alignment, and shared selection formatting.
 - `frontend/tests/fixtures/guitar-pro/` — curated GP3/GP4/GP5/GPX/GP7/GP8 fixtures plus `README.md`, generation scripts, and exact regeneration commands.
 - `frontend/tests/unit/` — other existing helper/schema/store tests retained during the ADR-0016 transition.
-- `frontend/tests/e2e/support.ts` — `startBackend(dataDir)`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`, `gpFixture`, `openImportDialog`, and `deleteProjectFromLibrary`; specs should import these rather than copying setup.
+- `frontend/tests/unit/stretch-time-tracker.test.ts` and `frontend/tests/unit/signalsmith-engine.test.ts` — worklet report normalization, stale rejection, latency-corrected Source Time, and setup cleanup.
+- `frontend/tests/e2e/support.ts` — `startBackend(dataDir)`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`, `gpFixture`, `openImportDialog`, `importGuitarProProject`, and `deleteProjectFromLibrary`; specs should import these rather than copying setup.
 - `frontend/tests/e2e/practice-projects.spec.ts` — Playwright coverage for Library create/preview/commit, reopen, rename, delete, cancel-without-partial, MIDI unmapped-note exclusion, Guitar Pro review/commit/fallback/encoding/cap-failure flows, and the Studio Desk score/Source Time selection and Inspector behavior.
 - Legacy v1 e2e specs and fixture helpers were deleted under ADR-0016.
 
@@ -74,5 +77,5 @@ Key code and test locations for implementation and review work.
 - **MIDI import / Mapping**: start with ADR-0011 and `backend/app/services/midi_import.py` → `midi_mapping.py` → `api/practice_routes.py` → `models/practice.py`; tests in `backend/tests/test_practice_api.py`. Preview responses expose a flat `mapping.notes` list and top-level `importReport`.
 - **Guitar Pro import / alphaTab**: browser parsing starts in `frontend/app/lib/guitar-pro-import.ts`, which uses pinned `@coderline/alphatab` 1.9.0 (`ScoreLoader`); its packed model/parser source is in `frontend/node_modules/@coderline/alphatab/dist/alphaTab.d.ts` and `dist/alphaTab.core.mjs`. The neutral draft contract is `backend/app/models/guitar_pro.py`, then `services/guitar_pro_import.py` → `/api/v2/guitar-pro/preview` → `/api/v2/projects` in `api/practice_routes.py`. Fixtures, generators, regeneration commands, and alphaTab export caveats are in `frontend/tests/fixtures/guitar-pro/README.md`; tests are `backend/tests/test_guitar_pro_import.py` and `frontend/tests/unit/guitar-pro-import.test.ts`.
 - **Bundle storage / schema**: start with `backend/app/storage/practice.py`, `models/practice.py`, and `services/practice_limits.py`; check `project.json`, `source.wav`, `tab-source.<ext>`, and manifest verification. Legacy v1 directories must remain untouched.
-- **Library / Studio Desk UI**: start with `frontend/app/stores/practice.ts`, `lib/practice-api.ts`, `lib/practice-schemas.ts`, `lib/guitar-pro-import.ts`, `lib/practice-score.ts`, `lib/studio-timeline.ts`, `lib/practice-transport.ts`, `lib/audio/{pcm-wav,safe-stretch-scheduler,signalsmith-engine}.ts`, and `components/{LibraryView,ProjectList,ProjectCard,ProjectImportDialog,RenameProjectDialog,DeleteProjectDialog,StudioDesk,StudioSourceAudio,StudioScoreSurface,StudioTransportBar,StudioInspector}.vue`; limiter worklet in `frontend/public/worklets/safety-limiter.js`; e2e in `frontend/tests/e2e/practice-projects.spec.ts`.
+- **Library / Studio Desk UI**: start with `frontend/app/stores/practice.ts`, `lib/practice-api.ts`, `lib/practice-schemas.ts`, `lib/guitar-pro-import.ts`, `lib/practice-score.ts`, `lib/studio-timeline.ts`, `lib/practice-transport.ts`, `lib/audio/{pcm-wav,safe-stretch-scheduler,signalsmith-engine,stretch-time-tracker}.ts`, and `components/{LibraryView,ProjectList,ProjectCard,ProjectImportDialog,RenameProjectDialog,DeleteProjectDialog,StudioDesk,StudioSourceAudio,StudioScoreSurface,StudioTransportBar,StudioInspector}.vue`; limiter worklet in `frontend/public/worklets/safety-limiter.js`; timing contract in `docs/agents/signalsmith-timing.md`; e2e in `frontend/tests/e2e/practice-projects.spec.ts`.
 - **Design contract**: update `docs/design-system.md` §5/§7 and run `./scripts/check-design-contract` when adding or retiring components.

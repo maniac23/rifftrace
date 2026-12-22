@@ -72,7 +72,7 @@ Two-layer Tailwind v4 `@theme` contract:
 
 Rules:
 
-- Components use semantic tokens exclusively, never raw palette values.
+- Components use semantic tokens exclusively, never raw palette values. `local/no-raw-palette` enforces this mechanically for active `app/**/*.{ts,vue}` code; token definitions in `app/assets/css/main.css` are the exception.
 - The active theme is selected by root `data-theme`.
 - Flag tokens always pair with icon and label, never color alone.
 

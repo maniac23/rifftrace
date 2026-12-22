@@ -4,7 +4,8 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 
 ## E2E practice helpers
 
-- Shared e2e helpers (`startBackend`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`, `gpFixture`, `openImportDialog`, `deleteProjectFromLibrary`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying backend startup, health polling, fixture generation, fixture path resolution, dialog setup, or project cleanup. Keep a helper spec-local only when a single test body uses it.
+- Shared e2e helpers (`startBackend`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`, `gpFixture`, `openImportDialog`, `importGuitarProProject`, `deleteProjectFromLibrary`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying backend startup, health polling, fixture generation, fixture path resolution, dialog setup, composite import/commit flows, or project cleanup.
+- Move a composite flow into `support.ts` as soon as two or more tests use it. Keep a helper spec-local only when a single test body uses it, or when the tests intentionally branch on preview warnings, encoding, limits, or injected failures that the shared helper does not model.
 - Legacy v1 score refresh and editor fixture helpers were retired with the legacy editor under ADR-0016.
 
 ## Magic values in timing and layout code

@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test'
 import {
   deleteProjectFromLibrary,
   gpFixture,
+  importGuitarProProject,
   makeMidiBuffer,
   makeWavBuffer,
   openImportDialog,
@@ -358,13 +359,7 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   page,
 }) => {
   const projectName = 'Studio Desk Shared GP'
-  await openImportDialog(page, projectName, 30)
-  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('complex-gp8.gp'))
-  await page.getByTestId('import-preview-button').click()
-  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
-  await page.getByTestId('import-confirm-gp-review').check()
-  await page.getByTestId('import-commit-button').click()
-  await expect(page.getByTestId('import-dialog')).toBeHidden()
+  await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
 
   const card = page.locator('[data-project-id]').filter({ hasText: projectName }).first()
   await card.click()
@@ -448,14 +443,12 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByTestId('studio-score-selection')).not.toHaveText(
     beforeClickSelection ?? '',
   )
-  const playheadBox = await page.getByTestId('studio-waveform-playhead').boundingBox()
-  expect(playheadBox).not.toBeNull()
-  expect(playheadBox!.x + playheadBox!.width / 2).toBeGreaterThan(
-    waveformBox!.x + waveformBox!.width * 0.08,
-  )
-  expect(playheadBox!.x + playheadBox!.width / 2).toBeLessThan(
-    waveformBox!.x + waveformBox!.width * 0.12,
-  )
+  const playheadCenterX = async (): Promise<number> => {
+    const box = await page.getByTestId('studio-waveform-playhead').boundingBox()
+    return box === null ? 0 : box.x + box.width / 2
+  }
+  await expect.poll(playheadCenterX).toBeGreaterThan(waveformBox!.x + waveformBox!.width * 0.08)
+  expect(await playheadCenterX()).toBeLessThan(waveformBox!.x + waveformBox!.width * 0.12)
 
   await waveform.focus()
   await page.keyboard.press('Home')
@@ -505,13 +498,7 @@ test('Studio Desk Inspector opens as a modal drawer below 1280px with Escape and
 }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   const projectName = 'Studio Desk Narrow GP'
-  await openImportDialog(page, projectName)
-  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('standard-gp7.gp'))
-  await page.getByTestId('import-preview-button').click()
-  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
-  await page.getByTestId('import-confirm-gp-review').check()
-  await page.getByTestId('import-commit-button').click()
-  await expect(page.getByTestId('import-dialog')).toBeHidden()
+  await importGuitarProProject(page, projectName, 'standard-gp7.gp')
 
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()
@@ -556,13 +543,7 @@ test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Spa
   page,
 }) => {
   const projectName = 'Studio Transport GP'
-  await openImportDialog(page, projectName, 30)
-  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('complex-gp8.gp'))
-  await page.getByTestId('import-preview-button').click()
-  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
-  await page.getByTestId('import-confirm-gp-review').check()
-  await page.getByTestId('import-commit-button').click()
-  await expect(page.getByTestId('import-dialog')).toBeHidden()
+  await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
 
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()
@@ -673,13 +654,7 @@ test('Studio Desk shows an unavailable-audio state without silent fallback or fa
     Object.defineProperty(window, 'AudioWorkletNode', { configurable: true, value: undefined })
   })
   const projectName = 'Studio Unavailable Audio'
-  await openImportDialog(page, projectName)
-  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('standard-gp7.gp'))
-  await page.getByTestId('import-preview-button').click()
-  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
-  await page.getByTestId('import-confirm-gp-review').check()
-  await page.getByTestId('import-commit-button').click()
-  await expect(page.getByTestId('import-dialog')).toBeHidden()
+  await importGuitarProProject(page, projectName, 'standard-gp7.gp')
 
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()

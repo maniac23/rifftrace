@@ -40,6 +40,7 @@ const transportView = ref<PracticeTransportView | null>(null)
 const liveStatus = ref('')
 let transport: PracticeTransport | null = null
 let playbackFrame: number | null = null
+let seekRevision = 0
 let wideQuery: MediaQueryList | null = null
 
 const project = computed<PracticeProject | null>(() => store.activeProject)
@@ -152,8 +153,9 @@ watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
 async function seekTransport(sourceSeconds: number): Promise<void> {
   const controller = transport
   if (!controller) return
+  const revision = ++seekRevision
   await controller.seek(sourceSeconds)
-  if (transport !== controller) return
+  if (transport !== controller || revision !== seekRevision) return
   transportView.value = controller.view
   const current = project.value
   if (current) {

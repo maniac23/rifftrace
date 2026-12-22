@@ -198,6 +198,52 @@ const iconTokenSize = {
   },
 }
 
+const RAW_HEX_COLOR_PATTERN = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/g
+
+const noRawPalette = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Forbid raw palette hex colors in active app code in favor of semantic tokens.',
+    },
+    messages: {
+      palette:
+        'Raw palette color `{{color}}` is forbidden; use a semantic token from docs/design-system.md.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const sourceCode = context.sourceCode
+
+    function isInsideComment(index) {
+      return sourceCode.getAllComments().some(
+        (comment) => comment.range[0] <= index && index <= comment.range[1],
+      )
+    }
+
+    return {
+      Program() {
+        const text = sourceCode.text
+        RAW_HEX_COLOR_PATTERN.lastIndex = 0
+        let match = RAW_HEX_COLOR_PATTERN.exec(text)
+        while (match) {
+          if (!isInsideComment(match.index)) {
+            context.report({
+              loc: {
+                start: sourceCode.getLocFromIndex(match.index),
+                end: sourceCode.getLocFromIndex(match.index + match[0].length),
+              },
+              messageId: 'palette',
+              data: { color: match[0] },
+            })
+          }
+          match = RAW_HEX_COLOR_PATTERN.exec(text)
+        }
+      },
+    }
+  },
+}
+
 export default withNuxt(
   {
     files: ['app/**/*.{ts,vue}'],
@@ -213,12 +259,14 @@ export default withNuxt(
           'boolean-name-prefix': booleanNamePrefix,
           'icon-token-size': iconTokenSize,
           'no-magic-numbers': noMagicNumbers,
+          'no-raw-palette': noRawPalette,
         },
       },
     },
     rules: {
       'local/boolean-name-prefix': 'error',
       'local/icon-token-size': 'error',
+      'local/no-raw-palette': 'error',
     },
   },
   {

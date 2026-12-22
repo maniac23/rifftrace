@@ -120,6 +120,21 @@ export async function openImportDialog(
   })
 }
 
+export async function importGuitarProProject(
+  page: Page,
+  name: string,
+  fixtureName: string,
+  audioDurationSeconds: number = DEFAULT_AUDIO_DURATION_SECONDS,
+): Promise<void> {
+  await openImportDialog(page, name, audioDurationSeconds)
+  await page.getByTestId('import-tab-input').setInputFiles(gpFixture(fixtureName))
+  await page.getByTestId('import-preview-button').click()
+  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
+  await page.getByTestId('import-confirm-gp-review').check()
+  await page.getByTestId('import-commit-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeHidden()
+}
+
 export async function deleteProjectFromLibrary(page: Page, name: string): Promise<void> {
   const card = page.locator('[data-project-id]').filter({ hasText: name }).first()
   const projectId = await card.getAttribute('data-project-id')
