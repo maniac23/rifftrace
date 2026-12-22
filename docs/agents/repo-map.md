@@ -18,14 +18,14 @@ Key code and test locations for implementation and review work.
 ## Backend
 
 - `backend/app/main.py` — app setup, `RIFFTRACE_DATA_DIR` / OS app-data resolution, v2 router wiring, request-size middleware.
-- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, alignment update with revision conflict handling, Source Audio and Imported Tab replacement (`PUT /projects/{id}/source-audio`, `PUT /projects/{id}/tab`) with confirmation/stale-revision checks, normalized Source Audio bytes, MIDI preview/validation, Guitar Pro review/commit, atomic project create.
+- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, alignment update with revision conflict handling, Source Audio and Imported Tab replacement (`PUT /projects/{id}/source-audio`, `PUT /projects/{id}/tab`) requiring `expectedAnchorRevision` and confirmation (`CONFIRMATION_REQUIRED` / `ALIGNMENT_CONFLICT` on stale revision), normalized Source Audio bytes, MIDI preview/validation, Guitar Pro review/commit, atomic project create.
 - `backend/app/models/practice.py` — v2 Practice Project, rational `Beat`/`Bpm`, Imported Tab/notation, ImportReport, Alignment, Manifest, and API response models.
 - `backend/app/models/guitar_pro.py` — renderer-neutral browser Guitar Pro draft models, source formats, encodings, and draft validation.
 - `backend/app/services/midi_import.py` — Standard MIDI type 0/1 parsing, channel/percussion handling, linear measures, tempo/meter maps, warnings and loss reporting.
 - `backend/app/services/midi_mapping.py` — deterministic derived Positions, pitch-only preview, tuning/exclusion handling, commit validation.
 - `backend/app/services/guitar_pro_import.py` — Guitar Pro report validation, repeat/alternate-ending unrolling and fallback, expansion limits, exact rational timeline/tempo/meter maps, notation preservation, and active-track/tuning validation.
 - `backend/app/services/practice_limits.py` — configurable audio, request, measure/note, and JSON limits.
-- `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, staged bundle promotion for create and replace with rollback to previous complete bundle on failure, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
+- `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, per-project locking around read/mutate/swap, staged bundle promotion for create and replace with `expectedAnchorRevision`/`updatedAt` re-check at promotion, rollback and orphaned-backup recovery, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
 - `backend/app/services/audio.py` — FFmpeg normalization/integrity checks and audio filename/MIME helpers.
 - `backend/app/services/tunings.py` — built-in six-string tunings and Tuning model conversion.
 - `backend/app/errors.py` — structured error envelope, status mapping, and v2 error codes.
@@ -63,7 +63,7 @@ Key code and test locations for implementation and review work.
 
 - `backend/tests/test_practice_api.py` — v2 API/bundle contract tests: preview/mapping/tuning/exclusions, MIDI type 0/1 and rejection/loss rules, atomic lifecycle, manifest hashes, limits, audio validation, alignment validation/revision conflicts/round-trip, legacy preservation, newer-schema rejection, path safety, and storage failure.
 - `backend/tests/test_guitar_pro_import.py` — Guitar Pro draft/preview/commit/reopen contracts: unrolling, alternate endings/fallback, pickup/mid-measure tempo, active tracks, encoding overrides, notation/losses, limits, report binding, snapshot bytes, and failed commit leaving Library unchanged.
-- `backend/tests/test_practice_replace.py` — `/api/v2` Source Audio and Imported Tab replacement contracts: confirmation/stale-revision/hash/report/tuning/exclusion/limits validation, preserved vs reset alignment, snapshot extension cleanup, atomic rollback, legacy/newer-schema protection, and reopen.
+- `backend/tests/test_practice_replace.py` — `/api/v2` Source Audio and Imported Tab replacement contracts: required `expectedAnchorRevision` and stale/interleaved-revision conflicts, confirmation/hash/report/tuning/exclusion/limits validation, preserved vs reset alignment, snapshot extension cleanup, staged-write/promotion/rollback atomicity and interrupted-backup recovery, legacy/newer-schema protection, and reopen.
 - `backend/tests/conftest.py` — temp data-root/client fixtures and WAV builders.
 - `frontend/tests/unit/practice.test.ts` — v2 upload validation, rational/measure/position formatting, and search helpers.
 - `frontend/tests/unit/guitar-pro-import.test.ts` — browser GP3–GP8 parsing, format/encoding detection, repeat metadata, tuning/string conversion, notation/loss reporting, decoding caps, and fixture coverage.

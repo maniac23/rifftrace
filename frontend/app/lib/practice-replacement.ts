@@ -53,12 +53,10 @@ export function replacementPreservesAlignment(
     return false
   }
 
-  const firstMeasure = candidate.measures[0]
   const lastMeasure = candidate.measures[candidate.measures.length - 1]
-  if (!firstMeasure || !lastMeasure) return project.alignment.anchors.length === 0
+  if (!lastMeasure) return false
 
   const zero = rational(0)
-  const firstBeat = firstMeasure.startBeat
   const lastBeat = addRationals(lastMeasure.startBeat, lastMeasure.durationBeats)
   const audioDurationSec = project.sourceAudio.durationSec
   return project.alignment.anchors.every(
@@ -66,7 +64,6 @@ export function replacementPreservesAlignment(
       anchor.sourceSeconds >= 0 &&
       anchor.sourceSeconds <= audioDurationSec &&
       compareRationals(anchor.scoreBeat, zero) >= 0 &&
-      compareRationals(anchor.scoreBeat, firstBeat) >= 0 &&
       compareRationals(anchor.scoreBeat, lastBeat) <= 0,
   )
 }

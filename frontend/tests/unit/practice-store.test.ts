@@ -478,8 +478,10 @@ describe('practice store file replacement', () => {
     })
     expect(apiMocks.replacePracticeSourceAudio).not.toHaveBeenCalled()
 
-    store.discardAlignmentChanges()
+    store.requestFileReplacement('audio')
+    store.confirmDiscardPendingReplacement()
     expect(store.isAlignmentDirty).toBe(false)
+    store.cancelActiveReplacement()
     const beforeProject = store.activeProject
     const conflict = new ApiRequestError(
       409,

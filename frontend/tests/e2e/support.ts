@@ -227,6 +227,7 @@ export async function pinAndSaveSyncAlignment(page: Page): Promise<void> {
   await page.getByTestId('studio-sync-save').click()
   await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
   await expect(page.getByTestId('studio-sync-state')).toHaveText('Pinned')
+  await expectStudioSourceConsistent(page)
 }
 
 export async function fetchPracticeProjectSnapshot(
@@ -293,7 +294,7 @@ export async function expectStudioSourceConsistent(page: Page): Promise<void> {
         .evaluate((element) => Number.parseFloat((element as HTMLElement).style.left))
       const expectedPercent =
         durationSeconds > 0
-          ? Math.min(100, Math.max(0, (sourceSeconds / durationSeconds) * 100))
+          ? Math.min(100, Math.max(0, (waveformValueNow / durationSeconds) * 100))
           : 0
 
       return (

@@ -427,12 +427,9 @@ def get_project_audio(project_id: str, request: Request) -> Response:
 
 def _check_expected_anchor_revision(
     existing: PracticeProject,
-    expected_anchor_revision: int | None,
+    expected_anchor_revision: int,
 ) -> None:
-    if (
-        expected_anchor_revision is not None
-        and expected_anchor_revision != existing.alignment.anchorRevision
-    ):
+    if expected_anchor_revision != existing.alignment.anchorRevision:
         raise ApiError(
             "ALIGNMENT_CONFLICT",
             details=[
@@ -447,8 +444,8 @@ async def replace_project_source_audio(
     project_id: str,
     request: Request,
     audio: Annotated[UploadFile, File()],
+    expectedAnchorRevision: Annotated[int, Form(ge=0)],
     confirmed: Annotated[bool, Form()] = False,
-    expectedAnchorRevision: Annotated[int | None, Form()] = None,
 ) -> PracticeProject:
     store = _get_store(request)
     limits = _get_limits(request)
@@ -469,9 +466,7 @@ async def replace_project_source_audio(
         audio_bytes, audio.filename, audio.content_type, store, limits
     )
     tab_bytes = store.read_tab_bytes(existing)
-    alignment = make_provisional_alignment().model_copy(
-        update={"anchorRevision": existing.alignment.anchorRevision + 1}
-    )
+    alignment = reset_alignment_to_provisional(existing.alignment.anchorRevision + 1)
     try:
         manifest = build_manifest(
             source_wav,
@@ -490,7 +485,14 @@ async def replace_project_source_audio(
         )
     except ValidationError as exc:
         raise _validation_error(exc) from None
-    return store.replace_project(project_id, updated, source_wav, tab_bytes)
+    return store.replace_project(
+        project_id,
+        updated,
+        source_wav,
+        tab_bytes,
+        expected_anchor_revision=expectedAnchorRevision,
+        expected_updated_at=existing.updatedAt,
+    )
 
 
 @router.put("/projects/{project_id}/tab", response_model=PracticeProject)
@@ -499,6 +501,7 @@ async def replace_project_tab(
     request: Request,
     tab: Annotated[UploadFile, File()],
     tabSha256: Annotated[str, Form()],
+    expectedAnchorRevision: Annotated[int, Form(ge=0)],
     tuningId: Annotated[str | None, Form()] = None,
     confirmed: Annotated[bool, Form()] = False,
     excludedNoteIds: Annotated[str, Form()] = "[]",
@@ -506,7 +509,6 @@ async def replace_project_tab(
     draft: Annotated[str | None, Form()] = None,
     report: Annotated[str | None, Form()] = None,
     encoding: Annotated[str | None, Form()] = None,
-    expectedAnchorRevision: Annotated[int | None, Form()] = None,
 ) -> PracticeProject:
     store = _get_store(request)
     limits = _get_limits(request)
@@ -562,7 +564,14 @@ async def replace_project_tab(
         )
     except ValidationError as exc:
         raise _validation_error(exc) from None
-    return store.replace_project(project_id, updated, source_wav, tab_bytes)
+    return store.replace_project(
+        project_id,
+        updated,
+        source_wav,
+        tab_bytes,
+        expected_anchor_revision=expectedAnchorRevision,
+        expected_updated_at=existing.updatedAt,
+    )
 
 
 @router.post("/midi/preview", response_model=MidiPreviewResponse)

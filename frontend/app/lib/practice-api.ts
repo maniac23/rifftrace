@@ -281,11 +281,11 @@ export async function createPracticeProject(
 
 export interface ReplacePracticeSourceAudioInput {
   audio: File
-  expectedAnchorRevision?: number
+  expectedAnchorRevision: number
 }
 
 export interface ReplacePracticeTabInput extends TabCommitFields {
-  expectedAnchorRevision?: number
+  expectedAnchorRevision: number
 }
 
 export async function replacePracticeSourceAudio(
@@ -296,9 +296,7 @@ export async function replacePracticeSourceAudio(
   const form = new FormData()
   form.append('audio', input.audio, input.audio.name)
   form.append('confirmed', 'true')
-  if (input.expectedAnchorRevision !== undefined) {
-    form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
-  }
+  form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
   const response = await request(
     `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/source-audio`,
     {
@@ -317,9 +315,7 @@ export async function replacePracticeTab(
 ): Promise<PracticeProject> {
   const form = new FormData()
   appendTabCommitFields(form, input)
-  if (input.expectedAnchorRevision !== undefined) {
-    form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
-  }
+  form.append('expectedAnchorRevision', String(input.expectedAnchorRevision))
   const response = await request(
     `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/tab`,
     {

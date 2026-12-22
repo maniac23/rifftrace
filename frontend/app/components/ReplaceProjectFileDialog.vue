@@ -148,8 +148,17 @@ const dialogDescription = computed(() =>
     ? 'Upload new Source Audio and review the replacement. The Imported Tab and project metadata stay unchanged.'
     : 'Upload a Standard MIDI or Guitar Pro file, review its mapping or import report, and confirm the replacement.',
 )
+const hasManualAnchor = computed(
+  () => (store.activeProject?.alignment.anchors.length ?? 0) > 0,
+)
+const isAlignmentResetDestructive = computed(
+  () => !isAudioReplacement.value || hasManualAnchor.value,
+)
 const alignmentNoticeTitle = computed(() => {
   if (isAlignmentResetRequired.value) {
+    if (isAudioReplacement.value && !hasManualAnchor.value) {
+      return 'Sync Map is already Provisional'
+    }
     return isAudioReplacement.value
       ? 'Alignment will reset to Provisional'
       : 'Alignment will reset: measure grid or Written Tempo Map changed'
@@ -158,14 +167,23 @@ const alignmentNoticeTitle = computed(() => {
 })
 const alignmentNoticeBody = computed(() => {
   if (isAlignmentResetRequired.value) {
+    if (isAudioReplacement.value && !hasManualAnchor.value) {
+      return `No manual anchor or Tempo Scale edits are present to discard. Replacing Source Audio keeps the Provisional Sync Map and advances its revision from r${currentRevision.value} to r${nextRevision.value}.`
+    }
     return `Replacing will discard the current manual anchor and Tempo Scale edits, reset the Sync Map to Beat 0 at 0:00.00 with Tempo Scale 1, and increment Sync Map revision from r${currentRevision.value} to r${nextRevision.value}.`
   }
   return `Measure grid and Written Tempo Map match, so the current Sync Map anchor and Tempo Scale stay unchanged at revision r${currentRevision.value}.`
 })
-const resetConfirmTitle = computed(() =>
-  isAudioReplacement.value
-    ? 'Reset Sync Map and replace Source Audio?'
-    : 'Reset Sync Map and replace Imported Tab?',
+const resetConfirmTitle = computed(() => {
+  if (isAudioReplacement.value) {
+    return hasManualAnchor.value
+      ? 'Reset Sync Map and replace Source Audio?'
+      : 'Replace Source Audio?'
+  }
+  return 'Reset Sync Map and replace Imported Tab?'
+})
+const resetConfirmLabel = computed(() =>
+  isAlignmentResetDestructive.value ? 'Reset and replace' : 'Replace audio',
 )
 const resetConfirmDescription = computed(
   () =>
@@ -262,16 +280,6 @@ function resetPreview(): void {
   isPreviewing.value = false
 }
 
-function resetPreviewKeepEncoding(): void {
-  preview.value = null
-  gpDraft.value = null
-  gpPreview.value = null
-  isConfirmed.value = false
-  excludedNoteIds.value = []
-  previewRequestId.value += 1
-  isPreviewing.value = false
-}
-
 async function runPreview(isReparse = true): Promise<void> {
   if (isGuitarPro.value) {
     await runGuitarProPreview(isReparse)
@@ -348,9 +356,8 @@ async function runGuitarProPreview(isReparse = true): Promise<void> {
 }
 
 function handleEncodingChange(): void {
-  isConfirmed.value = false
   if (!gpDraft.value) return
-  resetPreviewKeepEncoding()
+  resetPreview()
   void runGuitarProPreview(true)
 }
 
@@ -935,9 +942,9 @@ async function commit(): Promise<void> {
     :is-open="isResetConfirmOpen"
     :title="resetConfirmTitle"
     :description="resetConfirmDescription"
-    confirm-label="Reset and replace"
+    :confirm-label="resetConfirmLabel"
     cancel-label="Cancel"
-    is-destructive
+    :is-destructive="isAlignmentResetDestructive"
     test-id="replace-reset-dialog"
     confirm-test-id="replace-reset-confirm"
     cancel-test-id="replace-reset-cancel"

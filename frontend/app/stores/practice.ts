@@ -568,7 +568,6 @@ export const usePracticeStore = defineStore('practice', () => {
     createProject,
     requestFileReplacement,
     cancelPendingReplacement,
-    discardAlignmentChanges,
     confirmDiscardPendingReplacement,
     confirmSavePendingReplacement,
     cancelActiveReplacement,

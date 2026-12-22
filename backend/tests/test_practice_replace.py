@@ -139,7 +139,10 @@ def test_replace_source_audio_requires_confirmation_and_keeps_bundle_intact(
     before_files = bundle_files(directory)
     new_audio = make_wav_bytes(duration_seconds=3.0, frequency=440.0)
 
-    for extra_data in ({}, {"confirmed": "false"}):
+    for extra_data in (
+        {"expectedAnchorRevision": "1"},
+        {"confirmed": "false", "expectedAnchorRevision": "1"},
+    ):
         data = dict(extra_data)
         response = client.put(
             f"/api/v2/projects/{created['id']}/source-audio",
@@ -248,7 +251,7 @@ def test_replace_source_audio_rejects_stale_revision_and_missing_or_special_proj
     missing = client.put(
         "/api/v2/projects/proj_missing/source-audio",
         files={"audio": ("take-2.wav", new_audio, "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert missing.status_code == 404
     assert missing.json()["error"]["code"] == "PROJECT_NOT_FOUND"
@@ -261,7 +264,7 @@ def test_replace_source_audio_rejects_stale_revision_and_missing_or_special_proj
     legacy = client.put(
         "/api/v2/projects/proj_legacy_v1/source-audio",
         files={"audio": ("take-2.wav", new_audio, "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert legacy.status_code == 404
     assert (legacy_dir / "project.json").is_file()
@@ -274,7 +277,7 @@ def test_replace_source_audio_rejects_stale_revision_and_missing_or_special_proj
     newer = client.put(
         "/api/v2/projects/proj_newer_v3/source-audio",
         files={"audio": ("take-2.wav", new_audio, "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert newer.status_code == 422
     assert newer.json()["error"]["code"] == "UNSUPPORTED_SCHEMA"
@@ -298,7 +301,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
     corrupt = client.put(
         url,
         files={"audio": ("broken.wav", b"not really wav", "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert corrupt.status_code == 400
     assert corrupt.json()["error"]["code"] == "INVALID_AUDIO"
@@ -306,7 +309,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
     bad_ext = client.put(
         url,
         files={"audio": ("notes.txt", make_wav_bytes(2.0), "text/plain")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert bad_ext.status_code == 400
     assert bad_ext.json()["error"]["code"] == "INVALID_AUDIO"
@@ -320,7 +323,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
         too_long = limit_client.put(
             url,
             files={"audio": ("long.wav", make_wav_bytes(3.0), "audio/wav")},
-            data={"confirmed": "true"},
+            data={"confirmed": "true", "expectedAnchorRevision": "1"},
         )
         assert too_long.status_code == 413
         assert too_long.json()["error"]["code"] == "AUDIO_TOO_LONG"
@@ -333,7 +336,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
         too_big = bundle_client.put(
             url,
             files={"audio": ("bigger.wav", make_wav_bytes(6.0, frequency=300.0), "audio/wav")},
-            data={"confirmed": "true"},
+            data={"confirmed": "true", "expectedAnchorRevision": "1"},
         )
         assert too_big.status_code == 413
         assert too_big.json()["error"]["code"] == "REQUEST_TOO_LARGE"
@@ -352,7 +355,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
     failed_start = client.put(
         url,
         files={"audio": ("new.wav", make_wav_bytes(2.0, frequency=500.0), "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert failed_start.status_code == 500
     assert failed_start.json()["error"]["code"] == "STORAGE_ERROR"
@@ -367,7 +370,7 @@ def test_replace_source_audio_validates_audio_and_atomic_storage_failures_preser
     failed_promote = client.put(
         url,
         files={"audio": ("new.wav", make_wav_bytes(2.0, frequency=500.0), "audio/wav")},
-        data={"confirmed": "true"},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
     )
     assert failed_promote.status_code == 500
     assert failed_promote.json()["error"]["code"] == "STORAGE_ERROR"
@@ -389,6 +392,7 @@ def replace_tab_request(
     excluded: list[str] | None = None,
     confirmed: bool | None = True,
     expected_revision: int | None = None,
+    omit_revision: bool = False,
     draft: dict[str, Any] | None = None,
     report: dict[str, Any] | None = None,
     sha_override: str | None = None,
@@ -403,8 +407,16 @@ def replace_tab_request(
         data["activeTrackId"] = active_track_id
     if confirmed is not None:
         data["confirmed"] = "true" if confirmed else "false"
-    if expected_revision is not None:
-        data["expectedAnchorRevision"] = str(expected_revision)
+    if not omit_revision:
+        revision = expected_revision
+        if revision is None:
+            fetched = client.get(f"/api/v2/projects/{project_id}")
+            revision = (
+                int(fetched.json()["alignment"]["anchorRevision"])
+                if fetched.status_code == 200
+                else 0
+            )
+        data["expectedAnchorRevision"] = str(revision)
     if draft is not None:
         data["draft"] = json.dumps(draft)
     if report is not None:
@@ -627,7 +639,12 @@ def test_replace_tab_rejects_stale_invalid_hash_tuning_and_unmapped_midi_without
     empty_hash = client.put(
         f"/api/v2/projects/{project_id}/tab",
         files={"tab": ("riff.mid", compatible, "audio/midi")},
-        data={"tabSha256": "", "confirmed": "true", "tuningId": "standard"},
+        data={
+            "tabSha256": "",
+            "confirmed": "true",
+            "tuningId": "standard",
+            "expectedAnchorRevision": "1",
+        },
     )
     assert empty_hash.status_code == 422
     assert empty_hash.json()["error"]["code"] == "VALIDATION_ERROR"
@@ -650,6 +667,7 @@ def test_replace_tab_rejects_stale_invalid_hash_tuning_and_unmapped_midi_without
             "tabSha256": hashlib.sha256(b"not a midi file").hexdigest(),
             "confirmed": "true",
             "tuningId": "standard",
+            "expectedAnchorRevision": "1",
         },
     )
     assert bad_midi.status_code == 422
@@ -933,3 +951,230 @@ def test_replace_tab_gp_review_and_active_track_and_snapshot_extension_cleanup(
 
     with reopen_client(data_dir) as reopened_client:
         assert reopened_client.get(f"/api/v2/projects/{project_id}").json() == gp2_project
+
+
+def test_replace_requires_expected_anchor_revision_form_field(
+    client: TestClient,
+    data_dir: Path,
+) -> None:
+    created = create_midi_project(client)
+    project_id = created["id"]
+    directory = project_dir(data_dir, project_id)
+    before_files = bundle_files(directory)
+    replacement_midi = make_grid_midi(8, pitches=[69, 67, 65, 64, 62, 60, 59, 57])
+
+    audio_response = client.put(
+        f"/api/v2/projects/{project_id}/source-audio",
+        files={"audio": ("take-2.wav", make_wav_bytes(3.0), "audio/wav")},
+        data={"confirmed": "true"},
+    )
+    assert audio_response.status_code == 422
+    assert audio_response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    tab_response = replace_tab_request(
+        client,
+        project_id,
+        replacement_midi,
+        confirmed=True,
+        omit_revision=True,
+    )
+    assert tab_response.status_code == 422
+    assert tab_response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bundle_files(directory) == before_files
+    assert_no_staging_or_backup(data_dir)
+
+
+def test_replace_rejects_alignment_save_interleaved_before_commit(
+    client: TestClient,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.api.practice_routes as routes_module
+    from app.models.practice import Alignment
+
+    store = client.app.state.practice_store
+
+    def save_concurrent_alignment(revision: int, score_beat: float, source_seconds: float) -> None:
+        store.update_alignment(
+            project_id,
+            revision,
+            Alignment.model_validate(
+                {
+                    "anchorRevision": revision,
+                    "tempoScale": {"numerator": 101, "denominator": 100},
+                    "anchors": [
+                        {
+                            "scoreBeat": {
+                                "numerator": int(score_beat),
+                                "denominator": 1,
+                            },
+                            "sourceSeconds": source_seconds,
+                        }
+                    ],
+                }
+            ),
+        )
+
+    created = create_midi_project(client)
+    project_id = created["id"]
+    pin_alignment(client, project_id, expected_revision=0, score_beat=4.0, source_seconds=0.5)
+    before_wav = (project_dir(data_dir, project_id) / "source.wav").read_bytes()
+    real_normalize = routes_module._normalize_audio_upload
+
+    def normalize_then_save_alignment(*args: Any, **kwargs: Any) -> Any:
+        result = real_normalize(*args, **kwargs)
+        save_concurrent_alignment(1, 8.0, 2.5)
+        return result
+
+    monkeypatch.setattr(
+        routes_module,
+        "_normalize_audio_upload",
+        normalize_then_save_alignment,
+    )
+    audio_response = client.put(
+        f"/api/v2/projects/{project_id}/source-audio",
+        files={"audio": ("take-2.wav", make_wav_bytes(3.0, frequency=330.0), "audio/wav")},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
+    )
+    assert audio_response.status_code == 409
+    assert audio_response.json()["error"]["code"] == "ALIGNMENT_CONFLICT"
+    monkeypatch.undo()
+
+    after_audio = client.get(f"/api/v2/projects/{project_id}").json()
+    assert after_audio["alignment"]["anchorRevision"] == 2
+    assert after_audio["alignment"]["anchors"][0]["sourceSeconds"] == 2.5
+    assert (project_dir(data_dir, project_id) / "source.wav").read_bytes() == before_wav
+    assert_no_staging_or_backup(data_dir)
+
+    real_validate = routes_module._validate_tab_import
+
+    async def validate_then_save_alignment(*args: Any, **kwargs: Any) -> Any:
+        result = await real_validate(*args, **kwargs)
+        save_concurrent_alignment(2, 0.0, 1.0)
+        return result
+
+    monkeypatch.setattr(routes_module, "_validate_tab_import", validate_then_save_alignment)
+    tab_response = replace_tab_request(
+        client,
+        project_id,
+        make_grid_midi(8, pitches=[69, 67, 65, 64, 62, 60, 59, 57]),
+        confirmed=True,
+        expected_revision=2,
+    )
+    assert tab_response.status_code == 409
+    assert tab_response.json()["error"]["code"] == "ALIGNMENT_CONFLICT"
+    monkeypatch.undo()
+
+    after_tab = client.get(f"/api/v2/projects/{project_id}").json()
+    assert after_tab["alignment"]["anchorRevision"] == 3
+    assert after_tab["alignment"]["anchors"][0]["sourceSeconds"] == 1.0
+    assert after_tab["importedTab"] == after_audio["importedTab"]
+    assert_no_staging_or_backup(data_dir)
+
+
+def test_replace_staged_write_failure_cleans_partial_files_and_reports_storage_error(
+    client: TestClient,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = create_midi_project(client)
+    project_id = created["id"]
+    pinned = pin_alignment(client, project_id)
+    directory = project_dir(data_dir, project_id)
+    before_files = bundle_files(directory)
+    real_write_text = Path.write_text
+    real_write_bytes = Path.write_bytes
+
+    def fail_staged_project_json(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.parent.name.startswith(".staging-") and self.name == "project.json":
+            raise RuntimeError("simulated staged metadata write failure")
+        return real_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_staged_project_json)
+    failed_json = client.put(
+        f"/api/v2/projects/{project_id}/source-audio",
+        files={"audio": ("take-2.wav", make_wav_bytes(3.0, frequency=330.0), "audio/wav")},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
+    )
+    assert failed_json.status_code == 500
+    assert failed_json.json()["error"]["code"] == "STORAGE_ERROR"
+    monkeypatch.undo()
+    assert bundle_files(directory) == before_files
+    assert_no_staging_or_backup(data_dir)
+
+    def fail_staged_tab_bytes(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.parent.name.startswith(".staging-") and self.name.startswith("tab-source"):
+            raise OSError("simulated staged write failure")
+        return real_write_bytes(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_staged_tab_bytes)
+    failed_tab = replace_tab_request(client, project_id, make_grid_midi(4), confirmed=True)
+    assert failed_tab.status_code == 500
+    assert failed_tab.json()["error"]["code"] == "STORAGE_ERROR"
+    monkeypatch.undo()
+    assert bundle_files(directory) == before_files
+    assert_no_staging_or_backup(data_dir)
+    assert client.get(f"/api/v2/projects/{project_id}").json() == pinned
+
+    retry = client.put(
+        f"/api/v2/projects/{project_id}/source-audio",
+        files={"audio": ("take-2.wav", make_wav_bytes(3.0, frequency=330.0), "audio/wav")},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
+    )
+    assert retry.status_code == 200, retry.text
+    assert_no_staging_or_backup(data_dir)
+
+
+def test_replace_rollback_failure_and_interrupted_backup_recover_previous_bundle(
+    client: TestClient,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.storage.practice as storage_module
+
+    created = create_midi_project(client)
+    project_id = created["id"]
+    pinned = pin_alignment(client, project_id)
+    directory = project_dir(data_dir, project_id)
+    before_files = bundle_files(directory)
+    real_rename = storage_module.os.rename
+
+    def fail_all_moves_to_final(src: Any, dst: Any) -> Any:
+        if Path(dst).name == project_id:
+            raise OSError("simulated rename failure to project directory")
+        return real_rename(src, dst)
+
+    def fail_replace_to_final(src: Any, dst: Any) -> Any:
+        if Path(dst).name == project_id:
+            raise OSError("simulated replace failure to project directory")
+        raise AssertionError("unexpected os.replace outside restore path")
+
+    monkeypatch.setattr(storage_module.os, "rename", fail_all_moves_to_final)
+    monkeypatch.setattr(storage_module.os, "replace", fail_replace_to_final)
+    failed = client.put(
+        f"/api/v2/projects/{project_id}/source-audio",
+        files={"audio": ("take-2.wav", make_wav_bytes(3.0, frequency=330.0), "audio/wav")},
+        data={"confirmed": "true", "expectedAnchorRevision": "1"},
+    )
+    assert failed.status_code == 500
+    assert failed.json()["error"]["code"] == "STORAGE_ERROR"
+    monkeypatch.undo()
+
+    recovered_get = client.get(f"/api/v2/projects/{project_id}")
+    assert recovered_get.status_code == 200
+    assert recovered_get.json() == pinned
+    assert bundle_files(directory) == before_files
+    assert_no_staging_or_backup(data_dir)
+
+    backup_dir = data_dir / "projects" / f".backup-{project_id}-{'a' * 32}"
+    real_rename(directory, backup_dir)
+    leftover_staging = data_dir / "projects" / ".staging-leftover"
+    leftover_staging.mkdir()
+    (leftover_staging / "source.wav").write_bytes(b"partial")
+
+    with reopen_client(data_dir) as reopened_client:
+        reopened = reopened_client.get(f"/api/v2/projects/{project_id}")
+        assert reopened.status_code == 200
+        assert reopened.json() == pinned
+    assert bundle_files(directory) == before_files
+    assert_no_staging_or_backup(data_dir)
