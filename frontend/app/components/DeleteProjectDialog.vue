@@ -9,19 +9,19 @@ import {
   AlertDialogTitle,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
-import type { ProjectSummary } from '~/lib/schemas'
-import { useStudioStore } from '~/stores/studio'
+import type { PracticeProjectSummary } from '~/lib/practice-schemas'
+import { usePracticeStore } from '~/stores/practice'
 
 const props = defineProps<{
   isOpen: boolean
-  project: ProjectSummary | null
+  project: PracticeProjectSummary | null
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
-const store = useStudioStore()
+const store = usePracticeStore()
 const isDeleting = ref(false)
 const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
   'Could not delete the project.',
@@ -80,10 +80,13 @@ async function confirmDelete(): Promise<void> {
         </AlertDialogTitle>
         <AlertDialogDescription class="mt-1 text-helper text-text-muted">
           <template v-if="props.project">
-            “{{ props.project.title }}” and its audio file will be permanently deleted. This can't be
-            undone.
+            “{{ props.project.name }}” and its audio, tab snapshot, and project document will be
+            permanently deleted. This can't be undone.
           </template>
-          <template v-else>This project and its audio file will be permanently deleted.</template>
+          <template v-else>
+            This project and its audio, tab snapshot, and project document will be permanently
+            deleted.
+          </template>
         </AlertDialogDescription>
 
         <ErrorBanner

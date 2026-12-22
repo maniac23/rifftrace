@@ -1,41 +1,12 @@
 <script setup lang="ts">
-import { AudioWaveform, ChevronLeft, Keyboard, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
-import {
-  PopoverContent,
-  PopoverPortal,
-  PopoverRoot,
-  PopoverTrigger,
-} from 'reka-ui'
-import { hasActiveFlags } from '~/lib/notes'
-import { SHORTCUT_DEFINITIONS } from '~/lib/shortcuts'
-import { useStudioStore } from '~/stores/studio'
+import { AudioWaveform, ChevronLeft, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { usePracticeStore } from '~/stores/practice'
 
-const store = useStudioStore()
-const isHelpOpen = ref(false)
+const store = usePracticeStore()
 
 const themeLabel = computed(() =>
   store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
-)
-const editorNotes = computed(() =>
-  store.view === 'editor' && store.activeProject && store.activeProject.notes.length > 0
-    ? store.activeProject.notes
-    : null,
-)
-const hasFlaggedNotes = computed(
-  () => store.activeProject?.notes.some(hasActiveFlags) ?? false,
-)
-const visibleShortcuts = computed(() =>
-  SHORTCUT_DEFINITIONS.filter(
-    (definition) => !definition.hasFlaggedNotesRequirement || hasFlaggedNotes.value,
-  ),
-)
-
-watch(
-  () => [store.view, store.activeProject?.id] as const,
-  () => {
-    isHelpOpen.value = false
-  },
 )
 </script>
 
@@ -85,80 +56,15 @@ watch(
         <span
           v-if="store.activeProject"
           class="min-w-0 truncate text-[13px] font-medium text-text-primary"
-          :title="store.activeProject.title"
+          data-testid="command-bar-project-name"
         >
-          {{ store.activeProject.title }}
+          {{ store.activeProject.name }}
         </span>
-        <span v-else class="truncate text-[13px] text-text-muted">Project</span>
+        <span v-else class="min-w-0 truncate text-[13px] text-text-muted">Project</span>
       </template>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1">
-      <template v-if="store.view === 'editor' && store.activeProject">
-        <UndoRedoControls />
-        <TransportControls />
-        <TempoControl />
-        <TimeSignatureControl />
-        <QuantizationMenu />
-        <TuningPicker />
-        <ExportMenu />
-        <PopoverRoot :open="isHelpOpen" @update:open="isHelpOpen = $event">
-          <PopoverTrigger as-child>
-            <IconButton
-              label="Keyboard shortcuts"
-              variant="secondary"
-              data-testid="shortcuts-help-trigger"
-            >
-              <Icon :icon="Keyboard" :size="16" />
-            </IconButton>
-          </PopoverTrigger>
-          <PopoverPortal>
-            <PopoverContent
-              side="bottom"
-              align="end"
-              :side-offset="6"
-              aria-label="Keyboard shortcuts"
-              class="z-50 w-[min(calc(100vw-1rem),22rem)] rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-3 shadow-[var(--rt-shadow-panel)] outline-none"
-              data-testid="shortcuts-help"
-            >
-              <h2 class="mb-2 text-sm font-semibold text-text-primary">Keyboard shortcuts</h2>
-              <ul class="flex flex-col gap-1.5">
-                <li
-                  v-for="definition in visibleShortcuts"
-                  :key="definition.action"
-                  class="flex items-center justify-between gap-4 text-xs text-text-secondary"
-                  :data-shortcut-action="definition.action"
-                >
-                  <span>{{ definition.label }}</span>
-                  <span class="flex shrink-0 items-center gap-1">
-                    <kbd
-                      v-for="key in definition.keys"
-                      :key="key"
-                      class="rt-kbd"
-                    >{{ key }}</kbd>
-                  </span>
-                </li>
-              </ul>
-              <p
-                class="mt-3 border-t border-border-subtle pt-2 text-[11px] leading-4 text-text-muted"
-                data-testid="shortcuts-help-conflicts"
-              >
-                Shortcuts are ignored while typing or when a dialog, menu, or popover is open.
-                Focused buttons keep Space, the waveform keeps its arrow-key seeking, and
-                Cmd/Ctrl+L remains the browser address bar. Undo and Redo use Cmd/Ctrl+Z,
-                Shift+Cmd/Ctrl+Z, and Ctrl+Y outside editable fields.
-              </p>
-            </PopoverContent>
-          </PopoverPortal>
-        </PopoverRoot>
-      </template>
-      <div
-        v-if="editorNotes"
-        class="hidden max-w-md min-w-0 items-center 2xl:flex"
-        data-testid="command-bar-flag-summary"
-      >
-        <FlagSummary :notes="editorNotes" />
-      </div>
+    <div class="flex min-w-0 items-center gap-1.5">
       <Tooltip :content="themeLabel" side="bottom">
         <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">
           <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />

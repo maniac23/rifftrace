@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { TooltipProvider } from 'reka-ui'
-import { useStudioStore } from '~/stores/studio'
+import { usePracticeStore } from '~/stores/practice'
 
-const store = useStudioStore()
+const store = usePracticeStore()
 
 useHead({
-  title: 'RiffTrace — Guitar Transcription',
+  title: 'RiffTrace — Guitar Practice',
 })
 
 onMounted(() => {
@@ -23,7 +23,7 @@ onMounted(() => {
       </template>
 
       <LibraryView v-if="store.view === 'library'" />
-      <EditorView v-else />
+      <ProjectLanding v-else />
     </AppShell>
   </TooltipProvider>
 </template>

@@ -12,22 +12,22 @@ import {
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
 import { PROJECT_TITLE_MAX_LENGTH, validateProjectTitle } from '~/lib/project'
-import type { ProjectSummary } from '~/lib/schemas'
-import { useStudioStore } from '~/stores/studio'
+import type { PracticeProjectSummary } from '~/lib/practice-schemas'
+import { usePracticeStore } from '~/stores/practice'
 
 const props = defineProps<{
   isOpen: boolean
-  project: ProjectSummary | null
+  project: PracticeProjectSummary | null
 }>()
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
 }>()
 
-const store = useStudioStore()
-const titleInput = ref<HTMLInputElement | null>(null)
-const initialTitle = ref('')
-const title = ref('')
+const store = usePracticeStore()
+const nameInput = ref<HTMLInputElement | null>(null)
+const initialName = ref('')
+const name = ref('')
 const isTouched = ref(false)
 const isSaving = ref(false)
 const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
@@ -38,8 +38,8 @@ watch(
   () => [props.isOpen, props.project?.id] as const,
   ([isOpen]) => {
     if (!isOpen) return
-    initialTitle.value = props.project?.title ?? ''
-    title.value = initialTitle.value
+    initialName.value = props.project?.name ?? ''
+    name.value = initialName.value
     isTouched.value = false
     isSaving.value = false
     clearError()
@@ -47,10 +47,9 @@ watch(
   { immediate: true },
 )
 
-watch(title, clearError)
+watch(name, clearError)
 
-const validation = computed(() => validateProjectTitle(title.value))
-const trimmedTitle = computed(() => title.value.trim())
+const validation = computed(() => validateProjectTitle(name.value))
 const shouldShowValidation = computed(() => isTouched.value && !validation.value.ok)
 const validationMessage = computed(() => (validation.value.ok ? '' : validation.value.message))
 
@@ -62,8 +61,8 @@ function handleOpenChange(isNextOpen: boolean): void {
 function handleOpenAutoFocus(event: Event): void {
   event.preventDefault()
   void nextTick(() => {
-    titleInput.value?.focus()
-    titleInput.value?.select()
+    nameInput.value?.focus()
+    nameInput.value?.select()
   })
 }
 
@@ -75,7 +74,7 @@ function refreshLibrary(): void {
 async function submit(): Promise<void> {
   isTouched.value = true
   if (!props.project || isSaving.value || !validation.value.ok) return
-  if (validation.value.value === initialTitle.value) {
+  if (validation.value.value === initialName.value) {
     emit('update:open', false)
     return
   }
@@ -108,73 +107,43 @@ async function submit(): Promise<void> {
               Rename project
             </DialogTitle>
             <DialogDescription class="mt-1 text-helper text-text-muted">
-              Choose a short name for this riff. Leading and trailing spaces are removed.
+              Update the name shown in the Library.
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <IconButton
-              label="Close rename dialog"
-              variant="ghost"
-              size="sm"
-              :disabled="isSaving"
-            >
+            <IconButton label="Close rename dialog" variant="ghost" size="sm">
               <Icon :icon="X" :size="16" />
             </IconButton>
           </DialogClose>
         </div>
 
-        <form class="mt-4 flex flex-col gap-3" novalidate @submit.prevent="submit">
-          <div class="min-w-0">
-            <label
-              for="rename-project-title"
-              class="mb-1 block text-xs font-medium text-text-secondary"
-            >
-              Project title
-            </label>
-            <input
-              id="rename-project-title"
-              ref="titleInput"
-              v-model="title"
-              type="text"
-              autocomplete="off"
-              spellcheck="false"
-              :disabled="isSaving"
-              :aria-invalid="shouldShowValidation || undefined"
-              :aria-describedby="
-                shouldShowValidation ? 'rename-project-title-error' : 'rename-project-title-hint'
-              "
-              class="h-8 w-full rounded-[var(--rt-radius-sm)] border bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-60"
-              :class="
-                shouldShowValidation
-                  ? 'border-flag-out-base focus:border-flag-out-base'
-                  : 'border-border-default focus:border-accent'
-              "
-              data-testid="rename-input"
-            >
-            <div class="mt-1 flex items-start justify-between gap-2">
-              <p
-                v-if="shouldShowValidation"
-                id="rename-project-title-error"
-                role="alert"
-                class="text-xs text-flag-out-text"
-                data-testid="rename-validation"
-              >
-                {{ validationMessage }}
-              </p>
-              <p v-else id="rename-project-title-hint" class="text-helper text-text-muted">
-                Enter 1–{{ PROJECT_TITLE_MAX_LENGTH }} characters.
-              </p>
-              <span
-                class="rt-numeric shrink-0 text-[11px] text-text-muted"
-                :class="shouldShowValidation ? 'text-flag-out-text' : ''"
-              >
-                {{ trimmedTitle.length }}/{{ PROJECT_TITLE_MAX_LENGTH }}
-              </span>
-            </div>
-          </div>
+        <form class="mt-4" @submit.prevent="submit">
+          <label class="block text-xs font-medium text-text-secondary" for="rename-project-input">
+            Project name
+          </label>
+          <input
+            id="rename-project-input"
+            ref="nameInput"
+            v-model="name"
+            type="text"
+            :maxlength="PROJECT_TITLE_MAX_LENGTH"
+            class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent"
+            placeholder="Project name"
+            data-testid="rename-input"
+            @blur="isTouched = true"
+          >
+          <p
+            v-if="shouldShowValidation"
+            class="mt-1.5 text-xs text-flag-out-text"
+            role="alert"
+            data-testid="rename-validation"
+          >
+            {{ validationMessage }}
+          </p>
 
           <ErrorBanner
             v-if="error"
+            class="mt-3"
             title="Couldn't rename project"
             :message="errorMessage"
             data-testid="rename-error"
@@ -184,25 +153,24 @@ async function submit(): Promise<void> {
             </Button>
           </ErrorBanner>
 
-          <div class="flex justify-end gap-2">
-            <DialogClose as-child>
-              <Button
-                variant="secondary"
-                size="md"
-                :disabled="isSaving"
-                data-testid="rename-cancel"
-              >
-                Cancel
-              </Button>
-            </DialogClose>
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
             <Button
+              variant="secondary"
+              size="md"
+              :disabled="isSaving"
+              data-testid="rename-cancel"
+              @click="emit('update:open', false)"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
               variant="primary"
               size="md"
-              type="submit"
               :loading="isSaving"
               data-testid="rename-submit"
             >
-              {{ isSaving ? 'Saving…' : 'Save title' }}
+              {{ isSaving ? 'Saving…' : 'Save name' }}
             </Button>
           </div>
         </form>

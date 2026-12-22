@@ -1,0 +1,430 @@
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import mido
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.services.practice_limits import PracticeLimits
+from tests.conftest import make_wav_bytes
+
+
+def make_midi_bytes(
+    *,
+    midi_type: int = 1,
+    ticks_per_beat: int = 480,
+    tracks: list[list[tuple[int, Any]]] | None = None,
+) -> bytes:
+    if tracks is None:
+        tracks = [
+            [
+                (0, mido.MetaMessage("set_tempo", tempo=500_000, time=0)),
+                (0, mido.MetaMessage("time_signature", numerator=4, denominator=4, time=0)),
+            ],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+                (0, mido.Message("note_on", note=60, velocity=80, channel=0, time=0)),
+                (0, mido.Message("note_off", note=60, velocity=0, channel=0, time=480)),
+            ],
+        ]
+    midi = mido.MidiFile(type=midi_type, ticks_per_beat=ticks_per_beat)
+    for entries in tracks:
+        track = mido.MidiTrack()
+        for _index, message in entries:
+            track.append(message)
+        midi.tracks.append(track)
+    buffer = io.BytesIO()
+    midi.save(file=buffer)
+    return buffer.getvalue()
+
+
+def preview(
+    client: TestClient,
+    midi_bytes: bytes,
+    *,
+    filename: str = "riff.mid",
+    tuning_id: str | None = "standard",
+    excluded: list[str] | None = None,
+) -> Any:
+    data: dict[str, str] = {}
+    if tuning_id is not None:
+        data["tuningId"] = tuning_id
+    if excluded is not None:
+        data["excludedNoteIds"] = json.dumps(excluded)
+    return client.post(
+        "/api/v2/midi/preview",
+        files={"tab": (filename, midi_bytes, "audio/midi")},
+        data=data,
+    )
+
+
+def create_project(
+    client: TestClient,
+    midi_bytes: bytes,
+    *,
+    name: str = "Practice Piece",
+    filename: str = "riff.mid",
+    tuning_id: str = "standard",
+    confirmed: bool = True,
+    excluded: list[str] | None = None,
+    audio: bytes | None = None,
+    audio_filename: str = "riff.wav",
+    extra_data: dict[str, str] | None = None,
+) -> Any:
+    data: dict[str, str] = {
+        "name": name,
+        "tuningId": tuning_id,
+        "confirmed": "true" if confirmed else "false",
+    }
+    if excluded is not None:
+        data["excludedNoteIds"] = json.dumps(excluded)
+    if extra_data:
+        data.update(extra_data)
+    return client.post(
+        "/api/v2/projects",
+        files={
+            "audio": (
+                audio_filename,
+                audio if audio is not None else make_wav_bytes(1.0),
+                "audio/wav",
+            ),
+            "tab": (filename, midi_bytes, "audio/midi"),
+        },
+        data=data,
+    )
+
+
+def test_midi_preview_requires_tuning_and_maps_deterministically(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes()
+    response = preview(client, midi_bytes, tuning_id=None)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["requiresTuning"] is True
+    assert body["mapping"] is None
+    assert body["tracks"]
+
+    mapped = preview(client, midi_bytes, tuning_id="standard").json()
+    assert mapped["requiresTuning"] is False
+    notes = mapped["mapping"]["notes"]
+    assert notes
+    for note in notes:
+        assert note["derived"] is True
+        assert note["locked"] is False
+        assert note["unmapped"] is False
+
+    low_note = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=38, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=38, velocity=0, channel=0, time=480)),
+            ],
+        ]
+    )
+    assert preview(client, low_note, tuning_id="standard").json()["mapping"]["unmappedCount"] == 1
+    changed = preview(client, low_note, tuning_id="drop-d").json()
+    assert changed["mapping"]["notes"][0]["position"] == {"string": 6, "fret": 0}
+
+
+def test_unmapped_note_blocks_commit_until_excluded(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=100, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=100, velocity=0, channel=0, time=480)),
+            ],
+        ]
+    )
+    body = preview(client, midi_bytes, tuning_id="standard").json()
+    unmapped = body["mapping"]["unmappedNoteIds"]
+    assert len(unmapped) == 1
+    assert body["mapping"]["unmappedCount"] == 1
+
+    blocked = create_project(client, midi_bytes)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+
+    created = create_project(client, midi_bytes, excluded=unmapped)
+    assert created.status_code == 201
+    project = created.json()
+    assert project["importReport"]["excludedNotes"][0]["noteId"] == unmapped[0]
+    assert project["importReport"]["excludedNotes"][0]["reason"] == "unmapped"
+
+
+def test_confirmation_required_and_hash_mismatch(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes()
+    unconfirmed = create_project(client, midi_bytes, confirmed=False)
+    assert unconfirmed.status_code == 409
+    assert unconfirmed.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+
+    mismatch = create_project(client, midi_bytes, extra_data={"tabSha256": "0" * 64})
+    assert mismatch.status_code == 409
+    assert mismatch.json()["error"]["code"] == "HASH_MISMATCH"
+
+
+def test_project_lifecycle_round_trip_and_audio_range(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes()
+    created = create_project(client, midi_bytes)
+    assert created.status_code == 201
+    project = created.json()
+    project_id = project["id"]
+    assert project["schemaVersion"] == 2
+    assert project["alignment"] == {
+        "anchorRevision": 0,
+        "tempoScale": {"numerator": 1, "denominator": 1},
+        "anchors": [],
+    }
+    assert set(project["manifest"]["files"]) == {"source.wav", "tab-source.mid"}
+    assert (
+        project["importedTab"]["sourceSha256"]
+        == project["manifest"]["files"]["tab-source.mid"]["sha256"]
+    )
+    assert project["importedTab"]["writtenTempoMap"][0]["bpm"] == {
+        "numerator": 120,
+        "denominator": 1,
+    }
+    for forbidden in ("notes", "loop", "playbackSpeed", "eq", "annotations", "findings"):
+        assert forbidden not in project
+
+    listing = client.get("/api/v2/projects")
+    assert listing.status_code == 200
+    summaries = listing.json()
+    assert [summary["id"] for summary in summaries] == [project_id]
+    assert summaries[0]["measureCount"] == 1
+    assert summaries[0]["tabFormat"] == "midi"
+
+    loaded = client.get(f"/api/v2/projects/{project_id}")
+    assert loaded.status_code == 200
+    assert loaded.json() == project
+
+    audio = client.get(f"/api/v2/projects/{project_id}/audio")
+    assert audio.status_code == 200
+    assert audio.headers["content-type"] == "audio/wav"
+    assert audio.content.startswith(b"RIFF")
+    assert int(audio.headers["content-length"]) == len(audio.content)
+
+    partial = client.get(f"/api/v2/projects/{project_id}/audio", headers={"Range": "bytes=0-15"})
+    assert partial.status_code == 206
+    assert partial.content == audio.content[:16]
+    assert partial.headers["content-range"] == f"bytes 0-15/{len(audio.content)}"
+    invalid_range = client.get(
+        f"/api/v2/projects/{project_id}/audio", headers={"Range": "bytes=999999-"}
+    )
+    assert invalid_range.status_code == 416
+
+    renamed = client.patch(f"/api/v2/projects/{project_id}", json={"name": "New Name"})
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "New Name"
+    assert renamed.json()["updatedAt"] >= project["updatedAt"]
+
+    invalid_rename = client.patch(f"/api/v2/projects/{project_id}", json={"name": "  "})
+    assert invalid_rename.status_code == 422
+
+    deleted = client.delete(f"/api/v2/projects/{project_id}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v2/projects/{project_id}").status_code == 404
+
+
+def test_type_zero_splits_channels_and_skips_percussion(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes(
+        midi_type=0,
+        tracks=[
+            [
+                (0, mido.MetaMessage("set_tempo", tempo=500_000, time=0)),
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+                (0, mido.Message("note_on", note=36, velocity=90, channel=9, time=0)),
+                (0, mido.Message("note_off", note=36, velocity=0, channel=9, time=480)),
+                (0, mido.Message("note_on", note=55, velocity=90, channel=1, time=0)),
+                (0, mido.Message("note_off", note=55, velocity=0, channel=1, time=480)),
+            ]
+        ],
+    )
+    body = preview(client, midi_bytes).json()
+    track_ids = {track["id"] for track in body["tracks"]}
+    assert track_ids == {"midi-channel-1", "midi-channel-2"}
+    warning_codes = {warning["code"] for warning in body["importReport"]["warnings"]}
+    assert "PERCUSSION_NOTES_SKIPPED" in warning_codes
+
+
+def test_type_two_smpte_truncated_and_wrong_extension_rejected(client: TestClient) -> None:
+    type_two = make_midi_bytes(
+        midi_type=2,
+        tracks=[
+            [(0, mido.Message("note_on", note=60, velocity=90, channel=0, time=0))],
+            [(0, mido.Message("note_off", note=60, velocity=0, channel=0, time=480))],
+        ],
+    )
+    assert preview(client, type_two).json()["error"]["code"] == "IMPORT_PARSE_ERROR"
+
+    valid = make_midi_bytes()
+    smpte = bytearray(valid)
+    smpte[12:14] = b"\xff\xff"
+    response = preview(client, bytes(smpte))
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "IMPORT_PARSE_ERROR"
+
+    truncated = preview(client, valid[:20])
+    assert truncated.status_code == 422
+    assert truncated.json()["error"]["code"] == "IMPORT_PARSE_ERROR"
+
+    wrong = preview(client, valid, filename="riff.gp5")
+    assert wrong.status_code == 422
+    assert wrong.json()["error"]["code"] == "IMPORT_PARSE_ERROR"
+
+
+def test_dangling_zero_length_and_lossy_events_reported(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=0)),
+                (0, mido.Message("pitchwheel", pitch=100, channel=0, time=0)),
+                (0, mido.Message("control_change", control=64, value=127, channel=0, time=0)),
+                (0, mido.Message("control_change", control=1, value=100, channel=0, time=0)),
+                (0, mido.Message("note_on", note=60, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=60, velocity=0, channel=0, time=480)),
+                (0, mido.Message("note_on", note=62, velocity=90, channel=0, time=0)),
+                (0, mido.MetaMessage("end_of_track", time=480)),
+            ],
+        ]
+    )
+    body = preview(client, midi_bytes).json()
+    warnings = {warning["code"] for warning in body["importReport"]["warnings"]}
+    losses = {loss["code"] for loss in body["importReport"]["losses"]}
+    assert "ZERO_LENGTH_NOTE_SKIPPED" in warnings
+    assert "DANGLING_NOTE_CLOSED" in warnings
+    assert "PITCH_BEND_DROPPED" in losses
+    assert "SUSTAIN_DROPPED" in losses
+    assert "CONTROLLER_DROPPED" in losses
+
+
+def test_legacy_v1_preserved_and_newer_schema_rejected(client: TestClient, data_dir: Path) -> None:
+    legacy_dir = data_dir / "projects" / "proj_legacy"
+    legacy_dir.mkdir(parents=True)
+    legacy_project = legacy_dir / "project.json"
+    legacy_diagnostics = legacy_dir / "analysis-diagnostics.json"
+    legacy_project.write_bytes(b'{"schemaVersion": 1, "title": "Old"}')
+    legacy_diagnostics.write_bytes(b'{"diagnostics": []}')
+
+    assert client.get("/api/v2/projects").json() == []
+    assert client.get("/api/v2/projects/proj_legacy").status_code == 404
+    assert client.delete("/api/v2/projects/proj_legacy").status_code == 404
+    assert legacy_project.read_bytes() == b'{"schemaVersion": 1, "title": "Old"}'
+    assert legacy_diagnostics.read_bytes() == b'{"diagnostics": []}'
+
+    newer_dir = data_dir / "projects" / "proj_newer"
+    newer_dir.mkdir(parents=True)
+    (newer_dir / "tab-source.mid").write_bytes(b"midi")
+    (newer_dir / "project.json").write_text(json.dumps({"schemaVersion": 3, "id": "proj_newer"}))
+    response = client.get("/api/v2/projects/proj_newer")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "UNSUPPORTED_SCHEMA"
+    assert client.get("/api/v2/projects").json() == []
+
+
+def test_manifest_hash_verification(client: TestClient) -> None:
+    created = create_project(client, make_midi_bytes())
+    project = created.json()
+    project_id = project["id"]
+    source = client.get(f"/api/v2/projects/{project_id}/audio").content
+    audio_path = None
+    for path in Path(client.app.state.practice_store.projects_dir).glob("*/source.wav"):
+        if path.parent.name == project_id:
+            audio_path = path
+    assert audio_path is not None
+    assert source
+    audio_path.write_bytes(source + b"tampered")
+    response = client.get(f"/api/v2/projects/{project_id}")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "HASH_MISMATCH"
+
+
+def test_limits_and_request_size_cap(tmp_path: Path) -> None:
+    limits = PracticeLimits(
+        max_measures=1,
+        max_notes=1,
+        max_audio_upload_bytes=100,
+        max_request_bytes=1024,
+    )
+    app = create_app(data_dir=tmp_path / "data", practice_limits=limits)
+    with TestClient(app) as client:
+        midi_bytes = make_midi_bytes()
+        too_many_notes = preview(client, midi_bytes)
+        assert too_many_notes.status_code == 422
+        assert too_many_notes.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        single_note = make_midi_bytes(
+            tracks=[
+                [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+                [
+                    (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                    (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+                ],
+            ]
+        )
+        too_large_audio = create_project(client, single_note, audio=b"x" * 200)
+        assert too_large_audio.status_code == 413
+        assert too_large_audio.json()["error"]["code"] == "AUDIO_TOO_LARGE"
+
+        huge = client.post(
+            "/api/v2/midi/preview",
+            files={"tab": ("riff.mid", single_note, "audio/midi")},
+            data={"padding": "x" * 2000},
+        )
+        assert huge.status_code == 413
+        assert huge.json()["error"]["code"] == "REQUEST_TOO_LARGE"
+
+
+def test_storage_failure_is_atomic(
+    client: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    midi_bytes = make_midi_bytes()
+
+    def fail_rename(_source: object, _target: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("app.storage.practice.os.rename", fail_rename)
+    failed = create_project(client, midi_bytes, name="Failed Create")
+    assert failed.status_code == 500
+    assert failed.json()["error"]["code"] == "STORAGE_ERROR"
+    projects_dir = data_dir / "projects"
+    assert list(projects_dir.glob("proj_*")) == []
+    assert list(projects_dir.glob(".staging-*")) == []
+    assert client.get("/api/v2/projects").json() == []
+
+    monkeypatch.undo()
+    created = create_project(client, midi_bytes, name="Original Name")
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+
+    def fail_replace(_source: object, _target: object) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr("app.storage.practice.os.replace", fail_replace)
+    renamed = client.patch(f"/api/v2/projects/{project_id}", json={"name": "New Name"})
+    assert renamed.status_code == 500
+    assert renamed.json()["error"]["code"] == "STORAGE_ERROR"
+    loaded = client.get(f"/api/v2/projects/{project_id}").json()
+    assert loaded["name"] == "Original Name"
+
+
+def test_path_safety(client: TestClient) -> None:
+    assert client.get("/api/v2/projects/..%2Fevil").status_code == 404
+    assert client.get("/api/v2/projects/.hidden").status_code == 404
+    assert client.delete("/api/v2/projects/..%2F..%2Fetc").status_code in {404, 405}
+
+
+@pytest.mark.parametrize("audio", [b"not audio", b"RIFF\x00\x00"])
+def test_invalid_audio_rejected(client: TestClient, audio: bytes) -> None:
+    response = create_project(client, make_midi_bytes(), audio=audio)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_AUDIO"

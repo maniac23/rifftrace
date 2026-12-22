@@ -1,0 +1,198 @@
+import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
+import { ApiRequestError, formatApiError } from '~/lib/api'
+import { errorEnvelopeSchema } from '~/lib/schemas'
+import {
+  practicePreviewResponseSchema,
+  practiceProjectListSchema,
+  practiceProjectSchema,
+  type PracticePreviewResponse,
+  type PracticeProject,
+  type PracticeProjectSummary,
+} from '~/lib/practice-schemas'
+
+const NETWORK_ERROR_MESSAGE =
+  'Could not reach the RiffTrace server. Check that it is running and try again.'
+const INVALID_PROJECT_MESSAGE = 'The server returned an invalid project response.'
+const INVALID_PROJECT_LIST_MESSAGE = 'The server returned an invalid project list response.'
+const INVALID_PREVIEW_MESSAGE = 'The server returned an invalid MIDI preview response.'
+
+function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
+  try {
+    const parsed: unknown = JSON.parse(bodyText)
+    const envelope = errorEnvelopeSchema.safeParse(parsed)
+    if (envelope.success) {
+      const { code, message, details } = envelope.data.error
+      return new ApiRequestError(status, code, message, details)
+    }
+  } catch {
+    // Fall through to a generic error when the response is not JSON.
+  }
+  return new ApiRequestError(
+    status,
+    ERROR_CODES.INTERNAL_ERROR,
+    bodyText.trim() || 'The server returned an unexpected response.',
+  )
+}
+
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init)
+  } catch {
+    throw new ApiRequestError(
+      NETWORK_ERROR_STATUS,
+      ERROR_CODES.INTERNAL_ERROR,
+      NETWORK_ERROR_MESSAGE,
+    )
+  }
+}
+
+async function readJson(response: Response, invalidMessage: string): Promise<unknown> {
+  try {
+    return (await response.json()) as unknown
+  } catch {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      invalidMessage,
+    )
+  }
+}
+
+async function readPracticeProjectResponse(response: Response): Promise<PracticeProject> {
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  const payload = await readJson(response, INVALID_PROJECT_MESSAGE)
+  const parsed = practiceProjectSchema.safeParse(payload)
+  if (!parsed.success) {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      INVALID_PROJECT_MESSAGE,
+    )
+  }
+  return parsed.data
+}
+
+export async function fetchPracticeProjects(baseUrl: string): Promise<PracticeProjectSummary[]> {
+  const response = await request(`${baseUrl}/api/v2/projects`, {
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  const payload = await readJson(response, INVALID_PROJECT_LIST_MESSAGE)
+  const parsed = practiceProjectListSchema.safeParse(payload)
+  if (!parsed.success) {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      INVALID_PROJECT_LIST_MESSAGE,
+    )
+  }
+  return parsed.data
+}
+
+export async function fetchPracticeProject(
+  baseUrl: string,
+  projectId: string,
+): Promise<PracticeProject> {
+  const response = await request(`${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}`, {
+    headers: { Accept: 'application/json' },
+  })
+  return readPracticeProjectResponse(response)
+}
+
+export async function renamePracticeProject(
+  baseUrl: string,
+  projectId: string,
+  name: string,
+): Promise<PracticeProject> {
+  const response = await request(`${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.trim() }),
+  })
+  return readPracticeProjectResponse(response)
+}
+
+export async function deletePracticeProject(baseUrl: string, projectId: string): Promise<void> {
+  const response = await request(`${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}`, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+}
+
+export interface MidiPreviewInput {
+  tab: File
+  tuningId?: string
+  excludedNoteIds?: string[]
+}
+
+export async function previewMidi(
+  baseUrl: string,
+  input: MidiPreviewInput,
+): Promise<PracticePreviewResponse> {
+  const form = new FormData()
+  form.append('tab', input.tab, input.tab.name)
+  if (input.tuningId) form.append('tuningId', input.tuningId)
+  if (input.excludedNoteIds && input.excludedNoteIds.length > 0) {
+    form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
+  }
+  const response = await request(`${baseUrl}/api/v2/midi/preview`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: form,
+  })
+  if (!response.ok) {
+    throw parseErrorResponse(response.status, await response.text())
+  }
+  const payload = await readJson(response, INVALID_PREVIEW_MESSAGE)
+  const parsed = practicePreviewResponseSchema.safeParse(payload)
+  if (!parsed.success) {
+    throw new ApiRequestError(
+      HTTP_STATUS.INTERNAL_SERVER_ERROR,
+      ERROR_CODES.INTERNAL_ERROR,
+      INVALID_PREVIEW_MESSAGE,
+    )
+  }
+  return parsed.data
+}
+
+export interface CreatePracticeProjectInput {
+  name: string
+  audio: File
+  tab: File
+  tuningId: string
+  excludedNoteIds: string[]
+  tabSha256: string
+}
+
+export async function createPracticeProject(
+  baseUrl: string,
+  input: CreatePracticeProjectInput,
+): Promise<PracticeProject> {
+  const form = new FormData()
+  form.append('name', input.name.trim())
+  form.append('audio', input.audio, input.audio.name)
+  form.append('tab', input.tab, input.tab.name)
+  form.append('tuningId', input.tuningId)
+  form.append('confirmed', 'true')
+  form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
+  form.append('tabSha256', input.tabSha256)
+  const response = await request(`${baseUrl}/api/v2/projects`, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: form,
+  })
+  return readPracticeProjectResponse(response)
+}
+
+export function practiceAudioUrl(baseUrl: string, projectId: string): string {
+  return `${baseUrl}/api/v2/projects/${encodeURIComponent(projectId)}/audio`
+}
+
+export { formatApiError }

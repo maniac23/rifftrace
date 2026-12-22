@@ -2,32 +2,32 @@
 import { FolderOpen, RefreshCw, Search, SearchX, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
-import { matchesProjectSearch } from '~/lib/format'
-import type { ProjectSummary } from '~/lib/schemas'
-import { useStudioStore } from '~/stores/studio'
+import { matchesPracticeProjectSearch } from '~/lib/practice'
+import type { PracticeProjectSummary } from '~/lib/practice-schemas'
+import { usePracticeStore } from '~/stores/practice'
 
-const store = useStudioStore()
+const store = usePracticeStore()
 const searchQuery = ref('')
 const errorMeta = useApiErrorMeta(() => store.libraryError)
 const isRenameOpen = ref(false)
-const renameTarget = ref<ProjectSummary | null>(null)
+const renameTarget = ref<PracticeProjectSummary | null>(null)
 const isDeleteOpen = ref(false)
-const deleteTarget = ref<ProjectSummary | null>(null)
+const deleteTarget = ref<PracticeProjectSummary | null>(null)
 
 const filteredProjects = computed(() =>
-  store.projects.filter((project) => matchesProjectSearch(project, searchQuery.value)),
+  store.projects.filter((project) => matchesPracticeProjectSearch(project, searchQuery.value)),
 )
 
 function clearSearch(): void {
   searchQuery.value = ''
 }
 
-function openRename(project: ProjectSummary): void {
+function openRename(project: PracticeProjectSummary): void {
   renameTarget.value = project
   isRenameOpen.value = true
 }
 
-function openDelete(project: ProjectSummary): void {
+function openDelete(project: PracticeProjectSummary): void {
   deleteTarget.value = project
   isDeleteOpen.value = true
 }
@@ -43,7 +43,7 @@ function openDelete(project: ProjectSummary): void {
             {{ store.projects.length }}
             {{ store.projects.length === 1 ? 'saved project' : 'saved projects' }}
           </template>
-          <template v-else>Your persisted guitar transcriptions</template>
+          <template v-else>Saved audio + MIDI practice projects</template>
         </p>
       </div>
 
@@ -108,7 +108,7 @@ function openDelete(project: ProjectSummary): void {
       v-else-if="store.libraryStatus === 'empty'"
       :icon="FolderOpen"
       title="No projects yet"
-      description="Upload a guitar riff to normalize the audio, detect its tempo, and save your first project."
+      description="Create your first practice project from an audio file and a MIDI tab."
     />
 
     <template v-else>
@@ -125,7 +125,7 @@ function openDelete(project: ProjectSummary): void {
         v-else
         :icon="SearchX"
         title="No matching projects"
-        :description="`Nothing matches “${searchQuery.trim()}”. Search checks title, filename, tuning, and format.`"
+        :description="`Nothing matches “${searchQuery.trim()}”. Search checks project name, audio filename, tab title, tuning, and format.`"
       >
         <Button variant="secondary" size="sm" @click="clearSearch()">Clear search</Button>
       </EmptyState>

@@ -1,0 +1,555 @@
+<script setup lang="ts">
+import { AlertTriangle, CheckCircle2, FileAudio, FileMusic, Upload, X } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+} from 'reka-ui'
+import { useActionError } from '~/composables/useActionError'
+import { ApiRequestError } from '~/lib/api'
+import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
+import { midiToNoteName } from '~/lib/format'
+import {
+  PRACTICE_AUDIO_FORMAT_SUMMARY,
+  PRACTICE_MAX_AUDIO_BYTES,
+  PRACTICE_MAX_AUDIO_MB,
+  formatPracticeNotePosition,
+  formatRational,
+  formatRationalNumber,
+  validateMidiFile,
+  validatePracticeAudioUpload,
+} from '~/lib/practice'
+import { previewMidi } from '~/lib/practice-api'
+import type {
+  PracticePreviewNote,
+  PracticePreviewResponse,
+} from '~/lib/practice-schemas'
+import { PROJECT_TITLE_MAX_LENGTH, validateProjectTitle } from '~/lib/project'
+import { BUILTIN_TUNINGS } from '~/lib/tunings'
+import { usePracticeStore } from '~/stores/practice'
+
+const props = defineProps<{ isOpen: boolean }>()
+const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+
+const store = usePracticeStore()
+const name = ref('')
+const audioFile = ref<File | null>(null)
+const tabFile = ref<File | null>(null)
+const tuningId = ref('')
+const excludedNoteIds = ref<string[]>([])
+const preview = ref<PracticePreviewResponse | null>(null)
+const isPreviewing = ref(false)
+const isConfirmed = ref(false)
+const isCommitting = ref(false)
+const previewRequestId = ref(0)
+const { error, errorMessage, clearError, setError } = useActionError(
+  'Could not import the practice project.',
+)
+
+const nameValidation = computed(() => validateProjectTitle(name.value))
+const previewMapping = computed(() => preview.value?.mapping ?? null)
+const notes = computed<PracticePreviewNote[]>(() => previewMapping.value?.notes ?? [])
+const unmappedCount = computed(() => previewMapping.value?.unmappedCount ?? 0)
+const primaryTempo = computed(() => preview.value?.writtenTempoMap[0] ?? null)
+const primaryTimeSignature = computed(() => preview.value?.timeSignatureMap[0] ?? null)
+const hasBlockingUnmapped = computed(() => unmappedCount.value > 0)
+const canPreview = computed(
+  () => tabFile.value !== null && tuningId.value.length > 0 && !isPreviewing.value,
+)
+const canCommit = computed(
+  () =>
+    nameValidation.value.ok &&
+    audioFile.value !== null &&
+    tabFile.value !== null &&
+    tuningId.value.length > 0 &&
+    preview.value !== null &&
+    previewMapping.value !== null &&
+    !hasBlockingUnmapped.value &&
+    isConfirmed.value &&
+    !isCommitting.value,
+)
+const audioSizeLabel = computed(() => {
+  if (!audioFile.value) return ''
+  const megabytes = audioFile.value.size / PRACTICE_MAX_AUDIO_BYTES * PRACTICE_MAX_AUDIO_MB
+  return `${audioFile.value.name} · ${megabytes.toFixed(1)} MB`
+})
+
+function resetFlow(): void {
+  name.value = ''
+  audioFile.value = null
+  tabFile.value = null
+  tuningId.value = ''
+  excludedNoteIds.value = []
+  preview.value = null
+  isPreviewing.value = false
+  isConfirmed.value = false
+  isCommitting.value = false
+  previewRequestId.value += 1
+  clearError()
+}
+
+watch(
+  () => props.isOpen,
+  (isOpen) => {
+    if (isOpen) resetFlow()
+  },
+  { immediate: true },
+)
+
+function setValidationError(message: string): void {
+  setError(new ApiRequestError(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.VALIDATION_ERROR, message))
+}
+
+function handleAudioChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  clearError()
+  if (!file) {
+    audioFile.value = null
+    return
+  }
+  const validationError = validatePracticeAudioUpload(file)
+  if (validationError) {
+    audioFile.value = null
+    input.value = ''
+    setError(validationError)
+    return
+  }
+  audioFile.value = file
+  if (!name.value.trim()) {
+    name.value = file.name.replace(/\.[^.]+$/, '').slice(0, PROJECT_TITLE_MAX_LENGTH)
+  }
+}
+
+function handleTabChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  clearError()
+  if (!file) {
+    tabFile.value = null
+    return
+  }
+  const validationError = validateMidiFile(file)
+  if (validationError) {
+    tabFile.value = null
+    input.value = ''
+    setValidationError(validationError)
+    return
+  }
+  tabFile.value = file
+  resetPreview()
+}
+
+function handleTuningChange(): void {
+  resetPreview()
+}
+
+function resetPreview(): void {
+  preview.value = null
+  isConfirmed.value = false
+  excludedNoteIds.value = []
+  previewRequestId.value += 1
+  isPreviewing.value = false
+}
+
+async function runPreview(): Promise<void> {
+  if (!tabFile.value || !tuningId.value) return
+  const requestId = previewRequestId.value + 1
+  previewRequestId.value = requestId
+  isPreviewing.value = true
+  isConfirmed.value = false
+  clearError()
+  try {
+    const response = await previewMidi(
+      store.apiBase,
+      {
+        tab: tabFile.value,
+        tuningId: tuningId.value,
+        excludedNoteIds: excludedNoteIds.value,
+      },
+    )
+    if (previewRequestId.value !== requestId) return
+    preview.value = response
+  } catch (caught) {
+    if (previewRequestId.value !== requestId) return
+    preview.value = null
+    setError(caught)
+  } finally {
+    if (previewRequestId.value === requestId) isPreviewing.value = false
+  }
+}
+
+function toggleExcluded(noteId: string): void {
+  if (excludedNoteIds.value.includes(noteId)) {
+    excludedNoteIds.value = excludedNoteIds.value.filter((id) => id !== noteId)
+  } else {
+    excludedNoteIds.value = [...excludedNoteIds.value, noteId]
+  }
+  void runPreview()
+}
+
+function close(): void {
+  if (isCommitting.value) return
+  emit('update:open', false)
+}
+
+async function commit(): Promise<void> {
+  if (!canCommit.value || !audioFile.value || !tabFile.value || !preview.value) return
+  isCommitting.value = true
+  clearError()
+  try {
+    await store.createProject({
+      name: nameValidation.value.ok ? nameValidation.value.value : name.value.trim(),
+      audio: audioFile.value,
+      tab: tabFile.value,
+      tuningId: tuningId.value,
+      excludedNoteIds: excludedNoteIds.value,
+      tabSha256: preview.value.sourceSha256,
+    })
+    emit('update:open', false)
+  } catch (caught) {
+    setError(caught)
+  } finally {
+    isCommitting.value = false
+  }
+}
+</script>
+
+<template>
+  <DialogRoot :open="props.isOpen" @update:open="(open) => (open ? emit('update:open', true) : close())">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <DialogContent
+        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay shadow-[var(--rt-shadow-overlay)] outline-none"
+        data-testid="import-dialog"
+      >
+        <div class="flex items-start justify-between gap-3 border-b border-border-subtle p-4">
+          <div class="min-w-0">
+            <DialogTitle class="text-sm font-semibold text-text-primary">
+              Create Practice Project
+            </DialogTitle>
+            <DialogDescription class="mt-1 text-helper text-text-muted">
+              Choose normalized audio and a Standard MIDI tab, then review the derived MIDI mapping.
+            </DialogDescription>
+          </div>
+          <DialogClose as-child>
+            <IconButton
+              label="Close import dialog"
+              variant="ghost"
+              size="sm"
+              data-testid="import-cancel"
+              @click="close"
+            >
+              <Icon :icon="X" :size="16" />
+            </IconButton>
+          </DialogClose>
+        </div>
+
+        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="min-w-0">
+              <label class="block text-xs font-medium text-text-secondary" for="import-name-input">
+                Project name
+              </label>
+              <input
+                id="import-name-input"
+                v-model="name"
+                type="text"
+                :maxlength="PROJECT_TITLE_MAX_LENGTH"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent"
+                placeholder="My riff"
+                data-testid="import-name-input"
+              >
+            </div>
+            <div class="min-w-0">
+              <label class="block text-xs font-medium text-text-secondary" for="import-tuning-select">
+                Tuning
+              </label>
+              <select
+                id="import-tuning-select"
+                v-model="tuningId"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors focus:border-accent"
+                data-testid="import-tuning-select"
+                @change="handleTuningChange"
+              >
+                <option value="" disabled>Choose a six-string tuning</option>
+                <option v-for="tuning in BUILTIN_TUNINGS" :key="tuning.id" :value="tuning.id">
+                  {{ tuning.name }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label
+              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+            >
+              <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
+                <Icon :icon="FileAudio" :size="16" class="text-accent" />
+                Source Audio
+              </span>
+              <span class="text-[11px] leading-4 text-text-muted">
+                {{ PRACTICE_AUDIO_FORMAT_SUMMARY }}. Normalized to mono 44.1 kHz 16-bit WAV.
+              </span>
+              <input
+                type="file"
+                accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*"
+                class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                data-testid="import-audio-input"
+                @change="handleAudioChange"
+              >
+              <span v-if="audioFile" class="truncate text-[11px] text-text-secondary">
+                {{ audioSizeLabel }}
+              </span>
+              <span v-else class="text-[11px] text-text-muted">Max {{ PRACTICE_MAX_AUDIO_MB }} MB</span>
+            </label>
+
+            <label
+              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+            >
+              <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
+                <Icon :icon="FileMusic" :size="16" class="text-accent" />
+                MIDI tab
+              </span>
+              <span class="text-[11px] leading-4 text-text-muted">
+                Standard MIDI File type 0 or type 1 (.mid or .midi). Preview stays pitch-only.
+              </span>
+              <input
+                type="file"
+                accept=".mid,.midi,audio/midi,audio/x-midi"
+                class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                data-testid="import-tab-input"
+                @change="handleTabChange"
+              >
+              <span v-if="tabFile" class="truncate text-[11px] text-text-secondary">
+                {{ tabFile.name }}
+              </span>
+            </label>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="md"
+              :disabled="!canPreview"
+              :loading="isPreviewing"
+              data-testid="import-preview-button"
+              @click="runPreview"
+            >
+              <Icon :icon="Upload" :size="16" />
+              Preview MIDI mapping
+            </Button>
+            <span class="text-[11px] text-text-muted">
+              Choose a tuning and preview before confirming the import.
+            </span>
+          </div>
+
+          <ErrorBanner
+            v-if="error"
+            class="mt-3"
+            title="Couldn't import project"
+            :message="errorMessage"
+            data-testid="import-error"
+          />
+
+          <section
+            v-if="preview"
+            class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+            aria-labelledby="import-preview-heading"
+            data-testid="import-preview"
+          >
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 id="import-preview-heading" class="text-sm font-semibold text-text-primary">
+                  MIDI mapping preview
+                </h3>
+                <p class="mt-0.5 text-xs text-text-muted">
+                  {{ preview.title }} · {{ preview.sourceFormat.toUpperCase() }} ·
+                  {{ preview.measures.length }}
+                  {{ preview.measures.length === 1 ? 'measure' : 'measures' }} ·
+                  {{ preview.originalFilename }}
+                </p>
+              </div>
+              <span
+                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+              >
+                <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
+                Derived · unlocked
+              </span>
+            </div>
+
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+              <span v-if="primaryTempo">
+                Tempo:
+                <span class="rt-numeric">
+                  {{ formatRationalNumber(primaryTempo.bpm) }} BPM
+                </span>
+              </span>
+              <span v-if="primaryTimeSignature">
+                Time signature:
+                {{ primaryTimeSignature.numerator }}/{{ primaryTimeSignature.denominator }}
+              </span>
+              <span>
+                Tuning: {{ preview.tuning?.name ?? '—' }}
+              </span>
+              <span>
+                Tracks:
+                {{ preview.tracks.map((track) => `${track.name} (${track.noteCount})`).join(', ') }}
+              </span>
+            </div>
+
+            <div
+              v-if="preview.importReport.warnings.length > 0"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+              data-testid="import-warnings"
+            >
+              <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
+                <Icon :icon="AlertTriangle" :size="16" class="text-flag-out-text" />
+                Import warnings
+              </p>
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <li v-for="warning in preview.importReport.warnings" :key="warning.code">
+                  {{ warning.message }} ({{ warning.count }})
+                </li>
+              </ul>
+            </div>
+
+            <div
+              v-if="preview.importReport.losses.length > 0"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+              data-testid="import-losses"
+            >
+              <p class="text-xs font-medium text-text-primary">Import loss report</p>
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <li v-for="loss in preview.importReport.losses" :key="loss.code">
+                  {{ loss.message }} ({{ loss.count }})
+                </li>
+              </ul>
+            </div>
+
+            <div
+              v-if="hasBlockingUnmapped"
+              class="mt-3 rounded-[var(--rt-radius-sm)] border border-flag-out-base bg-flag-out-subtle p-2 text-xs text-flag-out-text"
+              role="alert"
+              data-testid="import-unmapped-warning"
+            >
+              {{ unmappedCount }}
+              {{ unmappedCount === 1 ? 'note is' : 'notes are' }} outside this tuning. Change the
+              tuning or explicitly exclude the unmapped
+              {{ unmappedCount === 1 ? 'note' : 'notes' }} before creating the project.
+            </div>
+
+            <div class="mt-3 max-h-64 overflow-y-auto rounded-[var(--rt-radius-sm)] border border-border-subtle">
+              <table class="w-full border-collapse text-left text-[11px]">
+                <thead class="sticky top-0 bg-surface-raised text-text-muted">
+                  <tr>
+                    <th class="px-2 py-1.5 font-medium">Exclude</th>
+                    <th class="px-2 py-1.5 font-medium">Pitch</th>
+                    <th class="px-2 py-1.5 font-medium">Start beat</th>
+                    <th class="px-2 py-1.5 font-medium">Duration</th>
+                    <th class="px-2 py-1.5 font-medium">Velocity</th>
+                    <th class="px-2 py-1.5 font-medium">Position</th>
+                    <th class="px-2 py-1.5 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="note in notes"
+                    :key="note.id"
+                    class="border-t border-border-subtle text-text-secondary"
+                    :data-note-id="note.id"
+                    :data-note-unmapped="note.unmapped ? 'true' : 'false'"
+                  >
+                    <td class="px-2 py-1.5">
+                      <input
+                        type="checkbox"
+                        :checked="note.excluded"
+                        :aria-label="`Exclude note ${midiToNoteName(note.pitch)}`"
+                        :data-testid="`import-exclude-${note.id}`"
+                        :disabled="isPreviewing"
+                        @change="toggleExcluded(note.id)"
+                      >
+                    </td>
+                    <td class="px-2 py-1.5 font-medium text-text-primary">
+                      {{ midiToNoteName(note.pitch) }} ({{ note.pitch }})
+                    </td>
+                    <td class="rt-numeric px-2 py-1.5">{{ formatRational(note.startBeat) }}</td>
+                    <td class="rt-numeric px-2 py-1.5">{{ formatRational(note.durationBeats) }}</td>
+                    <td class="rt-numeric px-2 py-1.5">{{ note.velocity }}</td>
+                    <td
+                      class="px-2 py-1.5"
+                      :class="note.unmapped ? 'text-flag-out-text' : ''"
+                    >
+                      {{ formatPracticeNotePosition(note) }}
+                    </td>
+                    <td class="px-2 py-1.5">
+                      <span v-if="note.excluded" class="text-text-muted">Excluded</span>
+                      <span v-else-if="note.unmapped" class="text-flag-out-text">Unmapped</span>
+                      <span v-else class="text-accent">Derived · unlocked</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <input
+                v-model="isConfirmed"
+                type="checkbox"
+                class="mt-0.5"
+                data-testid="import-confirm-mapping"
+              >
+              <span>
+                I confirm this MIDI mapping preview. Derived positions stay unlocked and editable
+                later.
+              </span>
+            </label>
+          </section>
+
+          <p v-if="!preview && !isPreviewing" class="mt-4 text-xs text-text-muted">
+            Choose audio, a MIDI tab, and a tuning, then preview to see derived string/fret
+            candidates, warnings, and the loss report.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-4">
+          <span v-if="preview && !nameValidation.ok" class="text-xs text-flag-out-text">
+            {{ nameValidation.message }}
+          </span>
+          <span v-else-if="preview && !isConfirmed" class="text-xs text-text-muted">
+            Confirm the mapping preview to create the project.
+          </span>
+          <span v-else class="text-xs text-text-muted">
+            Commit writes an atomic local project bundle.
+          </span>
+          <div class="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              :disabled="isCommitting"
+              data-testid="import-cancel-button"
+              @click="close"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              :disabled="!canCommit"
+              :loading="isCommitting"
+              data-testid="import-commit-button"
+              @click="commit"
+            >
+              {{ isCommitting ? 'Creating…' : 'Create project' }}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

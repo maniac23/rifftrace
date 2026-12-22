@@ -1,20 +1,21 @@
 <script setup lang="ts">
 import { ChevronRight, FileAudio, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed } from 'vue'
-import { formatDuration, formatTempo, formatTimestamp } from '~/lib/format'
-import { formatNoteCountLabel } from '~/lib/notes'
-import type { ProjectSummary } from '~/lib/schemas'
-import { useStudioStore } from '~/stores/studio'
+import { formatDuration, formatTimestamp } from '~/lib/format'
+import { formatMeasureCount, formatNoteCount } from '~/lib/practice'
+import type { PracticeProjectSummary } from '~/lib/practice-schemas'
+import { usePracticeStore } from '~/stores/practice'
 
-const props = defineProps<{ project: ProjectSummary }>()
+const props = defineProps<{ project: PracticeProjectSummary }>()
 const emit = defineEmits<{
-  rename: [project: ProjectSummary]
-  delete: [project: ProjectSummary]
+  rename: [project: PracticeProjectSummary]
+  delete: [project: PracticeProjectSummary]
 }>()
 
-const store = useStudioStore()
+const store = usePracticeStore()
 
-const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
+const noteLabel = computed(() => formatNoteCount(props.project.noteCount))
+const measureLabel = computed(() => formatMeasureCount(props.project.measureCount))
 </script>
 
 <template>
@@ -25,7 +26,7 @@ const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
       type="button"
       class="flex min-w-0 flex-1 items-start gap-3 rounded-[var(--rt-radius-sm)] text-left"
       :data-project-id="props.project.id"
-      :aria-label="`Open ${props.project.title}`"
+      :aria-label="`Open ${props.project.name}`"
       @click="store.openProject(props.project.id)"
     >
       <span
@@ -37,18 +38,18 @@ const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
         <span class="flex items-start justify-between gap-2">
           <span
             class="line-clamp-2 min-w-0 break-words text-[13px] font-semibold leading-5 text-text-primary"
-            :title="props.project.title"
+            :title="props.project.name"
           >
-            {{ props.project.title }}
+            {{ props.project.name }}
           </span>
           <Icon :icon="ChevronRight" :size="16" class="mt-0.5 shrink-0 text-text-muted" />
         </span>
         <span class="mt-0.5 block truncate text-xs text-text-muted">
-          {{ props.project.originalFilename }} · {{ props.project.format.toUpperCase() }}
+          {{ props.project.tabTitle }} · {{ props.project.tabFormat.toUpperCase() }}
         </span>
         <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
-          <span class="rt-numeric">{{ formatDuration(props.project.durationSec) }}</span>
-          <span class="rt-numeric">{{ formatTempo(props.project.tempoBpm) }}</span>
+          <span class="rt-numeric">{{ formatDuration(props.project.audioDurationSec) }}</span>
+          <span class="rt-numeric">{{ measureLabel }}</span>
           <span>{{ props.project.tuningName }}</span>
           <span>{{ noteLabel }}</span>
         </span>
@@ -60,7 +61,7 @@ const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
 
     <div class="flex shrink-0 items-center gap-1">
       <IconButton
-        :label="`Rename ${props.project.title}`"
+        :label="`Rename ${props.project.name}`"
         variant="ghost"
         size="sm"
         :data-testid="`rename-project-${props.project.id}`"
@@ -69,7 +70,7 @@ const noteLabel = computed(() => formatNoteCountLabel(props.project.noteCount))
         <Icon :icon="Pencil" :size="16" />
       </IconButton>
       <IconButton
-        :label="`Delete ${props.project.title}`"
+        :label="`Delete ${props.project.name}`"
         variant="ghost"
         size="sm"
         :data-testid="`delete-project-${props.project.id}`"
