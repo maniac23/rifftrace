@@ -31,12 +31,24 @@ The authoritative existing Guitar Pro or MIDI tablature score loaded into a **Pr
 _Avoid_: transcription, auto-tab, detected tab
 
 **Sync Anchor**:
-A user-placed correspondence point between a score **Beat** and a **Source Audio** timestamp used to align an **Imported Tab** to its recording.
+A correspondence point between a score **Beat** and a **Source Time** used to align an **Imported Tab** to its recording; manual Sync Anchors are user-placed and authoritative.
 _Avoid_: sync marker, alignment marker
 
 **Sync Map**:
-The mapping from score **Beats** to **Source Audio** seconds used to translate the synced cursor, **Loop Region** bounds, and playback timing.
+The monotonic mapping from score **Beats** to **Source Time** seconds defined by ordered **Sync Anchors**, used to translate the synced cursor, **Loop Region** bounds, and playback timing.
 _Avoid_: alignment curve, time warp
+
+**Written Tempo Map**:
+The ordered tempo changes of an **Imported Tab** in **Beats**, including mid-Beat changes, that determine its written timing.
+_Avoid_: tempo track, BPM automation
+
+**Tempo Scale**:
+The factor applied to an **Imported Tab**'s written timing to produce performed **Source Time** in a single-anchor **Sync Map**.
+_Avoid_: playback rate, speed, BPM override
+
+**Offset**:
+A uniform shift of every **Sync Anchor** in **Source Time** without changing its score **Beat**.
+_Avoid_: delay, latency, shift
 
 **Source Time**:
 A position on the **Source Audio** timeline in seconds; the canonical timebase for alignment, **Loop Region** bounds, **Pre-roll**, markers, and verification, independent of **Playback Speed**.
