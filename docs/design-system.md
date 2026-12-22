@@ -95,7 +95,7 @@ Rules:
 **WCAG 2.2 AA**:
 
 - Body text contrast `≥ 4.5:1`.
-- Full keyboard operation with a visible, tokenized focus ring.
+- Full keyboard operation with a visible, tokenized focus ring. Never suppress it with `focus:outline-none` or `focus-visible:outline-none`; `local/no-focus-outline-suppression` enforces this.
 - Every control has an accessible label.
 - Flags are never color-only: color + icon + label.
 - Pointer targets at least `24px`.
@@ -114,7 +114,7 @@ Rules:
 
 ## 10. Palette — Verdigris Studio
 
-Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selection states, and flag hues reserved exclusively for Flags. The semantic values below are the reference palette for both themes; primitives are derived from them.
+Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selection states, and flag hues reserved for Flags and semantic alert/destructive feedback. Flag tokens are not generic status or chrome colors: use neutral surface/text/border tokens for badges such as Dirty/Unsaved or non-blocking Sync warnings unless the element is a true Flag or a semantic alert component such as `ErrorBanner`. Every Flag pairs color with an icon and label. `local/no-flag-token-misuse` enforces the allowlist of semantic alert, Flag marker, and retired components; add new components to that allowlist only when they meet one of those roles. The semantic values below are the reference palette for both themes; primitives are derived from them.
 
 ### Theme surfaces and text
 
@@ -169,6 +169,6 @@ Dedicated tokens for the theme-bound Score Surface (alphaTab notation); semantic
 ## 11. Icons
 
 - **Dependency**: `lucide-vue-next` `1.0.0` (ISC), tree-shakeable named icon imports only.
-- **Single component**: every icon renders through a token-sized `Icon` component (`16px` / `20px` / `24px`; `2px` stroke by default).
+- **Single component**: every icon renders through a token-sized `Icon` component (`16px` / `20px` / `24px`; `2px` stroke by default). `local/icon-token-size` rejects class-based size overrides and any `size` prop value outside `16` / `20` / `24`.
 - **One family for chrome**: transport, editing, feedback, and export glyphs come from Lucide. Any missing instrument/notation glyph is added as a local SVG drawn on the same 24px/2px-stroke grid, not from a second icon set.
 - **Accessibility**: icon-only buttons require an accessible label; decorative icons are hidden from assistive technology (`aria-hidden`).

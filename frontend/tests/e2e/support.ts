@@ -1,6 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, type Page } from '@playwright/test'
 import { BACKEND_PORT } from '../../playwright.config'
@@ -188,8 +190,51 @@ export async function seekStudioWaveform(page: Page, fraction: number): Promise<
 
 export async function readStudioSourceSeconds(page: Page): Promise<number> {
   const text = (await page.getByTestId('studio-source-time').textContent()) ?? '0:00.00'
-  const [minutes, seconds] = text.split(':')
+  return parseStudioClock(text)
+}
+
+function parseStudioClock(text: string): number {
+  const [minutes, seconds] = text.trim().split(':')
   return Number(minutes) * SECONDS_PER_MINUTE + Number(seconds)
+}
+
+export async function expectStudioSourceConsistent(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const sourceClock = ((await page.getByTestId('studio-source-time').textContent()) ?? '').trim()
+      const transportClock = (
+        (await page.getByTestId('studio-transport-source-time').textContent()) ?? ''
+      ).trim()
+      const scoreSelection = (
+        (await page.getByTestId('studio-score-selection').textContent()) ?? ''
+      ).trim()
+      const durationText = (
+        (await page.getByTestId('studio-audio-duration').textContent()) ?? ''
+      ).trim()
+      const waveform = page.getByTestId('studio-waveform')
+      const waveformValueText = (await waveform.getAttribute('aria-valuetext')) ?? ''
+      const waveformValueNow = Number(await waveform.getAttribute('aria-valuenow'))
+      const sourceSeconds = parseStudioClock(sourceClock)
+      const transportSeconds = parseStudioClock(transportClock)
+      const durationSeconds = Number.parseFloat(durationText)
+      const playheadPercent = await page
+        .getByTestId('studio-waveform-playhead')
+        .evaluate((element) => Number.parseFloat((element as HTMLElement).style.left))
+      const expectedPercent =
+        durationSeconds > 0
+          ? Math.min(100, Math.max(0, (sourceSeconds / durationSeconds) * 100))
+          : 0
+
+      return (
+        Math.abs(transportSeconds - sourceSeconds) <= 0.011 &&
+        Math.abs(waveformValueNow - sourceSeconds) <= 0.011 &&
+        waveformValueText.includes(`${sourceClock} Source Time`) &&
+        waveformValueText.includes(scoreSelection) &&
+        durationSeconds > 0 &&
+        Math.abs(playheadPercent - expectedPercent) <= 0.05
+      )
+    })
+    .toBe(true)
 }
 
 export async function deleteProjectFromLibrary(page: Page, name: string): Promise<void> {
@@ -259,4 +304,21 @@ export async function stopBackend(child: ChildProcess): Promise<void> {
     child.kill('SIGKILL')
     await once(child, 'exit')
   }
+}
+
+export interface TestBackend {
+  backend: ChildProcess
+  dataDir: string
+}
+
+export async function startTestBackend(): Promise<TestBackend> {
+  const dataDir = mkdtempSync(join(tmpdir(), 'rifftrace-e2e-'))
+  const backend = startBackend(dataDir)
+  await waitForHealth()
+  return { backend, dataDir }
+}
+
+export async function stopTestBackend({ backend, dataDir }: TestBackend): Promise<void> {
+  await stopBackend(backend)
+  rmSync(dataDir, { recursive: true, force: true })
 }

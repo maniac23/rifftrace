@@ -160,27 +160,55 @@ const noMagicNumbers = {
 
 const ICON_SIZE_CLASS_PATTERN =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)?(?:h|w|size)-(?:\[[^\]]+\]|[^\s'"`]+)/
+const ICON_TOKEN_SIZES = new Set(['16', '20', '24'])
+const NUMERIC_LITERAL_PATTERN = /\b\d+\b/g
 
-function getIconClassAttributes(node) {
+function getIconAttributes(node, name) {
   if (node.rawName !== 'Icon') return []
 
   return node.startTag.attributes.filter((attribute) => {
-    if (attribute.key.type === 'VIdentifier') return attribute.key.name === 'class'
+    if (attribute.key.type === 'VIdentifier') return attribute.key.name === name
+    const directive = attribute.key.name
     return (
       attribute.key.type === 'VDirectiveKey' &&
-      attribute.key.name === 'bind' &&
+      (directive === 'bind' || directive?.name === 'bind') &&
       attribute.key.argument?.type === 'VIdentifier' &&
-      attribute.key.argument.name === 'class'
+      attribute.key.argument.name === name
     )
   })
+}
+
+function checkIconSizeAttribute(context, attribute) {
+  const value = attribute.value
+  if (!value) return
+  if (value.type === 'VLiteral') {
+    if (!ICON_TOKEN_SIZES.has(value.value)) {
+      context.report({
+        node: attribute,
+        messageId: 'propSize',
+        data: { size: value.value },
+      })
+    }
+    return
+  }
+  if (value.type !== 'VExpressionContainer' || !value.expression) return
+  const numericTokens = context.sourceCode.getText(value.expression).match(NUMERIC_LITERAL_PATTERN) ?? []
+  for (const token of numericTokens) {
+    if (ICON_TOKEN_SIZES.has(token)) continue
+    context.report({ node: attribute, messageId: 'propSize', data: { size: token } })
+    break
+  }
 }
 
 const iconTokenSize = {
   meta: {
     type: 'problem',
-    docs: { description: 'Forbid width/height utility classes that override Icon token sizes.' },
+    docs: {
+      description: 'Require Icon size tokens and forbid width/height utility classes that override them.',
+    },
     messages: {
       size: 'Use the Icon size prop (16, 20, or 24) instead of overriding its size with classes.',
+      propSize: 'Icon size must be one of 16, 20, or 24; got {{size}}.',
     },
     schema: [],
   },
@@ -189,9 +217,12 @@ const iconTokenSize = {
     if (!services?.defineTemplateBodyVisitor) return {}
     return services.defineTemplateBodyVisitor({
       VElement(node) {
-        for (const attribute of getIconClassAttributes(node)) {
+        for (const attribute of getIconAttributes(node, 'class')) {
           if (!ICON_SIZE_CLASS_PATTERN.test(context.sourceCode.getText(attribute))) continue
           context.report({ node: attribute, messageId: 'size' })
+        }
+        for (const attribute of getIconAttributes(node, 'size')) {
+          checkIconSizeAttribute(context, attribute)
         }
       },
     })
@@ -199,6 +230,37 @@ const iconTokenSize = {
 }
 
 const RAW_HEX_COLOR_PATTERN = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/g
+const FOCUS_OUTLINE_SUPPRESSION_PATTERN =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*focus(?:-visible)?:outline-none\b/g
+const FLAG_TOKEN_PATTERN =
+  /\b(?:bg|border|text|ring)-flag-(?:low|out|overlap)-(?:base|subtle|text)(?:\/[0-9]+)?\b/g
+// Existing Flag markers, semantic alert/destructive controls, and retired editor code
+// may use flag tokens. New generic status/chrome components must use neutral semantic tokens.
+const FLAG_TOKEN_ALLOWED_FILES = new Set([
+  'app/components/CustomTuningDialog.vue',
+  'app/components/ErrorBanner.vue',
+  'app/components/NoteEditor.vue',
+  'app/components/ProjectImportDialog.vue',
+  'app/components/RenameProjectDialog.vue',
+  'app/components/StudioSourceAudio.vue',
+  'app/components/StudioTransportBar.vue',
+  'app/components/TablatureViewport.vue',
+  'app/components/base/Button.vue',
+  'app/components/base/IconButton.vue',
+  'app/components/base/NumberField.vue',
+  'app/lib/notes.ts',
+])
+
+function isInsideComment(sourceCode, index) {
+  return sourceCode.getAllComments().some(
+    (comment) => comment.range[0] <= index && index <= comment.range[1],
+  )
+}
+
+function isFlagTokenFileAllowed(filename) {
+  const normalized = filename.replaceAll('\\', '/')
+  return [...FLAG_TOKEN_ALLOWED_FILES].some((allowed) => normalized.endsWith(`/${allowed}`))
+}
 
 const noRawPalette = {
   meta: {
@@ -215,19 +277,13 @@ const noRawPalette = {
   create(context) {
     const sourceCode = context.sourceCode
 
-    function isInsideComment(index) {
-      return sourceCode.getAllComments().some(
-        (comment) => comment.range[0] <= index && index <= comment.range[1],
-      )
-    }
-
     return {
       Program() {
         const text = sourceCode.text
         RAW_HEX_COLOR_PATTERN.lastIndex = 0
         let match = RAW_HEX_COLOR_PATTERN.exec(text)
         while (match) {
-          if (!isInsideComment(match.index)) {
+          if (!isInsideComment(sourceCode, match.index)) {
             context.report({
               loc: {
                 start: sourceCode.getLocFromIndex(match.index),
@@ -238,6 +294,82 @@ const noRawPalette = {
             })
           }
           match = RAW_HEX_COLOR_PATTERN.exec(text)
+        }
+      },
+    }
+  },
+}
+
+const noFocusOutlineSuppression = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Forbid focus:outline-none utilities that remove keyboard focus indicators.',
+    },
+    messages: {
+      suppression:
+        'Do not suppress focus outlines; use a visible tokenized focus ring from docs/design-system.md §8.',
+    },
+    schema: [],
+  },
+  create(context) {
+    const sourceCode = context.sourceCode
+    return {
+      Program() {
+        const text = sourceCode.text
+        FOCUS_OUTLINE_SUPPRESSION_PATTERN.lastIndex = 0
+        let match = FOCUS_OUTLINE_SUPPRESSION_PATTERN.exec(text)
+        while (match) {
+          const value = match[0].trimStart()
+          const start = match.index + (match[0].length - value.length)
+          if (!isInsideComment(sourceCode, start)) {
+            context.report({
+              loc: {
+                start: sourceCode.getLocFromIndex(start),
+                end: sourceCode.getLocFromIndex(start + value.length),
+              },
+              messageId: 'suppression',
+            })
+          }
+          match = FOCUS_OUTLINE_SUPPRESSION_PATTERN.exec(text)
+        }
+      },
+    }
+  },
+}
+
+const noFlagTokenMisuse = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Reserve flag color tokens for Flag markers and semantic alert/destructive controls.',
+    },
+    messages: {
+      token:
+        'Reserved flag token `{{token}}`; use neutral semantic tokens or ErrorBanner unless this is a Flag or semantic alert component (docs/design-system.md §10).',
+    },
+    schema: [],
+  },
+  create(context) {
+    if (isFlagTokenFileAllowed(context.filename)) return {}
+    const sourceCode = context.sourceCode
+    return {
+      Program() {
+        const text = sourceCode.text
+        FLAG_TOKEN_PATTERN.lastIndex = 0
+        let match = FLAG_TOKEN_PATTERN.exec(text)
+        while (match) {
+          if (!isInsideComment(sourceCode, match.index)) {
+            context.report({
+              loc: {
+                start: sourceCode.getLocFromIndex(match.index),
+                end: sourceCode.getLocFromIndex(match.index + match[0].length),
+              },
+              messageId: 'token',
+              data: { token: match[0] },
+            })
+          }
+          match = FLAG_TOKEN_PATTERN.exec(text)
         }
       },
     }
@@ -258,6 +390,8 @@ export default withNuxt(
         rules: {
           'boolean-name-prefix': booleanNamePrefix,
           'icon-token-size': iconTokenSize,
+          'no-flag-token-misuse': noFlagTokenMisuse,
+          'no-focus-outline-suppression': noFocusOutlineSuppression,
           'no-magic-numbers': noMagicNumbers,
           'no-raw-palette': noRawPalette,
         },
@@ -266,6 +400,8 @@ export default withNuxt(
     rules: {
       'local/boolean-name-prefix': 'error',
       'local/icon-token-size': 'error',
+      'local/no-flag-token-misuse': 'error',
+      'local/no-focus-outline-suppression': 'error',
       'local/no-raw-palette': 'error',
     },
   },

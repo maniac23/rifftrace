@@ -458,7 +458,7 @@ onBeforeUnmount(() => {
         <aside
           id="studio-inspector"
           ref="drawerPanel"
-          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,100vw)] border-l border-border-default bg-surface-default shadow-2xl focus-visible:outline-none"
+          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,100vw)] border-l border-border-default bg-surface-default shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label="Studio Inspector"

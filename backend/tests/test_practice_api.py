@@ -800,6 +800,26 @@ def test_alignment_update_round_trip_validation_and_conflicts(
     assert patched.json()["alignment"]["anchorRevision"] == 3
     assert len(patched.json()["alignment"]["anchors"]) == 1
 
+    advanced = client.put(
+        url,
+        json={
+            "expectedAnchorRevision": 3,
+            "alignment": {
+                "anchorRevision": 5,
+                "tempoScale": {"numerator": 1, "denominator": 1},
+                "anchors": [
+                    {
+                        "scoreBeat": {"numerator": 0, "denominator": 1},
+                        "sourceSeconds": 0.75,
+                    }
+                ],
+            },
+        },
+    )
+    assert advanced.status_code == 200
+    assert advanced.json()["alignment"]["anchorRevision"] == 5
+    assert advanced.json()["alignment"]["anchors"][0]["sourceSeconds"] == 0.75
+
 
 def test_default_data_dir_uses_os_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr("app.main.sys.platform", "linux")
