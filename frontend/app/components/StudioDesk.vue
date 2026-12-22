@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, computed, nextTick, ref, watch } from 'vue'
 import type { PracticeProject } from '~/lib/practice-schemas'
+import { STUDIO_INSPECTOR_DOCK_QUERY } from '~/lib/constants'
 import {
   formatStudioSelection,
   formatStudioSourceClock,
@@ -10,8 +11,8 @@ import {
   type StudioSelection,
 } from '~/lib/studio-timeline'
 import { PROJECT_STATUS, usePracticeStore } from '~/stores/practice'
+import StudioSourceAudio from './StudioSourceAudio.vue'
 
-const NARROW_BREAKPOINT_QUERY = '(min-width: 1280px)'
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -24,8 +25,9 @@ const FOCUSABLE_SELECTOR = [
 const store = usePracticeStore()
 const studioRoot = ref<HTMLElement | null>(null)
 const drawerPanel = ref<HTMLElement | null>(null)
+const sourceAudio = ref<InstanceType<typeof StudioSourceAudio> | null>(null)
 const isWideViewport = ref(
-  typeof window === 'undefined' ? true : window.matchMedia(NARROW_BREAKPOINT_QUERY).matches,
+  typeof window === 'undefined' ? true : window.matchMedia(STUDIO_INSPECTOR_DOCK_QUERY).matches,
 )
 const selection = ref<StudioSelection | null>(null)
 let wideQuery: MediaQueryList | null = null
@@ -37,8 +39,6 @@ const liveStatus = computed(() => {
   if (!selection.value) return ''
   return `Selected ${formatStudioSelection(selection.value)} at Source Time ${formatStudioSourceClock(selection.value.sourceSeconds)}.`
 })
-
-store.ensureStudioInspectorDefault()
 
 watch(
   () => project.value?.id,
@@ -53,6 +53,13 @@ watch(
   },
   { immediate: true },
 )
+
+watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
+  if (!wide && open) {
+    await nextTick()
+    drawerPanel.value?.focus()
+  }
+})
 
 function handleWaveformSeek(sourceSeconds: number): void {
   const current = project.value
@@ -73,10 +80,7 @@ function handleMeasureSelect(measureIndex: number): void {
 }
 
 function focusInspectorToggle(): void {
-  const trigger = studioRoot.value?.querySelector<HTMLElement>(
-    '[data-testid="studio-inspector-toggle"]',
-  )
-  trigger?.focus()
+  sourceAudio.value?.focusInspectorToggle()
 }
 
 async function toggleInspector(): Promise<void> {
@@ -102,12 +106,6 @@ async function closeInspector(): Promise<void> {
 
 function handleDrawerKeydown(event: KeyboardEvent): void {
   if (isWideViewport.value || !isInspectorOpen.value) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    void closeInspector()
-    return
-  }
   if (event.key !== 'Tab') return
   const panel = drawerPanel.value
   if (!panel) return
@@ -144,7 +142,7 @@ function syncWideViewport(event: MediaQueryListEvent): void {
 onMounted(() => {
   store.ensureStudioInspectorDefault()
   if (typeof window === 'undefined') return
-  wideQuery = window.matchMedia(NARROW_BREAKPOINT_QUERY)
+  wideQuery = window.matchMedia(STUDIO_INSPECTOR_DOCK_QUERY)
   isWideViewport.value = wideQuery.matches
   wideQuery.addEventListener('change', syncWideViewport)
   document.addEventListener('keydown', handleDocumentKeydown)
@@ -167,9 +165,13 @@ onBeforeUnmount(() => {
     data-testid="studio-desk"
   >
     <template v-if="project && selection">
-      <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div
+        class="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+        :inert="!isWideViewport && isInspectorOpen ? true : undefined"
+      >
         <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <StudioSourceAudio
+            ref="sourceAudio"
             :project="project"
             :selection="selection"
             :is-inspector-open="isInspectorOpen"
@@ -187,7 +189,7 @@ onBeforeUnmount(() => {
         <aside
           v-if="isWideViewport"
           id="studio-inspector"
-          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-subtle bg-surface-default transition-[width] duration-[280ms]"
+          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-subtle bg-surface-default transition-[width] duration-[var(--rt-motion-collapse)] ease-[var(--rt-ease-collapse)]"
           :class="isInspectorOpen ? 'w-[360px]' : 'w-0 border-l-0'"
           :data-collapsed="isInspectorOpen ? 'false' : 'true'"
           :inert="!isInspectorOpen ? true : undefined"
@@ -207,7 +209,7 @@ onBeforeUnmount(() => {
 
       <template v-if="!isWideViewport && isInspectorOpen">
         <div
-          class="absolute inset-0 z-30 bg-black/40"
+          class="absolute inset-0 z-30 bg-surface-canvas/80"
           aria-hidden="true"
           data-testid="studio-inspector-backdrop"
           @click="closeInspector"

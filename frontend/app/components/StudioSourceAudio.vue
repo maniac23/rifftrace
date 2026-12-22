@@ -31,6 +31,7 @@ const KEY_SEEK_STEP_SECONDS = 0.25
 
 const store = usePracticeStore()
 const waveHost = ref<HTMLElement | null>(null)
+const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
 const isWaveformReady = ref(false)
 const waveformError = ref('')
 
@@ -40,6 +41,10 @@ let loadToken = 0
 
 const duration = computed(() => Math.max(0, props.project.sourceAudio.durationSec))
 const anchorCount = computed(() => props.project.alignment.anchors.length)
+const anchorSummary = computed(() => {
+  if (anchorCount.value === 0) return 'provisional Beat 0 → 0:00.00'
+  return `${anchorCount.value} ${anchorCount.value === 1 ? 'anchor' : 'anchors'}`
+})
 const playheadPercent = computed(() => {
   if (duration.value <= 0) return 0
   return Math.min(MAX_PERCENT, Math.max(0, (props.selection.sourceSeconds / duration.value) * MAX_PERCENT))
@@ -48,6 +53,17 @@ const waveformValueText = computed(
   () =>
     `${formatStudioSourceClock(props.selection.sourceSeconds)} Source Time · ${formatStudioSelection(props.selection)}`,
 )
+const anchorMarkers = computed(() => {
+  if (duration.value <= 0) return []
+  const anchors =
+    props.project.alignment.anchors.length > 0
+      ? props.project.alignment.anchors
+      : [{ scoreBeat: { numerator: 0, denominator: 1 }, sourceSeconds: 0, id: null }]
+  return anchors.map((anchor, index) => ({
+    key: anchor.id ?? `anchor-${index}`,
+    leftPercent: Math.min(MAX_PERCENT, Math.max(0, (anchor.sourceSeconds / duration.value) * MAX_PERCENT)),
+  }))
+})
 
 function destroyWaveform(): void {
   loadToken += 1
@@ -73,8 +89,12 @@ function createWaveform(): void {
   if (!host) return
   const token = loadToken
   waveformError.value = ''
-  const waveColor = readCssToken('--rt-score-line') || '#6f675b'
-  const progressColor = readCssToken('--rt-score-cursor') || '#2fa39a'
+  const waveColor = readCssToken('--rt-border-strong')
+  const progressColor = readCssToken('--rt-accent')
+  if (!waveColor || !progressColor) {
+    waveformError.value = 'The source waveform theme colors are unavailable. Source Time selection is still available.'
+    return
+  }
   try {
     wavesurfer = WaveSurfer.create({
       container: host,
@@ -154,6 +174,12 @@ function handleKeydown(event: KeyboardEvent): void {
   emitSeek(next)
 }
 
+function focusInspectorToggle(): void {
+  inspectorToggle.value?.$el.focus()
+}
+
+defineExpose({ focusInspectorToggle })
+
 watch(
   () => props.selection.sourceSeconds,
   () => syncWaveformPosition(),
@@ -215,10 +241,11 @@ onBeforeUnmount(() => {
           <Icon :icon="Pin" :size="16" class="text-text-muted" />
           <span class="rt-numeric">
             Sync Map r{{ project.alignment.anchorRevision }} ·
-            {{ anchorCount }} {{ anchorCount === 1 ? 'anchor' : 'anchors' }}
+            {{ anchorSummary }}
           </span>
         </span>
         <Button
+          ref="inspectorToggle"
           variant="secondary"
           size="sm"
           :aria-expanded="isInspectorOpen"
@@ -262,7 +289,14 @@ onBeforeUnmount(() => {
 
         <div class="pointer-events-none absolute inset-x-1 inset-y-0" aria-hidden="true">
           <span
-            class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-score-cursor"
+            v-for="marker in anchorMarkers"
+            :key="marker.key"
+            class="absolute inset-y-0 w-0 border-l border-dashed border-text-muted"
+            :style="{ left: `${marker.leftPercent}%` }"
+            data-testid="studio-sync-anchor-marker"
+          />
+          <span
+            class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent"
             :style="{ left: `${playheadPercent}%` }"
             data-testid="studio-waveform-playhead"
           />

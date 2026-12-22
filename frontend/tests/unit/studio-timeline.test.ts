@@ -108,6 +108,17 @@ describe('Source Time timeline mapping', () => {
     expect(beforeMeasure.beatInMeasure).toBeCloseTo(1.75, 6)
     expect(beforeMeasure.clamped).toBeNull()
 
+    const beforeStart = resolveStudioSelectionAtSource(project, -2)
+    expect(beforeStart.sourceSeconds).toBeCloseTo(0, 6)
+    expect(beforeStart.scoreBeat).toBeCloseTo(0, 6)
+    expect(beforeStart.measureIndex).toBe(0)
+    expect(beforeStart.clamped).toBeNull()
+
+    const afterScoreBeat = resolveStudioSelectionAtScoreBeat(project, 99)
+    expect(afterScoreBeat.scoreBeat).toBeCloseTo(8, 6)
+    expect(afterScoreBeat.sourceSeconds).toBeCloseTo(7.5, 6)
+    expect(afterScoreBeat.clamped).toBe('end')
+
     const afterScore = resolveStudioSelectionAtSource(project, 30)
     expect(afterScore.sourceSeconds).toBeCloseTo(10, 6)
     expect(afterScore.scoreBeat).toBeCloseTo(8, 6)
@@ -133,6 +144,9 @@ describe('Source Time timeline mapping', () => {
     expect(sourceTimeAtScoreBeat(project, 1)).toBeCloseTo(4, 6)
     expect(sourceTimeAtScoreBeat(project, 4)).toBeCloseTo(5.5, 6)
     expect(scoreBeatAtSourceTime(project, 5)).toBeCloseTo(3, 6)
+    const beforeStart = resolveStudioSelectionAtSource(project, 0)
+    expect(beforeStart.scoreBeat).toBeCloseTo(0, 6)
+    expect(beforeStart.clamped).toBe('start')
   })
 
   it('interpolates and extrapolates with nearest segment slope for multiple anchors', () => {

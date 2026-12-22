@@ -39,3 +39,5 @@ export const THEME_STORAGE_KEY = 'rifftrace-theme'
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 export const SUPPORTED_AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'm4a', 'ogg', 'flac'])
+
+export const STUDIO_INSPECTOR_DOCK_QUERY = '(min-width: 1280px)'

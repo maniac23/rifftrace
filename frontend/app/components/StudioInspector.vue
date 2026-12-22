@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link2, Moon, Sun, X } from 'lucide-vue-next'
 import { computed } from 'vue'
+import { formatDecimal } from '~/lib/format'
 import { formatRationalNumber } from '~/lib/practice'
 import { usePracticeStore } from '~/stores/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
@@ -21,8 +22,6 @@ defineEmits<{
 }>()
 
 const SINGLE_ANCHOR_LIMIT = 1
-const SELECTION_ROUNDING_FACTOR = 100
-const SELECTION_DECIMAL_PLACES = 2
 
 const store = usePracticeStore()
 const anchors = computed(() => props.project.alignment.anchors)
@@ -32,10 +31,7 @@ const themeLabel = computed(() =>
 const alignmentModel = computed(() =>
   anchors.value.length <= SINGLE_ANCHOR_LIMIT ? 'Single-anchor affine' : 'Piecewise linear',
 )
-const selectionBeat = computed(() => {
-  const rounded = Math.round(props.selection.scoreBeat * SELECTION_ROUNDING_FACTOR) / SELECTION_ROUNDING_FACTOR
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(SELECTION_DECIMAL_PLACES).replace(/0+$/, '')
-})
+const selectionBeat = computed(() => formatDecimal(props.selection.scoreBeat))
 </script>
 
 <template>

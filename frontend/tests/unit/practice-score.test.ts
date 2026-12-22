@@ -219,4 +219,53 @@ describe('studio score generation', () => {
     expect(lastNote.isGhost).toBe(true)
     expect(bars[0]!.voices[0]!.beats[0]!.dynamics).toBeDefined()
   })
+
+  it('keeps decomposed long notes tied instead of re-attacking and exposes mid-measure tempo changes', () => {
+    const project = makeProject()
+    const tab = project.importedTab
+    const lead = tab.tracks.find((track) => track.id === tab.activeTrackId)!
+    lead.notes = [
+      {
+        id: 'long-a',
+        position: { string: 1, fret: 5 },
+        startBeat: rational(0),
+        durationBeats: rational(5, 2),
+        velocity: 90,
+        notation: notation(),
+      },
+      {
+        id: 'long-b',
+        position: { string: 2, fret: 7 },
+        startBeat: rational(5, 2),
+        durationBeats: rational(3, 2),
+        velocity: 88,
+        notation: notation(),
+      },
+    ]
+    tab.writtenTempoMap = [
+      { beat: rational(0), bpm: rational(120) },
+      { beat: rational(1), bpm: rational(265, 2) },
+    ]
+
+    const view = buildStudioScore(project)
+    expect(view.tempoChanges).toContainEqual({
+      measureIndex: 0,
+      ratioPosition: 0.25,
+      bpm: 132.5,
+    })
+
+    const score = alphaTab.importer.ScoreLoader.loadAlphaTex(view.tex)
+    const beats = score.tracks[0]!.staves[0]!.bars[0]!.voices[0]!.beats
+    expect(beats.length).toBe(3)
+    const beatNotes = beats.map((beat) => beat.notes.map((note) => ({
+      fret: note.fret,
+      string: note.string,
+      isTieDestination: note.isTieDestination,
+    })))
+    expect(beatNotes).toEqual([
+      [{ fret: 5, string: 6, isTieDestination: false }],
+      [{ fret: 5, string: 6, isTieDestination: true }],
+      [{ fret: 7, string: 5, isTieDestination: false }],
+    ])
+  })
 })

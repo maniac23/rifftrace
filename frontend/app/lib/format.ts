@@ -21,9 +21,17 @@ export function formatDuration(seconds: number): string {
   return `${safe.toFixed(2).replace(/\.?0+$/, '')} s`
 }
 
+const DEFAULT_DECIMAL_PLACES = 2
+
+export function formatDecimal(value: number, decimalPlaces = DEFAULT_DECIMAL_PLACES): string {
+  const factor = 10 ** decimalPlaces
+  const rounded = Math.round(value * factor) / factor
+  if (Number.isInteger(rounded)) return String(rounded)
+  return rounded.toFixed(decimalPlaces).replace(/\.?0+$/, '')
+}
+
 export function formatTempo(bpm: number): string {
-  const rounded = Math.round(bpm * 100) / 100
-  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2).replace(/0$/, '')} BPM`
+  return `${formatDecimal(bpm)} BPM`
 }
 
 export function formatTempoConfidence(confidence: number | null): string {

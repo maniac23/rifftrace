@@ -99,7 +99,7 @@ function anchorList(project: PracticeProject): Array<{ beat: number; source: num
   return [{ beat: 0, source: 0 }]
 }
 
-function mappedSourceForBeat(project: PracticeProject, beat: number): number {
+export function sourceTimeAtScoreBeat(project: PracticeProject, beat: number): number {
   const tempoMap = project.importedTab.writtenTempoMap
   const anchors = anchorList(project)
   if (anchors.length === 1) {
@@ -112,17 +112,10 @@ function mappedSourceForBeat(project: PracticeProject, beat: number): number {
   }
   const written = anchors.map((anchor) => writtenTimeAtBeat(tempoMap, anchor.beat))
   const targetWritten = writtenTimeAtBeat(tempoMap, beat)
-  let segmentIndex = 0
-  if (beat >= anchors[anchors.length - 1]!.beat) {
-    segmentIndex = anchors.length - 2
-  } else if (beat > anchors[0]!.beat) {
-    for (let index = 0; index < anchors.length - 1; index += 1) {
-      if (beat <= anchors[index + 1]!.beat) {
-        segmentIndex = index
-        break
-      }
-    }
-  }
+  const segmentIndex = segmentIndexForValues(
+    anchors.map((anchor) => anchor.beat),
+    beat,
+  )
   const left = anchors[segmentIndex]!
   const right = anchors[segmentIndex + 1]!
   const writtenDelta = written[segmentIndex + 1]! - written[segmentIndex]!
@@ -133,7 +126,17 @@ function mappedSourceForBeat(project: PracticeProject, beat: number): number {
   return left.source + fraction * (right.source - left.source)
 }
 
-function mappedBeatForSource(project: PracticeProject, sourceSeconds: number): number {
+function segmentIndexForValues(values: number[], value: number): number {
+  if (value >= values[values.length - 1]!) return values.length - 2
+  if (value > values[0]!) {
+    for (let index = 0; index < values.length - 1; index += 1) {
+      if (value <= values[index + 1]!) return index
+    }
+  }
+  return 0
+}
+
+export function scoreBeatAtSourceTime(project: PracticeProject, sourceSeconds: number): number {
   const tempoMap = project.importedTab.writtenTempoMap
   const anchors = anchorList(project)
   if (anchors.length === 1) {
@@ -147,17 +150,10 @@ function mappedBeatForSource(project: PracticeProject, sourceSeconds: number): n
     return beatAtWrittenTime(tempoMap, targetWritten)
   }
   const written = anchors.map((anchor) => writtenTimeAtBeat(tempoMap, anchor.beat))
-  let segmentIndex = 0
-  if (sourceSeconds >= anchors[anchors.length - 1]!.source) {
-    segmentIndex = anchors.length - 2
-  } else if (sourceSeconds > anchors[0]!.source) {
-    for (let index = 0; index < anchors.length - 1; index += 1) {
-      if (sourceSeconds <= anchors[index + 1]!.source) {
-        segmentIndex = index
-        break
-      }
-    }
-  }
+  const segmentIndex = segmentIndexForValues(
+    anchors.map((anchor) => anchor.source),
+    sourceSeconds,
+  )
   const left = anchors[segmentIndex]!
   const right = anchors[segmentIndex + 1]!
   const sourceDelta = right.source - left.source
@@ -168,14 +164,6 @@ function mappedBeatForSource(project: PracticeProject, sourceSeconds: number): n
   const targetWritten =
     written[segmentIndex]! + fraction * (written[segmentIndex + 1]! - written[segmentIndex]!)
   return beatAtWrittenTime(tempoMap, targetWritten)
-}
-
-export function sourceTimeAtScoreBeat(project: PracticeProject, scoreBeat: number): number {
-  return mappedSourceForBeat(project, scoreBeat)
-}
-
-export function scoreBeatAtSourceTime(project: PracticeProject, sourceSeconds: number): number {
-  return mappedBeatForSource(project, sourceSeconds)
 }
 
 function measureAtBeat(project: PracticeProject, scoreBeat: number) {
@@ -220,7 +208,7 @@ export function resolveStudioSelectionAtSource(
   const duration = project.sourceAudio.durationSec
   const finite = Number.isFinite(sourceSeconds) ? sourceSeconds : 0
   const canonicalSource = clamp(finite, 0, duration)
-  const rawBeat = mappedBeatForSource(project, canonicalSource)
+  const rawBeat = scoreBeatAtSourceTime(project, canonicalSource)
   const { firstBeat, lastBeat } = studioTimelineRange(project)
   const scoreBeat = clamp(rawBeat, firstBeat, lastBeat)
   const clamped = rawBeat < firstBeat - EPSILON ? 'start' : rawBeat > lastBeat + EPSILON ? 'end' : null
@@ -240,7 +228,7 @@ export function resolveStudioSelectionAtScoreBeat(
   const finite = Number.isFinite(scoreBeat) ? scoreBeat : 0
   const { firstBeat, lastBeat } = studioTimelineRange(project)
   const clampedBeat = clamp(finite, firstBeat, lastBeat)
-  const source = mappedSourceForBeat(project, clampedBeat)
+  const source = sourceTimeAtScoreBeat(project, clampedBeat)
   return {
     sourceSeconds: clamp(source, 0, project.sourceAudio.durationSec),
     scoreBeat: clampedBeat,
@@ -277,8 +265,4 @@ export function formatStudioSourceClock(seconds: number): string {
 
 export function formatStudioSelection(selection: StudioSelection): string {
   return `Measure ${selection.measureIndex + 1} · Beat ${selection.beatNumber}`
-}
-
-export function formatStudioPosition(selection: StudioSelection): string {
-  return `M${selection.measureIndex + 1} · Beat ${selection.beatNumber} · ${formatStudioTime(selection.sourceSeconds)}`
 }

@@ -1,4 +1,4 @@
-import { midiToNoteName } from '~/lib/format'
+import { formatDecimal, formatTempo, midiToNoteName } from '~/lib/format'
 import type {
   PracticeImportedNote,
   PracticeImportedTab,
@@ -15,6 +15,12 @@ const TICKS_PER_WHOLE = TICKS_PER_BEAT * 4
 const QUANTUM_TICKS = 20
 const EPSILON = 1e-6
 
+export interface StudioTempoChange {
+  measureIndex: number
+  ratioPosition: number
+  bpm: number
+}
+
 export interface StudioScoreView {
   tex: string
   title: string
@@ -27,7 +33,8 @@ export interface StudioScoreView {
   initialBpm: number
   initialTimeSignature: string
   tempoSummary: string
-  meterSummary: string
+  timeSignatureSummary: string
+  tempoChanges: StudioTempoChange[]
 }
 
 interface DurationStep {
@@ -93,11 +100,6 @@ function escapeAlphaTexString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ')
 }
 
-function formatBpm(bpm: number): string {
-  const rounded = Math.round(bpm * 100) / 100
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0+$/, '')
-}
-
 function durationSuffix(step: DurationStep): string {
   return `.${step.value}`
 }
@@ -119,10 +121,6 @@ function decomposeTicks(units: number): DurationStep[] {
       parts.push(step)
       remaining -= step.units
     }
-  }
-  const fallback = parts[parts.length - 1]
-  if (remaining > 0 && fallback) {
-    parts[parts.length - 1] = { ...fallback, units: fallback.units + remaining }
   }
   return parts
 }
@@ -221,7 +219,7 @@ function noteEffects(
   const notation = span.note.notation
   if (!notation) return ''
   const effects: string[] = []
-  if (notation.tieRole === 'destination') effects.push('t')
+  if (notation.tieRole === 'destination' || notation.tieRole === 'middle') effects.push('t')
   if (notation.palmMute) effects.push('pm')
   if (notation.letRing) effects.push('lr')
   if (notation.isStaccato) effects.push('st')
@@ -309,7 +307,7 @@ function buildSpans(tab: PracticeImportedTab, track: PracticeImportedTrack | nul
   })
 }
 
-function serializeBar(
+function serializeMeasure(
   measure: PracticeMeasure,
   previous: PracticeMeasure | null,
   spans: TickSpan[],
@@ -338,8 +336,10 @@ function serializeBar(
     const sliceEnd = orderedBoundaries[index + 1]!
     if (sliceEnd <= sliceStart) continue
     const active = spans.filter((span) => span.start < sliceEnd && span.end > sliceStart)
+    let beatStart = sliceStart
     for (const step of decomposeTicks(sliceEnd - sliceStart)) {
-      beats.push(serializeSlice(active, sliceStart, step))
+      beats.push(serializeSlice(active, beatStart, step))
+      beatStart += step.units
     }
   }
   if (beats.length === 0) {
@@ -358,11 +358,44 @@ function timeSignatureText(measure: PracticeMeasure | undefined): string {
 function tempoSummary(tab: PracticeImportedTab): string {
   if (tab.writtenTempoMap.length === 0) return '120 BPM'
   return tab.writtenTempoMap
-    .map((entry) => `${formatBpm(rationalToNumber(entry.bpm))} BPM at beat ${rationalToNumber(entry.beat)}`)
+    .map((entry) => `${formatTempo(rationalToNumber(entry.bpm))} at beat ${rationalToNumber(entry.beat)}`)
     .join(' · ')
 }
 
-function meterSummary(tab: PracticeImportedTab): string {
+function studioTempoChanges(tab: PracticeImportedTab, initialBpm: number): StudioTempoChange[] {
+  const changes: StudioTempoChange[] = []
+  const measures = tab.measures
+  if (measures.length === 0) return changes
+  const firstMeasureStart = rationalToNumber(measures[0]!.startBeat)
+  const hasInitialEntry = tab.writtenTempoMap.some(
+    (entry) => Math.abs(rationalToNumber(entry.beat) - firstMeasureStart) < EPSILON,
+  )
+  if (!hasInitialEntry) {
+    changes.push({ measureIndex: measures[0]!.index, ratioPosition: 0, bpm: initialBpm })
+  }
+  for (const entry of tab.writtenTempoMap) {
+    const beat = rationalToNumber(entry.beat)
+    const measure = measures.find((candidate) => {
+      const start = rationalToNumber(candidate.startBeat)
+      const end = start + rationalToNumber(candidate.durationBeats)
+      return beat >= start - EPSILON && beat < end - EPSILON
+    }) ?? measures.find((candidate) => Math.abs(rationalToNumber(candidate.startBeat) - beat) < EPSILON)
+    if (!measure) continue
+    const start = rationalToNumber(measure.startBeat)
+    const capacityBeats =
+      (measure.timeSignature.numerator * 4) / measure.timeSignature.denominator
+    if (capacityBeats <= 0) continue
+    const ratioPosition = Math.min(1, Math.max(0, (beat - start) / capacityBeats))
+    changes.push({
+      measureIndex: measure.index,
+      ratioPosition,
+      bpm: rationalToNumber(entry.bpm),
+    })
+  }
+  return changes
+}
+
+function timeSignatureSummary(tab: PracticeImportedTab): string {
   const unique = new Set<string>()
   for (const measure of tab.measures) {
     unique.add(`${measure.timeSignature.numerator}/${measure.timeSignature.denominator}`)
@@ -387,25 +420,25 @@ export function buildStudioScore(project: PracticeProject): StudioScoreView {
   const initialTs = timeSignatureText(firstMeasure)
   const lines = [
     `\\title "${escapeAlphaTexString(tab.title || project.name)}"`,
-    `\\tempo ${formatBpm(initialBpm)}`,
+    `\\tempo ${formatDecimal(initialBpm)}`,
     `\\ts (${firstMeasure?.timeSignature.numerator ?? 4} ${firstMeasure?.timeSignature.denominator ?? 4})`,
     `\\track "${escapeAlphaTexString(track?.name ?? 'Guitar')}"`,
     '\\staff {tabs}',
     tuningLabels.length > 0 ? `\\tuning (${tuningLabels.join(' ')})` : '\\tuning (E4 B3 G3 D3 A2 E2)',
     '\\voice',
   ]
-  const bars: string[] = []
+  const serializedMeasures: string[] = []
   for (let index = 0; index < measures.length; index += 1) {
     const measure = measures[index]!
     const previous = index > 0 ? measures[index - 1]! : null
     const tempoAtMeasure = tempoValueAtBeat(tab, rationalToNumber(measure.startBeat))
-    let bar = serializeBar(measure, previous, spans)
+    let serializedMeasure = serializeMeasure(measure, previous, spans)
     if (index > 0 && tempoAtMeasure !== null) {
-      bar = `\\tempo ${formatBpm(tempoAtMeasure)} ${bar}`
+      serializedMeasure = `\\tempo ${formatDecimal(tempoAtMeasure)} ${serializedMeasure}`
     }
-    bars.push(bar)
+    serializedMeasures.push(serializedMeasure)
   }
-  lines.push(bars.length > 0 ? bars.join(' | ') : 'r.1')
+  lines.push(serializedMeasures.length > 0 ? serializedMeasures.join(' | ') : 'r.1')
 
   return {
     tex: lines.join('\n'),
@@ -419,6 +452,7 @@ export function buildStudioScore(project: PracticeProject): StudioScoreView {
     initialBpm,
     initialTimeSignature: initialTs,
     tempoSummary: tempoSummary(tab),
-    meterSummary: meterSummary(tab),
+    timeSignatureSummary: timeSignatureSummary(tab),
+    tempoChanges: studioTempoChanges(tab, initialBpm),
   }
 }

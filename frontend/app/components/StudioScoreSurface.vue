@@ -2,6 +2,7 @@
 import * as alphaTab from '@coderline/alphatab'
 import { FileMusic, ShieldCheck } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { formatTempo } from '~/lib/format'
 import { buildStudioScore } from '~/lib/practice-score'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import {
@@ -25,9 +26,9 @@ const emit = defineEmits<{
 const ALPHATAB_TICKS_PER_BEAT = 960
 const SCORE_DISPLAY_STRETCH_FORCE = 0.86
 const BEAT_EPSILON = 1e-6
-const SCORE_SURFACE_MIN_HEIGHT = 360
-const TEMPO_ROUNDING_FACTOR = 100
-const TEMPO_DECIMAL_PLACES = 2
+const SCORE_RENDER_FALLBACK_ERROR = 'The read-only score could not be rendered.'
+const TEMPO_AUTOMATION_REFERENCE = 2
+const SCORE_RESIZE_MIN_DELTA = 1
 const RENDERING_RESOURCE_TOKENS = [
   ['staffLineColor', '--rt-score-line'],
   ['barSeparatorColor', '--rt-score-line'],
@@ -80,7 +81,6 @@ const scoreSurfaceLabel = computed(
     'Press Left or Right to move by beat. Press Shift plus Left or Right, or Up and Down, to move by measure. Home and End select the first and last measure.',
 )
 
-const surfaceElement = ref<HTMLElement | null>(null)
 const scoreHost = ref<HTMLElement | null>(null)
 const isScoreLoading = ref(true)
 const scoreError = ref('')
@@ -88,11 +88,30 @@ const overlay = ref<ScoreOverlay | null>(null)
 
 let api: alphaTab.AlphaTabApi | null = null
 let stopThemeObserver: (() => void) | null = null
+let resizeObserver: ResizeObserver | null = null
+let resizeRenderFrame: number | null = null
+let observedHostWidth = 0
 let isDisposed = false
 
-function formatTempo(bpm: number): string {
-  const rounded = Math.round(bpm * TEMPO_ROUNDING_FACTOR) / TEMPO_ROUNDING_FACTOR
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(TEMPO_DECIMAL_PLACES).replace(/0+$/, '')
+function applyTempoChanges(score: alphaTab.model.Score): void {
+  for (const masterBar of score.masterBars) {
+    const changes = view.value.tempoChanges.filter(
+      (change) => change.measureIndex === masterBar.index,
+    )
+    if (changes.length === 0) continue
+    masterBar.tempoAutomations = changes.map((change) =>
+      alphaTab.model.Automation.buildTempoAutomation(
+        false,
+        change.ratioPosition,
+        change.bpm,
+        TEMPO_AUTOMATION_REFERENCE,
+      ),
+    )
+  }
+}
+
+function scoreErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : SCORE_RENDER_FALLBACK_ERROR
 }
 
 function scoreResources(): Record<string, string> {
@@ -127,7 +146,37 @@ function scoreSettings() {
   }
 }
 
+function stopResizeObserver(): void {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (resizeRenderFrame !== null) {
+    cancelAnimationFrame(resizeRenderFrame)
+    resizeRenderFrame = null
+  }
+  observedHostWidth = 0
+}
+
+function observeScoreHost(host: HTMLElement, instance: alphaTab.AlphaTabApi): void {
+  stopResizeObserver()
+  if (typeof ResizeObserver === 'undefined') return
+  observedHostWidth = Math.round(host.getBoundingClientRect().width)
+  resizeObserver = new ResizeObserver((entries) => {
+    const width = Math.round(entries[0]?.contentRect.width ?? observedHostWidth)
+    if (Math.abs(width - observedHostWidth) < SCORE_RESIZE_MIN_DELTA) return
+    observedHostWidth = width
+    if (api !== instance || isScoreLoading.value) return
+    if (resizeRenderFrame !== null) cancelAnimationFrame(resizeRenderFrame)
+    resizeRenderFrame = requestAnimationFrame(() => {
+      resizeRenderFrame = null
+      if (api !== instance) return
+      instance.render()
+    })
+  })
+  resizeObserver.observe(host)
+}
+
 function destroyScore(): void {
+  stopResizeObserver()
   if (!api) return
   const previous = api
   api = null
@@ -285,24 +334,22 @@ function mountScore(): void {
       isScoreLoading.value = false
       refreshOverlayAfterLayout()
     })
-    instance.scoreLoaded.on(() => {
+    instance.scoreLoaded.on((score) => {
       if (api !== instance) return
+      applyTempoChanges(score)
       refreshOverlayAfterLayout()
     })
     instance.error.on((error) => {
       if (api !== instance) return
       isScoreLoading.value = false
-      scoreError.value = error instanceof Error && error.message
-        ? error.message
-        : 'The read-only score could not be rendered.'
+      scoreError.value = scoreErrorMessage(error)
       overlay.value = null
     })
+    observeScoreHost(host, instance)
     instance.tex(view.value.tex)
   } catch (error) {
     isScoreLoading.value = false
-    scoreError.value = error instanceof Error && error.message
-      ? error.message
-      : 'The read-only score could not be rendered.'
+    scoreError.value = scoreErrorMessage(error)
     destroyScore()
   }
 }
@@ -384,12 +431,10 @@ watch(
   () => refreshOverlayAfterLayout(),
 )
 watch(
-  () => view.value.tex,
-  () => mountScore(),
-)
-watch(
-  () => props.project.id,
-  () => mountScore(),
+  () => [props.project.id, view.value.tex] as const,
+  () => {
+    if (!isDisposed) mountScore()
+  },
 )
 
 onMounted(() => {
@@ -463,7 +508,14 @@ onBeforeUnmount(() => {
               data-testid="studio-score-tempo"
               :title="view.tempoSummary"
             >
-              {{ formatTempo(view.initialBpm) }} BPM
+              <span data-testid="studio-score-tempo-value">{{ formatTempo(view.initialBpm) }}</span>
+              <span
+                v-if="view.tempoChanges.length > 1"
+                class="ml-1 text-[11px] font-normal text-text-secondary"
+                data-testid="studio-score-tempo-changes"
+              >
+                · {{ view.tempoChanges.length }} changes
+              </span>
             </dd>
           </div>
           <div>
@@ -471,7 +523,7 @@ onBeforeUnmount(() => {
             <dd
               class="rt-numeric mt-0.5 text-text-primary"
               data-testid="studio-score-meter"
-              :title="view.meterSummary"
+              :title="view.timeSignatureSummary"
             >
               {{ view.initialTimeSignature }}
             </dd>
@@ -516,7 +568,6 @@ onBeforeUnmount(() => {
     <div class="rt-scrollbar min-h-0 flex-1 overflow-auto p-4" data-testid="studio-score-scroll">
       <div
         class="rt-score-surface relative min-h-[360px] overflow-hidden rounded-[var(--rt-radius-md)] border border-border-default"
-        :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
         data-testid="studio-score-card"
       >
         <div v-if="scoreError" class="p-4">
@@ -527,9 +578,7 @@ onBeforeUnmount(() => {
 
         <div
           v-show="!scoreError"
-          ref="surfaceElement"
           class="relative min-h-[360px] w-full"
-          :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
           tabindex="0"
           role="group"
           :aria-label="scoreSurfaceLabel"
@@ -540,7 +589,6 @@ onBeforeUnmount(() => {
           <div
             ref="scoreHost"
             class="min-h-[360px] w-full"
-            :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
             data-testid="studio-score-renderer"
           />
 

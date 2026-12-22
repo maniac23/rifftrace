@@ -1,7 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { ApiRequestError } from '~/lib/api'
-import { ERROR_CODES, NETWORK_ERROR_STATUS, THEME_STORAGE_KEY, THEMES, type Theme } from '~/lib/constants'
+import {
+  ERROR_CODES,
+  NETWORK_ERROR_STATUS,
+  STUDIO_INSPECTOR_DOCK_QUERY,
+  THEME_STORAGE_KEY,
+  THEMES,
+  type Theme,
+} from '~/lib/constants'
 import {
   createPracticeProject,
   deletePracticeProject,
@@ -46,8 +53,6 @@ function toApiError(error: unknown): ApiRequestError {
   )
 }
 
-const NARROW_BREAKPOINT_QUERY = '(min-width: 1280px)'
-
 export const usePracticeStore = defineStore('practice', () => {
   const apiBase = (useRuntimeConfig().public.apiBase as string).replace(/\/$/, '')
 
@@ -89,7 +94,7 @@ export const usePracticeStore = defineStore('practice', () => {
       isStudioInspectorOpen.value = true
       return
     }
-    isStudioInspectorOpen.value = window.matchMedia(NARROW_BREAKPOINT_QUERY).matches
+    isStudioInspectorOpen.value = window.matchMedia(STUDIO_INSPECTOR_DOCK_QUERY).matches
   }
 
   function setStudioInspectorOpen(isOpen: boolean): void {

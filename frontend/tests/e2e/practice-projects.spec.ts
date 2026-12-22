@@ -376,6 +376,9 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByTestId('studio-score-tempo')).toContainText('BPM')
   await expect(page.getByTestId('studio-score-meter')).toContainText('/')
   await expect(page.getByTestId('studio-active-track')).not.toBeEmpty()
+  await expect(page.getByTestId('studio-sync-anchor-marker').first()).toBeVisible()
+  await expect(page.getByTestId('studio-score-tempo-changes')).toBeVisible()
+  await expect(page.getByTestId('studio-score-tempo-changes')).toContainText('changes')
   await expect(page.getByTestId('studio-score-measure-highlight')).toBeVisible()
   await expect(page.getByTestId('studio-score-cursor')).toBeVisible()
 
@@ -417,6 +420,17 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
   await page.keyboard.press('Shift+ArrowRight')
   await expect(page.getByTestId('studio-score-selection')).toContainText('Measure 2')
+  const measureHighlightBox = await page.getByTestId('studio-score-measure-highlight').boundingBox()
+  expect(measureHighlightBox).not.toBeNull()
+  await page.mouse.click(
+    measureHighlightBox!.x + measureHighlightBox!.width * 0.5,
+    measureHighlightBox!.y + measureHighlightBox!.height * 0.5,
+  )
+  await expect(page.getByTestId('studio-score-selection')).toContainText('Measure 2')
+  await expect(page.getByTestId('studio-score-selection')).not.toHaveText('Measure 2 · Beat 1')
+  await page.getByTestId('studio-measure-5').click()
+  await expect(page.getByTestId('studio-score-selection')).toContainText('Measure 5')
+  await expect(page.getByTestId('studio-measure-5')).toHaveAttribute('aria-pressed', 'true')
 
   const waveform = page.getByTestId('studio-waveform')
   const waveformBox = await waveform.boundingBox()
@@ -510,6 +524,11 @@ test('Studio Desk Inspector opens as a modal drawer below 1280px with Escape and
   await expect(drawer).toHaveAttribute('aria-modal', 'true')
   await expect(page.getByTestId('studio-inspector-sync')).toBeVisible()
   expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true)
+  expect(await toggle.evaluate((element) => element.closest('[inert]') !== null)).toBe(true)
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press('Tab')
+    expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true)
+  }
 
   await page.keyboard.press('Escape')
   await expect(drawer).toHaveCount(0)
