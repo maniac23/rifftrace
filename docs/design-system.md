@@ -1,6 +1,6 @@
 # RiffTrace Design System
 
-Status: design tokens, themes, and base component patterns remain the live visual foundation. Legacy editor surfaces (Inspector, note editing, analysis settings, export menu, Undo/Redo, quantization/tuning controls) are retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`); practice workspace UI is pending the #69 prototype and implementation-spec rewrite. Locked from [#7](https://github.com/maniac23/rifftrace/issues/7), prototyped in [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for the Stage 4 MVP after [#9](https://github.com/maniac23/rifftrace/issues/9). Prototype implementation history is in [prototype-design-record.md](prototype-design-record.md); run instructions, scenario data, and validation records are in [prototype-notes.md](prototype-notes.md).
+Status: design tokens, themes, and base component patterns remain the live visual foundation. Legacy editor surfaces (Inspector, note editing, analysis settings, export menu, Undo/Redo, quantization/tuning controls) are retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`); the Practice Project Slice 1 Studio Desk workspace is implemented from normalized Imported Tab and Source Time contracts, with later slices pending. Locked from [#7](https://github.com/maniac23/rifftrace/issues/7), prototyped in [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for the Stage 4 MVP after [#9](https://github.com/maniac23/rifftrace/issues/9). Prototype implementation history is in [prototype-design-record.md](prototype-design-record.md); run instructions, scenario data, and validation records are in [prototype-notes.md](prototype-notes.md).
 
 ## 1. Visual direction
 
@@ -45,23 +45,23 @@ RiffTrace presents itself as a **studio instrument panel, not a SaaS dashboard**
 
 Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
-**Project landing view**
+**Library view**
 
-- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI or Guitar Pro 3–8 creation (with browser-parsed GP review, legacy encoding override, and import report), separate from the later Studio Desk workspace.
+- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI or Guitar Pro 3–8 creation (with browser-parsed GP review, legacy encoding override, and import report), separate from the Studio Desk workspace.
 
-**Editor workspace**
+**Studio Desk workspace (Practice Project Slice 1)**
 
-- **Command Bar** (top): project title, transport, tempo, time signature, quantization menu, compact tuning picker, and export. The project metadata header is omitted in desktop Command Bar mode (metadata is in the project-title tooltip and Inspector). A collapsible **Analysis settings** panel remains below the score; full flag summary stays in the bar until 1536px and in the Inspector at desktop widths.
-- **Main column**: Waveform Player strip above the Tablature Viewport.
-- **Right side**: collapsible Inspector (note list, note editor, position control, flags, review status).
+- **Command Bar** (top): project identity and file actions (back to Library, Rename project, Delete project). Theme switching remains available in the Library Command Bar and the Studio Inspector.
+- **Main column**: a compact **Source Audio** strip directly below the Command Bar carries the read-only Source Time waveform, Source Time readout, playhead, placeholder loop handles, Sync Map marker, and Inspector action. Below it, the **Score Surface** holds the read-only normalized Imported Tab score: active track tuning, written tempo, meter, unrolled measures, measure navigation, and the shared selection cursor/highlight.
+- **Right side**: collapsible **Inspector** exposing only the Slice 1 Sync shell with provisional alignment details and read-only selection data. No audio playback, transport engine, verification findings, checks/notes tabs, annotations, synth controls, mute/solo, or score editing controls ship in this slice.
 
 **Viewport behavior**
 
-- `≥1280px`: full layout with the Inspector docked and a single-row 48px Command Bar (`≥1536px` also shows the full FlagSummary in the bar; `1280–1359px` hides the brand wordmark so all controls fit).
-- `1024–1279px`: musical controls wrap into a second row of the Command Bar (about 85px total); Inspector collapses to a right-side drawer.
-- `<1024px`: compact single-column library and editor remain usable with the same drawer; the Command Bar keeps identity/export/utilities and the editor falls back to the transport strip + below-score Analysis settings panel. There is no blocking desktop-viewport gate.
+- `≥1280px`: Studio Desk docked layout with a 48px Command Bar, Source Audio strip, Score Surface, and a 360px Inspector open by default. The Inspector can be collapsed to return that width to the score.
+- `<1280px`: the Inspector is closed by default and opens as a modal overlay drawer with Escape dismissal and focus return to its toggle. The Library and Studio Desk remain usable without a blocking desktop-viewport gate.
+- Inspector open/collapsed state is session-only: it survives navigation while the app remains open and resets to the viewport default on reload.
 
-**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`) and a minimal `ProjectLanding` until the Studio Desk workspace is built; the legacy editor shell described below is not active. The legacy MVP shell previously rendered a simplified single-row Command Bar with project identity, `UndoRedoControls` (bounded session-only Undo History buttons with inline restore errors), `TransportControls` (play/pause, skip to start, stop, loop state, current time, bar/beat, and synthesized tab mute), the compact `TempoControl`, `TimeSignatureControl`, `QuantizationMenu`, `TuningPicker`, `ExportMenu` (Score & tablature MusicXML, ASCII tablature, **Print / Save as PDF**, and Guitar Pro 7 downloads plus Data & interchange MIDI and Project JSON downloads; PDF opens alphaTab's print-optimized preview directly from the click with actionable popup/print-failure feedback, GP7 downloads a `.gp` filename safely derived from the Project title, and score actions use the shared single-voice projection with busy, success, and error feedback plus a warning when out-of-range Notes are omitted from positioned tablature), a keyboard-shortcuts help popover (listing the shared shortcut definitions and documenting browser-conflict handling), `FlagSummary`, and theme toggle at all widths. The editor renders the real wavesurfer.js `WaveformPlayer` above the score with click/drag seeking, Flag markers aligned to Notes/Beats, an independent Source Audio mute control, and a session-only Loop Region overlay (draw/adjust/clear, playhead-seeded creation, enable/disable, keyboard-operable start/end handles) applied to both synthesized tab playback and mirrored Source Audio; both Source Audio and synthesized tab default to unmuted. Editor shortcuts (`Space`, `←`/`→`, `Home`, `L`, flagged-note `J`/`K` navigation, and `Cmd/Ctrl+Z`, `Shift+Cmd/Ctrl+Z`/`Ctrl+Y` Undo/Redo with polite announcements) are ignored in editable fields and open dialogs/popovers. The collapsible `AnalysisSettingsPanel` below the score is implemented. The below-score `<1024px` tuning fallback, the `1024–1279px` second-row musical-control wrap, the transport strip's compact mobile placement, and the responsive Inspector drawer remain planned shell work, not yet implemented. Issues touching those areas should state whether they implement or defer the responsive shell behavior; the manual musical controls in #19, the quantization menu in #20, the analysis settings panel in #21, and synchronized playback in #22 defer the responsive shell behavior.
+**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState`) and the Studio Desk (`StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioInspector`) with a minimal `CommandBar` built from `Button`, `IconButton`, and `Tooltip` plus `RenameProjectDialog` and `DeleteProjectDialog` for project file actions. The legacy editor controls described in the retired inventory remain inactive and are not rendered. Deferred Studio Desk slices—including playback/transport, Checks/Notes tabs, verification findings, Tab Synth, mute/solo, annotations, loop editing, Sync Map editing, and score editing—are intentionally absent from the current workspace.
 
 ## 6. Token architecture
 
@@ -81,13 +81,14 @@ Rules:
 | Group | Implemented | Planned |
 |---|---|---|
 | App shell | `AppShell`, `CommandBar` | |
-| Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `ProjectLanding`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState` | |
+| Library | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState` | |
+| Studio Desk | `StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioInspector` | |
 | Feedback | `ErrorBanner` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField`, `Tooltip`, `Icon` | `Select`, `Switch`, `Slider` |
 
 **Retired under ADR-0016:** `EditorView`, `TablatureViewport`, `WaveformPlayer`, `UndoRedoControls`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `QuantizationStatusBadge`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel`, `ExportMenu`, `UploadDropzone`.
 
-`LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management; `ProjectLanding` is the minimal v2 landing. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns. Legacy editor components remain in the tree as retired code until removed under ADR-0016.
+`LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management. `StudioDesk` composes `StudioSourceAudio`, `StudioScoreSurface`, and `StudioInspector` from normalized v2 Practice Project data. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns. Legacy editor components remain in the tree as retired code until removed under ADR-0016.
 
 ## 8. Accessibility baseline
 

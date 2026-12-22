@@ -46,11 +46,14 @@ function toApiError(error: unknown): ApiRequestError {
   )
 }
 
+const NARROW_BREAKPOINT_QUERY = '(min-width: 1280px)'
+
 export const usePracticeStore = defineStore('practice', () => {
   const apiBase = (useRuntimeConfig().public.apiBase as string).replace(/\/$/, '')
 
   const view = ref<PracticeView>(VIEWS.LIBRARY)
   const theme = ref<Theme>(THEMES.DARK)
+  const isStudioInspectorOpen = ref<boolean | null>(null)
   const projects = ref<PracticeProjectSummary[]>([])
   const libraryStatus = ref<LibraryStatus>(LIBRARY_STATUS.LOADING)
   const libraryError = ref<ApiRequestError | null>(null)
@@ -78,6 +81,19 @@ export const usePracticeStore = defineStore('practice', () => {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme)
     }
+  }
+
+  function ensureStudioInspectorDefault(): void {
+    if (isStudioInspectorOpen.value !== null) return
+    if (typeof window === 'undefined') {
+      isStudioInspectorOpen.value = true
+      return
+    }
+    isStudioInspectorOpen.value = window.matchMedia(NARROW_BREAKPOINT_QUERY).matches
+  }
+
+  function setStudioInspectorOpen(isOpen: boolean): void {
+    isStudioInspectorOpen.value = isOpen
   }
 
   async function loadProjects(): Promise<void> {
@@ -110,6 +126,7 @@ export const usePracticeStore = defineStore('practice', () => {
   }
 
   function openProject(projectId: string): void {
+    ensureStudioInspectorDefault()
     view.value = VIEWS.PROJECT
     activeProjectId.value = projectId
     activeProject.value = null
@@ -160,6 +177,7 @@ export const usePracticeStore = defineStore('practice', () => {
     apiBase,
     view,
     theme,
+    isStudioInspectorOpen,
     projects,
     libraryStatus,
     libraryError,
@@ -169,6 +187,8 @@ export const usePracticeStore = defineStore('practice', () => {
     activeError,
     initTheme,
     toggleTheme,
+    ensureStudioInspectorDefault,
+    setStudioInspectorOpen,
     loadProjects,
     openProject,
     retryActiveProject,

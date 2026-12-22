@@ -23,7 +23,7 @@ onMounted(() => {
       </template>
 
       <LibraryView v-if="store.view === VIEWS.LIBRARY" />
-      <ProjectLanding v-else />
+      <StudioDesk v-else />
     </AppShell>
   </TooltipProvider>
 </template>

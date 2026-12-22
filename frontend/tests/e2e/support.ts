@@ -104,7 +104,11 @@ export function gpFixture(name: string): string {
   return fileURLToPath(new URL(`../fixtures/guitar-pro/${name}`, import.meta.url))
 }
 
-export async function openImportDialog(page: Page, name: string): Promise<void> {
+export async function openImportDialog(
+  page: Page,
+  name: string,
+  audioDurationSeconds: number = DEFAULT_AUDIO_DURATION_SECONDS,
+): Promise<void> {
   await page.goto('/')
   await page.getByTestId('new-project-button').click()
   await expect(page.getByTestId('import-dialog')).toBeVisible()
@@ -112,7 +116,7 @@ export async function openImportDialog(page: Page, name: string): Promise<void> 
   await page.getByTestId('import-audio-input').setInputFiles({
     name: FIXTURE_AUDIO_NAME,
     mimeType: 'audio/wav',
-    buffer: makeWavBuffer(DEFAULT_AUDIO_DURATION_SECONDS, DEFAULT_AUDIO_FREQUENCY_HZ),
+    buffer: makeWavBuffer(audioDurationSeconds, DEFAULT_AUDIO_FREQUENCY_HZ),
   })
 }
 

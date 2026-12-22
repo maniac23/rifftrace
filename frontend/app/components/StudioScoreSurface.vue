@@ -1,0 +1,585 @@
+<script setup lang="ts">
+import * as alphaTab from '@coderline/alphatab'
+import { FileMusic, ShieldCheck } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { buildStudioScore } from '~/lib/practice-score'
+import type { PracticeProject } from '~/lib/practice-schemas'
+import {
+  formatStudioSelection,
+  rationalToNumber,
+  studioTimelineRange,
+  type StudioSelection,
+} from '~/lib/studio-timeline'
+import { observeThemeChange, readCssToken } from '~/lib/theme'
+
+const props = defineProps<{
+  project: PracticeProject
+  selection: StudioSelection
+}>()
+
+const emit = defineEmits<{
+  'select-beat': [scoreBeat: number]
+  'select-measure': [measureIndex: number]
+}>()
+
+const ALPHATAB_TICKS_PER_BEAT = 960
+const SCORE_DISPLAY_STRETCH_FORCE = 0.86
+const BEAT_EPSILON = 1e-6
+const SCORE_SURFACE_MIN_HEIGHT = 360
+const TEMPO_ROUNDING_FACTOR = 100
+const TEMPO_DECIMAL_PLACES = 2
+const RENDERING_RESOURCE_TOKENS = [
+  ['staffLineColor', '--rt-score-line'],
+  ['barSeparatorColor', '--rt-score-line'],
+  ['barNumberColor', '--rt-score-ink-muted'],
+  ['mainGlyphColor', '--rt-score-ink'],
+  ['secondaryGlyphColor', '--rt-score-ink-muted'],
+  ['scoreInfoColor', '--rt-score-ink'],
+] as const
+
+interface RectLike {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+interface BeatBoundsLike {
+  realBounds: RectLike
+}
+
+interface MasterBarBoundsLike {
+  visualBounds: RectLike
+}
+
+interface BoundsLookupLike {
+  findBeat: (beat: alphaTab.model.Beat) => BeatBoundsLike | null
+  findMasterBarByIndex: (index: number) => MasterBarBoundsLike | null
+  getBeatAtPos: (x: number, y: number) => alphaTab.model.Beat | null
+}
+
+interface BeatPoint {
+  scoreBeat: number
+  x: number
+  measureIndex: number
+}
+
+interface ScoreOverlay {
+  left: number
+  top: number
+  width: number
+  height: number
+  cursorLeft: number
+}
+
+const view = computed(() => buildStudioScore(props.project))
+const measures = computed(() => props.project.importedTab.measures)
+const scoreSurfaceLabel = computed(
+  () =>
+    `Read-only score. Selected ${formatStudioSelection(props.selection)}. ` +
+    'Press Left or Right to move by beat. Press Shift plus Left or Right, or Up and Down, to move by measure. Home and End select the first and last measure.',
+)
+
+const surfaceElement = ref<HTMLElement | null>(null)
+const scoreHost = ref<HTMLElement | null>(null)
+const isScoreLoading = ref(true)
+const scoreError = ref('')
+const overlay = ref<ScoreOverlay | null>(null)
+
+let api: alphaTab.AlphaTabApi | null = null
+let stopThemeObserver: (() => void) | null = null
+let isDisposed = false
+
+function formatTempo(bpm: number): string {
+  const rounded = Math.round(bpm * TEMPO_ROUNDING_FACTOR) / TEMPO_ROUNDING_FACTOR
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(TEMPO_DECIMAL_PLACES).replace(/0+$/, '')
+}
+
+function scoreResources(): Record<string, string> {
+  const resources: Record<string, string> = {}
+  for (const [resource, token] of RENDERING_RESOURCE_TOKENS) {
+    const value = readCssToken(token)
+    if (value.length > 0) resources[resource] = value
+  }
+  return resources
+}
+
+function scoreSettings() {
+  return {
+    core: {
+      fontDirectory: '/font/',
+      useWorkers: false,
+      includeNoteBounds: true,
+    },
+    display: {
+      layoutMode: alphaTab.LayoutMode.Page,
+      scale: 1,
+      stretchForce: SCORE_DISPLAY_STRETCH_FORCE,
+      resources: scoreResources(),
+    },
+    player: {
+      playerMode: alphaTab.PlayerMode.Disabled,
+      enableCursor: false,
+      enableSeekToClick: false,
+      enablePlaybackRangeSelection: false,
+      scrollMode: alphaTab.ScrollMode.Off,
+    },
+  }
+}
+
+function destroyScore(): void {
+  if (!api) return
+  const previous = api
+  api = null
+  try {
+    previous.destroy()
+  } catch {
+    // Teardown of a failed or already-destroyed renderer is harmless.
+  }
+}
+
+function collectBeatPoints(
+  score: alphaTab.model.Score,
+  lookup: BoundsLookupLike,
+): BeatPoint[] {
+  const points: BeatPoint[] = []
+  for (const track of score.tracks) {
+    for (const staff of track.staves) {
+      for (const bar of staff.bars) {
+        const measureIndex = bar.masterBar.index
+        for (const voice of bar.voices) {
+          for (const beat of voice.beats) {
+            const bounds = lookup.findBeat(beat)
+            if (!bounds) continue
+            const ticks = beat.absoluteDisplayStart
+            if (!Number.isFinite(ticks)) continue
+            points.push({
+              scoreBeat: ticks / ALPHATAB_TICKS_PER_BEAT,
+              x: bounds.realBounds.x,
+              measureIndex,
+            })
+          }
+        }
+      }
+    }
+  }
+  return points.sort((left, right) => left.scoreBeat - right.scoreBeat)
+}
+
+function interpolateCursorX(
+  scoreBeat: number,
+  measureStartBeat: number,
+  measureDuration: number,
+  masterRect: RectLike,
+  points: BeatPoint[],
+): number {
+  const measureEndBeat = measureStartBeat + measureDuration
+  const exact = points.find((point) => Math.abs(point.scoreBeat - scoreBeat) < BEAT_EPSILON)
+  if (exact) return exact.x
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const current = points[index]!
+    const next = points[index + 1]!
+    if (scoreBeat >= current.scoreBeat && scoreBeat <= next.scoreBeat) {
+      const delta = next.scoreBeat - current.scoreBeat
+      if (delta <= BEAT_EPSILON) return current.x
+      const fraction = (scoreBeat - current.scoreBeat) / delta
+      return current.x + fraction * (next.x - current.x)
+    }
+  }
+
+  if (points.length === 0) {
+    if (measureDuration <= 0) return masterRect.x
+    const fraction = (scoreBeat - measureStartBeat) / measureDuration
+    return masterRect.x + Math.min(1, Math.max(0, fraction)) * masterRect.w
+  }
+
+  const first = points[0]!
+  const last = points[points.length - 1]!
+  if (scoreBeat <= first.scoreBeat) return first.x
+  if (scoreBeat >= last.scoreBeat) {
+    if (scoreBeat >= measureEndBeat - BEAT_EPSILON) return masterRect.x + masterRect.w
+    const tail = measureEndBeat - last.scoreBeat
+    if (tail <= BEAT_EPSILON) return last.x
+    const fraction = Math.min(1, (scoreBeat - last.scoreBeat) / tail)
+    return last.x + fraction * (masterRect.x + masterRect.w - last.x)
+  }
+  return last.x
+}
+
+function updateOverlay(): void {
+  const instance = api
+  if (!instance || isScoreLoading.value) {
+    overlay.value = null
+    return
+  }
+  const score = instance.score
+  const lookup = instance.renderer?.boundsLookup as unknown as BoundsLookupLike | null
+  if (!score || !lookup) {
+    overlay.value = null
+    return
+  }
+  const selectedMeasure = props.project.importedTab.measures.find(
+    (measure) => measure.index === props.selection.measureIndex,
+  )
+  const master = lookup.findMasterBarByIndex(props.selection.measureIndex)
+  if (!selectedMeasure || !master) {
+    overlay.value = null
+    return
+  }
+  const masterRect = master.visualBounds
+  const measureStart = rationalToNumber(selectedMeasure.startBeat)
+  const measureDuration = rationalToNumber(selectedMeasure.durationBeats)
+  const points = collectBeatPoints(score, lookup).filter(
+    (point) =>
+      point.measureIndex === props.selection.measureIndex &&
+      point.scoreBeat >= measureStart - BEAT_EPSILON &&
+      point.scoreBeat <= measureStart + measureDuration + BEAT_EPSILON,
+  )
+  const cursorX = interpolateCursorX(
+    props.selection.scoreBeat,
+    measureStart,
+    measureDuration,
+    masterRect,
+    points,
+  )
+  overlay.value = {
+    left: masterRect.x,
+    top: masterRect.y,
+    width: masterRect.w,
+    height: masterRect.h,
+    cursorLeft: cursorX,
+  }
+}
+
+function refreshOverlayAfterLayout(): void {
+  void nextTick(() => updateOverlay())
+}
+
+function mountScore(): void {
+  destroyScore()
+  overlay.value = null
+  scoreError.value = ''
+  const host = scoreHost.value
+  if (!host) return
+  if (view.value.measureCount === 0) {
+    isScoreLoading.value = false
+    scoreError.value = 'This project has no unrolled measures to display.'
+    return
+  }
+  isScoreLoading.value = true
+  try {
+    const instance = new alphaTab.AlphaTabApi(host, scoreSettings())
+    api = instance
+    instance.renderStarted.on(() => {
+      if (api !== instance) return
+      isScoreLoading.value = true
+    })
+    instance.renderFinished.on(() => {
+      if (api !== instance) return
+      isScoreLoading.value = false
+      refreshOverlayAfterLayout()
+    })
+    instance.postRenderFinished.on(() => {
+      if (api !== instance) return
+      isScoreLoading.value = false
+      refreshOverlayAfterLayout()
+    })
+    instance.scoreLoaded.on(() => {
+      if (api !== instance) return
+      refreshOverlayAfterLayout()
+    })
+    instance.error.on((error) => {
+      if (api !== instance) return
+      isScoreLoading.value = false
+      scoreError.value = error instanceof Error && error.message
+        ? error.message
+        : 'The read-only score could not be rendered.'
+      overlay.value = null
+    })
+    instance.tex(view.value.tex)
+  } catch (error) {
+    isScoreLoading.value = false
+    scoreError.value = error instanceof Error && error.message
+      ? error.message
+      : 'The read-only score could not be rendered.'
+    destroyScore()
+  }
+}
+
+function beatFromClick(event: MouseEvent): alphaTab.model.Beat | null {
+  const instance = api
+  const host = scoreHost.value
+  if (!instance || !host || isScoreLoading.value) return null
+  const lookup = instance.renderer?.boundsLookup as unknown as BoundsLookupLike | null
+  if (!lookup) return null
+  const rect = host.getBoundingClientRect()
+  return lookup.getBeatAtPos(event.clientX - rect.left, event.clientY - rect.top)
+}
+
+function handleScoreClick(event: MouseEvent): void {
+  const beat = beatFromClick(event)
+  if (!beat) return
+  const scoreBeat = beat.absoluteDisplayStart / ALPHATAB_TICKS_PER_BEAT
+  if (!Number.isFinite(scoreBeat)) return
+  emit('select-beat', scoreBeat)
+}
+
+function moveMeasure(offset: number): void {
+  const ordered = measures.value
+  if (ordered.length === 0) return
+  const currentPosition = Math.max(
+    0,
+    ordered.findIndex((measure) => measure.index === props.selection.measureIndex),
+  )
+  const targetPosition = Math.min(ordered.length - 1, Math.max(0, currentPosition + offset))
+  emit('select-measure', ordered[targetPosition]!.index)
+}
+
+function moveBeat(direction: -1 | 1): void {
+  const current = props.selection.scoreBeat
+  const next =
+    direction > 0
+      ? Math.floor(current + BEAT_EPSILON) + 1
+      : Math.ceil(current - BEAT_EPSILON) - 1
+  const range = studioTimelineRange(props.project)
+  const clamped = Math.min(range.lastBeat, Math.max(range.firstBeat, next))
+  emit('select-beat', clamped)
+}
+
+function handleScoreKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    event.preventDefault()
+    if (event.shiftKey) {
+      moveMeasure(event.key === 'ArrowRight' ? 1 : -1)
+    } else {
+      moveBeat(event.key === 'ArrowRight' ? 1 : -1)
+    }
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    moveMeasure(event.key === 'ArrowDown' ? 1 : -1)
+    return
+  }
+  if (event.key === 'PageDown' || event.key === 'PageUp') {
+    event.preventDefault()
+    moveMeasure(event.key === 'PageDown' ? 1 : -1)
+    return
+  }
+  if (event.key === 'Home' || event.key === 'End') {
+    if (measures.value.length === 0) return
+    event.preventDefault()
+    const target = event.key === 'Home' ? measures.value[0]! : measures.value[measures.value.length - 1]!
+    emit('select-measure', target.index)
+  }
+}
+
+watch(
+  () => props.selection.scoreBeat,
+  () => refreshOverlayAfterLayout(),
+)
+watch(
+  () => props.selection.measureIndex,
+  () => refreshOverlayAfterLayout(),
+)
+watch(
+  () => view.value.tex,
+  () => mountScore(),
+)
+watch(
+  () => props.project.id,
+  () => mountScore(),
+)
+
+onMounted(() => {
+  isDisposed = false
+  mountScore()
+  stopThemeObserver = observeThemeChange(() => {
+    if (!isDisposed) mountScore()
+  })
+})
+
+onBeforeUnmount(() => {
+  isDisposed = true
+  stopThemeObserver?.()
+  stopThemeObserver = null
+  destroyScore()
+})
+</script>
+
+<template>
+  <section
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-canvas"
+    aria-labelledby="studio-score-heading"
+    data-testid="studio-score"
+  >
+    <header class="shrink-0 border-b border-border-subtle bg-surface-default px-4 py-3">
+      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <Icon :icon="FileMusic" :size="16" class="text-accent" />
+            <span
+              class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary"
+            >
+              Imported Tab
+            </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent"
+            >
+              <Icon :icon="ShieldCheck" :size="16" />
+              Authoritative
+            </span>
+          </div>
+          <h2
+            id="studio-score-heading"
+            class="mt-1 truncate text-base font-semibold text-text-primary"
+            data-testid="studio-score-title"
+          >
+            {{ view.title }}
+          </h2>
+          <p class="mt-0.5 text-xs text-text-muted">
+            Active track:
+            <span class="font-medium text-text-primary" data-testid="studio-active-track">
+              {{ view.trackName }}
+            </span>
+          </p>
+        </div>
+
+        <dl
+          class="flex flex-wrap items-start gap-x-5 gap-y-2 text-xs"
+          aria-label="Written score metadata"
+        >
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium text-text-muted">Tuning</dt>
+            <dd class="mt-0.5 text-text-primary" data-testid="studio-score-tuning">
+              {{ view.tuningName }} · {{ view.tuningLabels.join(' ') }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-medium text-text-muted">Written tempo</dt>
+            <dd
+              class="rt-numeric mt-0.5 text-text-primary"
+              data-testid="studio-score-tempo"
+              :title="view.tempoSummary"
+            >
+              {{ formatTempo(view.initialBpm) }} BPM
+            </dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-medium text-text-muted">Meter</dt>
+            <dd
+              class="rt-numeric mt-0.5 text-text-primary"
+              data-testid="studio-score-meter"
+              :title="view.meterSummary"
+            >
+              {{ view.initialTimeSignature }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-[11px] font-medium text-text-muted">Measures</dt>
+            <dd
+              class="rt-numeric mt-0.5 text-text-primary"
+              data-testid="studio-score-measures"
+            >
+              {{ view.measureCount }} unrolled
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span class="text-[11px] font-medium text-text-muted">Unrolled measures</span>
+        <nav aria-label="Score measures" class="flex flex-wrap items-center gap-1.5">
+          <Button
+            v-for="measure in measures"
+            :key="measure.index"
+            size="sm"
+            :variant="selection.measureIndex === measure.index ? 'accent-outline' : 'secondary'"
+            :pressed="selection.measureIndex === measure.index"
+            :aria-label="`Select measure ${measure.index + 1}`"
+            :data-testid="`studio-measure-${measure.index + 1}`"
+            @click="emit('select-measure', measure.index)"
+          >
+            M{{ measure.index + 1 }}
+          </Button>
+        </nav>
+        <span
+          class="rt-numeric ml-auto rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-[11px] text-text-secondary"
+          data-testid="studio-score-selection"
+        >
+          {{ formatStudioSelection(selection) }}
+        </span>
+      </div>
+    </header>
+
+    <div class="rt-scrollbar min-h-0 flex-1 overflow-auto p-4" data-testid="studio-score-scroll">
+      <div
+        class="rt-score-surface relative min-h-[360px] overflow-hidden rounded-[var(--rt-radius-md)] border border-border-default"
+        :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
+        data-testid="studio-score-card"
+      >
+        <div v-if="scoreError" class="p-4">
+          <ErrorBanner title="Score could not be rendered" :message="scoreError">
+            <Button size="sm" variant="secondary" @click="mountScore()">Retry score render</Button>
+          </ErrorBanner>
+        </div>
+
+        <div
+          v-show="!scoreError"
+          ref="surfaceElement"
+          class="relative min-h-[360px] w-full"
+          :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
+          tabindex="0"
+          role="group"
+          :aria-label="scoreSurfaceLabel"
+          data-testid="studio-score-surface"
+          @click="handleScoreClick"
+          @keydown="handleScoreKeydown"
+        >
+          <div
+            ref="scoreHost"
+            class="min-h-[360px] w-full"
+            :style="{ minHeight: `${SCORE_SURFACE_MIN_HEIGHT}px` }"
+            data-testid="studio-score-renderer"
+          />
+
+          <div
+            v-if="overlay"
+            class="pointer-events-none absolute rounded-[var(--rt-radius-sm)]"
+            :style="{
+              left: `${overlay.left}px`,
+              top: `${overlay.top}px`,
+              width: `${overlay.width}px`,
+              height: `${overlay.height}px`,
+              backgroundColor: 'var(--rt-score-selection-bg)',
+            }"
+            aria-hidden="true"
+            data-testid="studio-score-measure-highlight"
+          />
+          <div
+            v-if="overlay"
+            class="pointer-events-none absolute w-[2px] -translate-x-1/2 rounded-[var(--rt-radius-pill)]"
+            :style="{
+              left: `${overlay.cursorLeft}px`,
+              top: `${overlay.top}px`,
+              height: `${overlay.height}px`,
+              backgroundColor: 'var(--rt-score-cursor)',
+            }"
+            aria-hidden="true"
+            data-testid="studio-score-cursor"
+          />
+        </div>
+
+        <div
+          v-if="isScoreLoading && !scoreError"
+          class="pointer-events-none absolute right-3 top-3 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-raised px-2.5 py-1 text-[11px] text-text-secondary shadow-sm"
+          role="status"
+          data-testid="studio-score-loading"
+        >
+          Rendering score…
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { AudioWaveform, ChevronLeft, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { AudioWaveform, ChevronLeft, LayoutGrid, Moon, Pencil, Sun, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import { usePracticeStore, VIEWS } from '~/stores/practice'
 
 const store = usePracticeStore()
+const isRenameOpen = ref(false)
+const isDeleteOpen = ref(false)
 
 const themeLabel = computed(() =>
   store.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
 )
+const activeSummary = computed(() => {
+  if (!store.activeProjectId) return null
+  return store.projects.find((project) => project.id === store.activeProjectId) ?? null
+})
 </script>
 
 <template>
@@ -47,6 +53,7 @@ const themeLabel = computed(() =>
           type="button"
           class="inline-flex h-8 shrink-0 items-center gap-1 rounded-[var(--rt-radius-sm)] px-1.5 text-xs text-text-muted transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised hover:text-text-primary"
           aria-label="Back to library"
+          data-testid="back-to-library"
           @click="store.goToLibrary()"
         >
           <Icon :icon="ChevronLeft" :size="16" />
@@ -65,12 +72,50 @@ const themeLabel = computed(() =>
     </div>
 
     <div class="flex min-w-0 items-center gap-1.5">
-      <Tooltip :content="themeLabel" side="bottom">
-        <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">
-          <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
-        </IconButton>
-      </Tooltip>
+      <template v-if="store.view === VIEWS.PROJECT">
+        <Button
+          size="sm"
+          variant="secondary"
+          :disabled="!activeSummary"
+          aria-label="Rename project"
+          data-testid="command-bar-rename-project"
+          @click="isRenameOpen = true"
+        >
+          <Icon :icon="Pencil" :size="16" />
+          <span class="hidden sm:inline">Rename</span>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          :disabled="!activeSummary"
+          aria-label="Delete project"
+          data-testid="command-bar-delete-project"
+          @click="isDeleteOpen = true"
+        >
+          <Icon :icon="Trash2" :size="16" />
+          <span class="hidden sm:inline">Delete</span>
+        </Button>
+      </template>
+
+      <template v-else>
+        <Tooltip :content="themeLabel" side="bottom">
+          <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">
+            <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
+          </IconButton>
+        </Tooltip>
+      </template>
     </div>
+
+    <RenameProjectDialog
+      :is-open="isRenameOpen"
+      :project="activeSummary"
+      @update:open="isRenameOpen = $event"
+    />
+    <DeleteProjectDialog
+      :is-open="isDeleteOpen"
+      :project="activeSummary"
+      @update:open="isDeleteOpen = $event"
+    />
   </header>
 </template>
 
