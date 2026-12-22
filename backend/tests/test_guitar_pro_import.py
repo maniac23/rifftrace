@@ -845,6 +845,40 @@ def test_gp_commit_requires_review_and_failed_commit_leaves_library_unchanged(
     assert client.get("/api/v2/projects").json() == []
 
 
+def test_gp_review_and_commit_accept_large_form_fields(client: TestClient) -> None:
+    draft = complex_draft()
+    tab_bytes = b"FICHIER GUITAR PRO v3.00 synthetic"
+    large_padding = " " * (1024 * 1024 + 1)
+    large_draft = json.dumps(draft) + large_padding
+
+    preview = client.post(
+        "/api/v2/guitar-pro/preview",
+        files={"tab": ("complex.gp", tab_bytes, "application/octet-stream")},
+        data={"draft": large_draft, "activeTrackId": "track-1"},
+    )
+    assert preview.status_code == 200
+    report = preview.json()["importReport"]
+    large_report = json.dumps(report) + large_padding
+
+    created = client.post(
+        "/api/v2/projects",
+        files={
+            "audio": ("riff.wav", make_wav_bytes(1.0), "audio/wav"),
+            "tab": ("complex.gp", tab_bytes, "application/octet-stream"),
+        },
+        data={
+            "name": "Large GP Import",
+            "confirmed": "true",
+            "tabSha256": hashlib.sha256(tab_bytes).hexdigest(),
+            "activeTrackId": "track-1",
+            "draft": large_draft,
+            "report": large_report,
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["name"] == "Large GP Import"
+
+
 def test_gp_commit_storage_failure_cleans_staging_and_leaves_library_unchanged(
     client: TestClient, monkeypatch: Any
 ) -> None:

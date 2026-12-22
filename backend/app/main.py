@@ -96,7 +96,13 @@ def create_app(
     resolved_data_dir = Path(data_dir or os.environ.get("RIFFTRACE_DATA_DIR") or default_data_dir())
     resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
     resolved_limits = practice_limits or DEFAULT_PRACTICE_LIMITS
-    app = FastAPI(title="RiffTrace", version=__version__)
+    # Browser review drafts and reports can exceed Starlette's 1 MB part default.
+    # Bound text parts by the same request-size cap enforced by the middleware.
+    app = FastAPI(
+        title="RiffTrace",
+        version=__version__,
+        form_limits={"max_part_size": resolved_limits.max_request_bytes},
+    )
     app.state.store = ProjectStore(resolved_data_dir)
     app.state.practice_limits = resolved_limits
     app.state.practice_store = PracticeProjectStore(resolved_data_dir, resolved_limits)
