@@ -573,6 +573,7 @@ test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Spa
   const transportTime = page.getByTestId('studio-transport-source-time')
   const scoreSelection = page.getByTestId('studio-score-selection')
   const transportScore = page.getByTestId('studio-transport-score-position')
+  const score = page.getByTestId('studio-score-surface')
   const waveform = page.getByTestId('studio-waveform')
   await expect(playButton).toBeEnabled()
   await expect(playButton).toHaveAttribute('aria-label', 'Play')
@@ -639,6 +640,16 @@ test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Spa
   await expect(scoreSelection).toHaveText('Measure 1 · Beat 1')
   await expect(stopButton).toBeDisabled()
 
+  await score.focus()
+  await page.keyboard.press('Space')
+  await expect(playButton).toHaveAttribute('aria-label', 'Pause')
+  await page.keyboard.press('Space')
+  await expect(playButton).toHaveAttribute('aria-label', 'Resume')
+  await expect(stopButton).toBeEnabled()
+  await stopButton.click()
+  await expect(playButton).toHaveAttribute('aria-label', 'Play')
+  await expect(sourceTime).toHaveText('0:00.00')
+
   await page.getByTestId('command-bar-rename-project').click()
   const renameInput = page.getByTestId('rename-input')
   await expect(renameInput).toBeFocused()
@@ -689,6 +700,29 @@ test('Studio Desk shows an unavailable-audio state without silent fallback or fa
   await page.waitForTimeout(200)
   await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
   await expect(page.getByTestId('studio-transport-source-time')).toHaveText('0:00.00')
+  const waveform = page.getByTestId('studio-waveform')
+  const waveformBox = await waveform.boundingBox()
+  expect(waveformBox).not.toBeNull()
+  await page.mouse.click(
+    waveformBox!.x + waveformBox!.width * 0.5,
+    waveformBox!.y + waveformBox!.height / 2,
+  )
+  await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
+  await expect(page.getByTestId('studio-transport-source-time')).toHaveText('0:00.00')
+  await expect(page.getByTestId('studio-score-selection')).toHaveText('Measure 1 · Beat 1')
+
+  await waveform.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
+  await expect(page.getByTestId('studio-score-selection')).toHaveText('Measure 1 · Beat 1')
+
+  const scoreSurface = page.getByTestId('studio-score-surface')
+  const scoreBox = await scoreSurface.boundingBox()
+  expect(scoreBox).not.toBeNull()
+  await page.mouse.click(scoreBox!.x + scoreBox!.width / 2, scoreBox!.y + scoreBox!.height / 2)
+  await expect(page.getByTestId('studio-score-selection')).toHaveText('Measure 1 · Beat 1')
+  await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
   const playheadAfter = await page.getByTestId('studio-waveform-playhead').boundingBox()
   expect(playheadAfter).toEqual(playheadBefore)
 

@@ -1,6 +1,8 @@
 export type PracticeTransportStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 export type PracticeTransportPlayback = 'stopped' | 'playing' | 'paused'
 
+const END_OF_RECORDING_EPSILON_SECONDS = 0.0001
+
 export interface PracticeTransportSnapshot {
   status: PracticeTransportStatus
   playback: PracticeTransportPlayback
@@ -16,7 +18,6 @@ export interface PracticeTransportEngine {
   pause(): Promise<number>
   stop(positionSeconds: number): Promise<void>
   seek(positionSeconds: number): Promise<void>
-  setRate?(rate: number): Promise<void>
   getSourceTime(): number
   setErrorHandler?(handler: (error: unknown) => void): void
   dispose(): void
@@ -78,6 +79,8 @@ export class PracticeTransport {
   private disposed = false
   private readonly audioUrl: string
   private readonly projectId: string
+  private initialization: Promise<void> | null = null
+  private operationQueue: Promise<void> = Promise.resolve()
 
   constructor(
     audioUrl: string,
@@ -104,112 +107,57 @@ export class PracticeTransport {
     }
   }
 
-  async initialize(): Promise<void> {
-    if (this.disposed || this.status === 'ready' || this.status === 'loading') return
+  initialize(): Promise<void> {
+    if (this.disposed || this.status === 'ready') return Promise.resolve()
+    if (this.status === 'loading' && this.initialization) return this.initialization
     const generation = ++this.generation
     this.status = 'loading'
     this.message = null
     this.emit()
-    try {
-      const engine = await this.createEngine(this.audioUrl, this.projectId)
-      if (this.disposed || generation !== this.generation) {
-        engine.dispose()
-        return
-      }
-      this.engine = engine
-      this.waveformPeaks = engine.waveformPeaks ? [...engine.waveformPeaks] : []
-      engine.setErrorHandler?.((error) => {
-        if (generation === this.generation) this.fail(error)
-      })
-      this.status = 'ready'
-      this.playback = 'stopped'
-      this.sourceSeconds = this.startSeconds
-      this.emit()
-    } catch (error) {
-      if (generation !== this.generation) return
-      this.fail(error)
-    }
+    const initialization = this.initializeEngine(generation)
+    this.initialization = initialization
+    return initialization
   }
 
   async waitUntilReady(): Promise<void> {
-    if (this.status === 'idle') await this.initialize()
-  }
-
-  async play(): Promise<void> {
-    if (this.status === 'idle' || this.status === 'loading') {
-      await this.waitUntilReady()
-    }
-    if (this.status !== 'ready' || !this.engine || this.durationSeconds <= 0) return
-    if (this.playback === 'playing') return
-    try {
-      if (this.playback === 'paused') {
-        await this.engine.resume()
-      } else {
-        const position = clamp(this.sourceSeconds, 0, this.durationSeconds)
-        await this.engine.start(position)
-      }
-      if (this.disposed || !this.engine) return
-      this.playback = 'playing'
-      this.syncFromEngine()
-      this.emit()
-    } catch (error) {
-      this.fail(error)
-    }
-  }
-
-  async pause(): Promise<void> {
-    if (this.status !== 'ready' || !this.engine || this.playback !== 'playing') return
-    try {
-      const position = clamp(await this.engine.pause(), 0, this.durationSeconds)
-      if (this.disposed) return
-      this.sourceSeconds = position
-      this.playback = 'paused'
-      this.emit()
-    } catch (error) {
-      this.fail(error)
-    }
-  }
-
-  async togglePlayback(): Promise<void> {
-    if (this.playback === 'playing') await this.pause()
-    else await this.play()
-  }
-
-  async stop(): Promise<void> {
-    if (this.status !== 'ready' || !this.engine) return
-    try {
-      await this.engine.stop(this.startSeconds)
-      if (this.disposed) return
-      this.playback = 'stopped'
-      this.sourceSeconds = this.startSeconds
-      this.emit()
-    } catch (error) {
-      this.fail(error)
-    }
-  }
-
-  async seek(seconds: number): Promise<void> {
-    if (this.durationSeconds <= 0) return
-    const target = clamp(seconds, 0, this.durationSeconds)
-    if (this.status !== 'ready' || !this.engine) {
-      this.sourceSeconds = target
-      this.emit()
+    if (this.status === 'idle') {
+      await this.initialize()
       return
     }
-    const isCurrentlyPlaying = this.playback === 'playing'
-    if (!isCurrentlyPlaying) {
-      this.sourceSeconds = target
-      this.emit()
+    if (this.status === 'loading' && this.initialization) {
+      await this.initialization
     }
-    try {
-      await this.engine.seek(target)
-      if (this.disposed) return
-      if (this.playback !== 'playing') this.sourceSeconds = target
-      else this.syncFromEngine(target)
+  }
+
+  play(): Promise<void> {
+    if (this.status === 'idle') void this.initialize()
+    return this.runOperation(() => this.playOperation())
+  }
+
+  pause(): Promise<void> {
+    return this.runOperation(() => this.pauseOperation())
+  }
+
+  togglePlayback(): Promise<void> {
+    if (this.status === 'idle') void this.initialize()
+    return this.runOperation(async () => {
+      if (this.playback === 'playing') await this.pauseOperation()
+      else await this.playOperation()
+    })
+  }
+
+  stop(): Promise<void> {
+    return this.runOperation(() => this.stopOperation())
+  }
+
+  seek(seconds: number): Promise<void> {
+    if (this.durationSeconds <= 0 || this.status === 'unavailable') return Promise.resolve()
+    if (this.status === 'idle' || this.status === 'loading') {
+      this.sourceSeconds = clamp(seconds, 0, this.durationSeconds)
       this.emit()
-    } catch (error) {
-      this.fail(error)
+      return Promise.resolve()
     }
+    return this.runOperation(() => this.seekOperation(seconds))
   }
 
   /**
@@ -220,18 +168,14 @@ export class PracticeTransport {
     if (this.status !== 'ready' || !this.engine || this.playback !== 'playing') {
       return this.sourceSeconds
     }
-    const next = clamp(this.engine.getSourceTime(), 0, this.durationSeconds)
-    if (Number.isFinite(next)) this.sourceSeconds = next
-    return this.sourceSeconds
-  }
-
-  async setRate(rate: number): Promise<void> {
-    if (this.status !== 'ready' || !this.engine?.setRate) return
-    try {
-      await this.engine.setRate(rate)
-    } catch (error) {
-      this.fail(error)
+    const next = this.engine.getSourceTime()
+    if (!Number.isFinite(next)) return this.sourceSeconds
+    if (next >= this.durationSeconds - END_OF_RECORDING_EPSILON_SECONDS) {
+      this.completeAtEnd()
+      return this.sourceSeconds
     }
+    this.sourceSeconds = clamp(next, 0, this.durationSeconds)
+    return this.sourceSeconds
   }
 
   dispose(): void {
@@ -243,6 +187,126 @@ export class PracticeTransport {
     } finally {
       this.engine = null
     }
+  }
+
+  private async initializeEngine(generation: number): Promise<void> {
+    try {
+      const engine = await this.createEngine(this.audioUrl, this.projectId)
+      if (this.disposed || generation !== this.generation) {
+        engine.dispose()
+        return
+      }
+      this.engine = engine
+      this.waveformPeaks = engine.waveformPeaks ? [...engine.waveformPeaks] : []
+      engine.setErrorHandler?.((error) => {
+        if (!this.disposed && generation === this.generation) this.fail(error)
+      })
+      this.status = 'ready'
+      this.playback = 'stopped'
+      this.emit()
+    } catch (error) {
+      if (!this.disposed && generation === this.generation) this.fail(error)
+    } finally {
+      if (generation === this.generation) this.initialization = null
+    }
+  }
+
+  private runOperation(operation: () => Promise<void>): Promise<void> {
+    const result = this.operationQueue.then(async () => {
+      if (this.disposed) return
+      try {
+        await operation()
+      } catch (error) {
+        if (!this.disposed) this.fail(error)
+      }
+    })
+    this.operationQueue = result.catch(() => undefined)
+    return result
+  }
+
+  private async playOperation(): Promise<void> {
+    if (this.status === 'idle' || this.status === 'loading') await this.waitUntilReady()
+    const engine = this.engine
+    if (this.disposed || this.status !== 'ready' || !engine || this.durationSeconds <= 0) return
+    if (this.playback === 'playing') return
+    const isAtEnd = this.sourceSeconds >= this.durationSeconds - END_OF_RECORDING_EPSILON_SECONDS
+    if (this.playback === 'paused' && !isAtEnd) {
+      await engine.resume()
+    } else {
+      const position = isAtEnd ? this.startSeconds : clamp(this.sourceSeconds, 0, this.durationSeconds)
+      await engine.start(position)
+      if (this.engine === engine) this.sourceSeconds = position
+    }
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+    this.playback = 'playing'
+    this.syncFromEngine()
+    this.emit()
+  }
+
+  private async pauseOperation(): Promise<void> {
+    const engine = this.engine
+    if (this.status !== 'ready' || !engine || this.playback !== 'playing') return
+    const position = clamp(await engine.pause(), 0, this.durationSeconds)
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+    this.sourceSeconds = position
+    this.playback = 'paused'
+    this.emit()
+  }
+
+  private async stopOperation(): Promise<void> {
+    const engine = this.engine
+    if (this.status !== 'ready' || !engine) return
+    await engine.stop(this.startSeconds)
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+    this.playback = 'stopped'
+    this.sourceSeconds = this.startSeconds
+    this.emit()
+  }
+
+  private async seekOperation(seconds: number): Promise<void> {
+    if (this.durationSeconds <= 0 || this.status === 'unavailable') return
+    const target = clamp(seconds, 0, this.durationSeconds)
+    const engine = this.engine
+    if (this.status !== 'ready' || !engine) {
+      this.sourceSeconds = target
+      this.emit()
+      return
+    }
+    const previousSeconds = this.sourceSeconds
+    if (this.playback !== 'playing') {
+      this.sourceSeconds = target
+      this.emit()
+    }
+    try {
+      await engine.seek(target)
+    } catch (error) {
+      if (!this.disposed) this.sourceSeconds = previousSeconds
+      throw error
+    }
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+    if (this.playback === 'playing') this.syncFromEngine(target)
+    else this.sourceSeconds = target
+    this.emit()
+  }
+
+  private completeAtEnd(): void {
+    const engine = this.engine
+    if (this.playback !== 'playing' || !engine) return
+    this.sourceSeconds = this.durationSeconds
+    this.playback = 'paused'
+    this.emit()
+    void this.runOperation(async () => {
+      if (
+        this.disposed
+        || this.status !== 'ready'
+        || this.engine !== engine
+        || this.playback !== 'paused'
+        || this.sourceSeconds < this.durationSeconds - END_OF_RECORDING_EPSILON_SECONDS
+      ) {
+        return
+      }
+      await engine.stop(this.durationSeconds)
+    })
   }
 
   private syncFromEngine(override?: number): void {

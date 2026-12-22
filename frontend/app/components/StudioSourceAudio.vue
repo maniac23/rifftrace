@@ -43,6 +43,12 @@ const waveformError = ref('')
 let stopThemeObserver: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
 let drawFrame: number | null = null
+let cachedBars: {
+  width: number
+  height: number
+  peaks: readonly number[]
+  heights: number[]
+} | null = null
 
 const duration = computed(() => Math.max(0, props.project.sourceAudio.durationSec))
 const anchorCount = computed(() => props.project.alignment.anchors.length)
@@ -122,6 +128,35 @@ function drawWaveform(): void {
     return
   }
 
+  const barHeights = cachedBarHeights(width, height, peaks, barCount, maxBarHeight)
+  for (let bar = 0; bar < barHeights.length; bar += 1) {
+    const barHeight = barHeights[bar]
+    if (barHeight === undefined) continue
+    const x = bar * BAR_PITCH_PIXELS
+    context.fillStyle = (bar + BAR_CENTER_OFFSET) / barHeights.length <= playedFraction
+      ? playedColor
+      : idleColor
+    context.fillRect(x, centerY - barHeight / HALF_FACTOR, BAR_WIDTH_PIXELS, barHeight)
+  }
+}
+
+function cachedBarHeights(
+  width: number,
+  height: number,
+  peaks: readonly number[],
+  barCount: number,
+  maxBarHeight: number,
+): readonly number[] {
+  if (
+    cachedBars
+    && cachedBars.width === width
+    && cachedBars.height === height
+    && cachedBars.peaks === peaks
+    && cachedBars.heights.length === barCount
+  ) {
+    return cachedBars.heights
+  }
+  const heights = new Array<number>(barCount)
   for (let bar = 0; bar < barCount; bar += 1) {
     const start = Math.floor((bar / barCount) * peaks.length)
     const end = Math.max(start + 1, Math.ceil(((bar + 1) / barCount) * peaks.length))
@@ -130,11 +165,10 @@ function drawWaveform(): void {
       const sample = peaks[index]
       if (sample !== undefined && sample > peak) peak = sample
     }
-    const barHeight = Math.max(MIN_BAR_HEIGHT_PIXELS, peak * maxBarHeight)
-    const x = bar * BAR_PITCH_PIXELS
-    context.fillStyle = (bar + BAR_CENTER_OFFSET) / barCount <= playedFraction ? playedColor : idleColor
-    context.fillRect(x, centerY - barHeight / HALF_FACTOR, BAR_WIDTH_PIXELS, barHeight)
+    heights[bar] = Math.max(MIN_BAR_HEIGHT_PIXELS, peak * maxBarHeight)
   }
+  cachedBars = { width, height, peaks, heights }
+  return heights
 }
 
 function emitSeek(sourceSeconds: number): void {

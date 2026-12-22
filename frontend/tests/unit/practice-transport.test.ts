@@ -194,8 +194,11 @@ describe('PracticeTransport', () => {
     await transport.play()
     await transport.togglePlayback()
     await transport.stop()
+    await transport.seek(4)
     expect(engine.start).not.toHaveBeenCalled()
     expect(engine.resume).not.toHaveBeenCalled()
+    expect(engine.seek).not.toHaveBeenCalled()
+    expect(transport.view.sourceSeconds).toBe(0)
     expect(transport.tick()).toBe(0)
     expect(transport.view.status).toBe('unavailable')
   })
@@ -237,6 +240,142 @@ describe('PracticeTransport', () => {
     expect(engine.isDisposed).toBe(true)
     await transport.play()
     expect(engine.start).toHaveBeenCalledOnce()
+  })
+})
+
+describe('PracticeTransport serialized operations and end of recording', () => {
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 0)
+    })
+
+  function deferred(): { promise: Promise<void>; release: () => void } {
+    let release: () => void = () => undefined
+    const promise = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return { promise, release }
+  }
+
+  it('ignores a second Play while the first start is pending', async () => {
+    const { engine, transport } = setup()
+    await transport.initialize()
+    const gate = deferred()
+    engine.start.mockImplementationOnce(async (positionSeconds: number) => {
+      await gate.promise
+      engine.position = positionSeconds
+      engine.isRunning = true
+    })
+
+    const first = transport.play()
+    const second = transport.play()
+    await flush()
+    expect(engine.start).toHaveBeenCalledOnce()
+    gate.release()
+    await Promise.all([first, second])
+    expect(engine.start).toHaveBeenCalledOnce()
+    expect(transport.view.playback).toBe('playing')
+  })
+
+  it('Pause runs after a pending Play instead of being ignored', async () => {
+    const { engine, transport } = setup()
+    await transport.initialize()
+    const gate = deferred()
+    engine.start.mockImplementationOnce(async (positionSeconds: number) => {
+      await gate.promise
+      engine.position = positionSeconds
+      engine.isRunning = true
+    })
+
+    const play = transport.play()
+    const pause = transport.pause()
+    await flush()
+    expect(engine.pause).not.toHaveBeenCalled()
+    gate.release()
+    await Promise.all([play, pause])
+    expect(engine.start).toHaveBeenCalledOnce()
+    expect(engine.pause).toHaveBeenCalledOnce()
+    expect(transport.view.playback).toBe('paused')
+  })
+
+  it('Stop and seek stay ordered behind a pending Play', async () => {
+    const { engine, transport } = setup()
+    await transport.initialize()
+    const stopGate = deferred()
+    engine.start.mockImplementationOnce(async (positionSeconds: number) => {
+      await stopGate.promise
+      engine.position = positionSeconds
+      engine.isRunning = true
+    })
+
+    const play = transport.play()
+    const stop = transport.stop()
+    await flush()
+    expect(engine.stop).not.toHaveBeenCalled()
+    stopGate.release()
+    await Promise.all([play, stop])
+    expect(engine.stop).toHaveBeenCalledOnce()
+    expect(transport.view.playback).toBe('stopped')
+    expect(transport.view.sourceSeconds).toBe(0)
+
+    const seekGate = deferred()
+    engine.start.mockImplementationOnce(async (positionSeconds: number) => {
+      await seekGate.promise
+      engine.position = positionSeconds
+      engine.isRunning = true
+    })
+    const nextPlay = transport.play()
+    const seek = transport.seek(4)
+    await flush()
+    expect(engine.seek).not.toHaveBeenCalled()
+    seekGate.release()
+    await Promise.all([nextPlay, seek])
+    expect(engine.seek).toHaveBeenCalledWith(4)
+    expect(transport.view.sourceSeconds).toBe(4)
+    expect(transport.view.playback).toBe('playing')
+  })
+
+  it('preserves a seek made while initialization is loading', async () => {
+    const engine = new FakeEngine()
+    let resolveEngine: (value: FakeEngine) => void = () => undefined
+    const transport = new PracticeTransport('http://example.test/audio', 'project-1', {
+      durationSeconds: 10,
+      createEngine: () =>
+        new Promise<FakeEngine>((resolve) => {
+          resolveEngine = resolve
+        }),
+    })
+
+    const initialization = transport.initialize()
+    const playback = transport.play()
+    await transport.seek(3.25)
+    expect(transport.view.status).toBe('loading')
+    expect(transport.view.sourceSeconds).toBe(3.25)
+    resolveEngine(engine)
+    await initialization
+    await playback
+    expect(transport.view.sourceSeconds).toBe(3.25)
+    expect(engine.start).toHaveBeenCalledWith(3.25)
+    expect(transport.view.playback).toBe('playing')
+  })
+
+  it('pauses at duration at natural end, stops the engine, and replays from start', async () => {
+    const { engine, transport } = setup({ durationSeconds: 2, startSeconds: 0.5 })
+    await transport.initialize()
+    await transport.play()
+    engine.advance(10)
+
+    expect(transport.tick()).toBe(2)
+    expect(transport.view.playback).toBe('paused')
+    expect(transport.view.sourceSeconds).toBe(2)
+    await flush()
+    expect(engine.stop).toHaveBeenCalledWith(2)
+    expect(engine.isRunning).toBe(false)
+
+    await transport.play()
+    expect(engine.start).toHaveBeenLastCalledWith(0.5)
+    expect(transport.view.playback).toBe('playing')
+    expect(transport.view.sourceSeconds).toBe(0.5)
   })
 })
 

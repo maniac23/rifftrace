@@ -92,6 +92,9 @@ let resizeObserver: ResizeObserver | null = null
 let resizeRenderFrame: number | null = null
 let observedHostWidth = 0
 let isDisposed = false
+let cachedBeatPointsByMeasure: Map<number, BeatPoint[]> | null = null
+let cachedBeatPointsScore: alphaTab.model.Score | null = null
+let cachedBeatPointsLookup: BoundsLookupLike | null = null
 
 function applyTempoChanges(score: alphaTab.model.Score): void {
   for (const masterBar of score.masterBars) {
@@ -215,6 +218,35 @@ function collectBeatPoints(
   return points.sort((left, right) => left.scoreBeat - right.scoreBeat)
 }
 
+function measureBeatPoints(
+  score: alphaTab.model.Score,
+  lookup: BoundsLookupLike,
+  measureIndex: number,
+): BeatPoint[] {
+  if (
+    !cachedBeatPointsByMeasure
+    || cachedBeatPointsScore !== score
+    || cachedBeatPointsLookup !== lookup
+  ) {
+    const grouped = new Map<number, BeatPoint[]>()
+    for (const point of collectBeatPoints(score, lookup)) {
+      const existing = grouped.get(point.measureIndex)
+      if (existing) existing.push(point)
+      else grouped.set(point.measureIndex, [point])
+    }
+    cachedBeatPointsByMeasure = grouped
+    cachedBeatPointsScore = score
+    cachedBeatPointsLookup = lookup
+  }
+  return cachedBeatPointsByMeasure.get(measureIndex) ?? []
+}
+
+function invalidateBeatPointsCache(): void {
+  cachedBeatPointsByMeasure = null
+  cachedBeatPointsScore = null
+  cachedBeatPointsLookup = null
+}
+
 function interpolateCursorX(
   scoreBeat: number,
   measureStartBeat: number,
@@ -279,9 +311,8 @@ function updateOverlay(): void {
   const masterRect = master.visualBounds
   const measureStart = rationalToNumber(selectedMeasure.startBeat)
   const measureDuration = rationalToNumber(selectedMeasure.durationBeats)
-  const points = collectBeatPoints(score, lookup).filter(
+  const points = measureBeatPoints(score, lookup, props.selection.measureIndex).filter(
     (point) =>
-      point.measureIndex === props.selection.measureIndex &&
       point.scoreBeat >= measureStart - BEAT_EPSILON &&
       point.scoreBeat <= measureStart + measureDuration + BEAT_EPSILON,
   )
@@ -322,21 +353,25 @@ function mountScore(): void {
     api = instance
     instance.renderStarted.on(() => {
       if (api !== instance) return
+      invalidateBeatPointsCache()
       isScoreLoading.value = true
     })
     instance.renderFinished.on(() => {
       if (api !== instance) return
+      invalidateBeatPointsCache()
       isScoreLoading.value = false
       refreshOverlayAfterLayout()
     })
     instance.postRenderFinished.on(() => {
       if (api !== instance) return
+      invalidateBeatPointsCache()
       isScoreLoading.value = false
       refreshOverlayAfterLayout()
     })
     instance.scoreLoaded.on((score) => {
       if (api !== instance) return
       applyTempoChanges(score)
+      invalidateBeatPointsCache()
       refreshOverlayAfterLayout()
     })
     instance.error.on((error) => {

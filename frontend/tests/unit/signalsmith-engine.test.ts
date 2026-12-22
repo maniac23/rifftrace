@@ -1,0 +1,308 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  SOURCE_GAIN,
+  STRETCH_PUMP_INTERVAL_MS,
+  STRETCH_UPDATE_INTERVAL_SECONDS,
+  createSignalsmithEngine,
+} from '~/lib/audio/signalsmith-engine'
+
+const mocks = vi.hoisted(() => ({
+  createSignalsmith: vi.fn(),
+}))
+
+vi.mock('signalsmith-stretch', () => ({
+  default: mocks.createSignalsmith,
+}))
+
+class FakeAudioParam {
+  value = 0
+}
+
+class FakeNode {
+  connections: unknown[] = []
+  disconnect = vi.fn()
+
+  connect(target: unknown): unknown {
+    this.connections.push(target)
+    return target
+  }
+}
+
+class FakeGainNode extends FakeNode {
+  gain = new FakeAudioParam()
+}
+
+class FakeLimiterNode extends FakeNode {
+  static instances: FakeLimiterNode[] = []
+
+  constructor(
+    readonly context: FakeAudioContext,
+    readonly name: string,
+    readonly options: Record<string, unknown>,
+  ) {
+    super()
+    FakeLimiterNode.instances.push(this)
+  }
+}
+
+class FakeStretchNode extends FakeNode {
+  scheduled: Array<Record<string, unknown>> = []
+  timeCallback: ((value: number) => void) | null = null
+  scheduleBehavior: ((change: Record<string, unknown>) => Promise<unknown>) | null = null
+  addBuffers = vi.fn(async () => undefined)
+  latency = vi.fn(async () => 0.06)
+  setUpdateInterval = vi.fn(async (seconds: number, callback: (value: number) => void) => {
+    this.timeCallback = callback
+    return seconds
+  })
+  schedule = vi.fn((change: Record<string, unknown>) => {
+    this.scheduled.push(change)
+    if (this.scheduleBehavior) return this.scheduleBehavior(change)
+    queueMicrotask(() => this.timeCallback?.(0))
+    return Promise.resolve()
+  })
+}
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = []
+  static nextBaseLatency = 0.01
+  static nextOutputLatency = 0.02
+
+  state = 'running'
+  currentTime = 0
+  sampleRate: number
+  baseLatency = FakeAudioContext.nextBaseLatency
+  outputLatency = FakeAudioContext.nextOutputLatency
+  destination = { name: 'destination' }
+  audioWorklet = { addModule: vi.fn(async () => undefined) }
+  listeners = new Map<string, Set<() => void>>()
+  gainNodes: FakeGainNode[] = []
+  createGain = vi.fn(() => {
+    const gain = new FakeGainNode()
+    this.gainNodes.push(gain)
+    return gain
+  })
+  resume = vi.fn(async () => {
+    this.state = 'running'
+  })
+  close = vi.fn(async () => {
+    this.state = 'closed'
+  })
+  constructor(readonly options: AudioContextOptions) {
+    this.sampleRate = options.sampleRate ?? 44100
+    FakeAudioContext.instances.push(this)
+  }
+  addEventListener(type: string, listener: () => void): void {
+    const listeners = this.listeners.get(type) ?? new Set<() => void>()
+    listeners.add(listener)
+    this.listeners.set(type, listeners)
+  }
+  removeEventListener(type: string, listener: () => void): void {
+    this.listeners.get(type)?.delete(listener)
+  }
+}
+
+function makeWav(sampleCount = 128): ArrayBuffer {
+  const buffer = new ArrayBuffer(44 + sampleCount * 2)
+  const view = new DataView(buffer)
+  const writeAscii = (offset: number, value: string): void => {
+    for (let index = 0; index < value.length; index += 1) {
+      view.setUint8(offset + index, value.charCodeAt(index))
+    }
+  }
+  writeAscii(0, 'RIFF')
+  view.setUint32(4, 36 + sampleCount * 2, true)
+  writeAscii(8, 'WAVE')
+  writeAscii(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, 44100, true)
+  view.setUint32(28, 88200, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeAscii(36, 'data')
+  view.setUint32(40, sampleCount * 2, true)
+  for (let index = 0; index < sampleCount; index += 1) {
+    view.setInt16(44 + index * 2, index % 2 === 0 ? 16384 : -16384, true)
+  }
+  return buffer
+}
+
+describe('createSignalsmithEngine', () => {
+  let intervals: Array<{ handler: () => void; milliseconds: number }>
+  let fetchMock: ReturnType<typeof vi.fn>
+  let node: FakeStretchNode
+  let setIntervalMock: ReturnType<typeof vi.fn>
+  let clearIntervalMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    FakeAudioContext.instances = []
+    FakeAudioContext.nextBaseLatency = 0.01
+    FakeAudioContext.nextOutputLatency = 0.02
+    FakeLimiterNode.instances = []
+    intervals = []
+    node = new FakeStretchNode()
+    mocks.createSignalsmith.mockReset()
+    mocks.createSignalsmith.mockResolvedValue(node)
+    fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => makeWav(),
+    }))
+    setIntervalMock = vi.fn((handler: () => void, milliseconds: number) => {
+      intervals.push({ handler, milliseconds })
+      return intervals.length
+    })
+    clearIntervalMock = vi.fn()
+    vi.stubGlobal('window', {
+      AudioContext: FakeAudioContext,
+      location: { origin: 'http://localhost' },
+      setInterval: setIntervalMock,
+      clearInterval: clearIntervalMock,
+      setTimeout: globalThis.setTimeout,
+    })
+    vi.stubGlobal('AudioWorkletNode', FakeLimiterNode)
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('uses one Web Audio context, transfers lean PCM, and wires stretch through gain to the limiter', async () => {
+    const engine = await createSignalsmithEngine({
+      audioUrl: 'http://localhost/api/v2/projects/p1/audio',
+      projectId: 'p1',
+      limiterWorkletUrl: 'http://localhost/worklets/safety-limiter.js',
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost/api/v2/projects/p1/audio')
+    expect(FakeAudioContext.instances).toHaveLength(1)
+    const context = FakeAudioContext.instances[0]!
+    expect(context.options).toEqual({ sampleRate: 44100, latencyHint: 'interactive' })
+    expect(context.audioWorklet.addModule).toHaveBeenCalledWith(
+      'http://localhost/worklets/safety-limiter.js',
+    )
+    expect(mocks.createSignalsmith).toHaveBeenCalledWith(context, {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+    })
+    const gain = context.gainNodes[0]!
+    const limiter = FakeLimiterNode.instances[0]!
+    expect(gain.gain.value).toBe(SOURCE_GAIN)
+    expect(limiter.name).toBe('rifftrace-safety-limiter')
+    expect(node.connections[0]).toBe(gain)
+    expect(gain.connections[0]).toBe(limiter)
+    expect(limiter.connections[0]).toBe(context.destination)
+
+    expect(node.addBuffers).toHaveBeenCalledOnce()
+    const [buffers, transfer] = node.addBuffers.mock.calls[0] as unknown as [
+      Float32Array[],
+      ArrayBuffer[],
+    ]
+    expect(buffers).toHaveLength(1)
+    expect(buffers[0]).toBeInstanceOf(Float32Array)
+    expect(buffers[0]!.length).toBe(128)
+    expect(transfer).toEqual([buffers[0]!.buffer])
+    expect(engine.waveformPeaks.length).toBeGreaterThan(0)
+
+    expect(node.latency).toHaveBeenCalledOnce()
+    expect(node.setUpdateInterval).toHaveBeenCalledWith(
+      STRETCH_UPDATE_INTERVAL_SECONDS,
+      expect.any(Function),
+    )
+    expect(intervals).toHaveLength(1)
+    expect(intervals[0]!.milliseconds).toBe(STRETCH_PUMP_INTERVAL_MS)
+
+    engine.dispose()
+    expect(clearIntervalMock).toHaveBeenCalledWith(1)
+    expect(node.disconnect).toHaveBeenCalled()
+    expect(gain.disconnect).toHaveBeenCalled()
+    expect(limiter.disconnect).toHaveBeenCalled()
+    expect(context.close).toHaveBeenCalledOnce()
+  })
+
+  it('reports latency-corrected audible Source Time and rejects stale worklet reports', async () => {
+    const engine = await createSignalsmithEngine({
+      audioUrl: 'http://localhost/audio',
+      projectId: 'p1',
+      limiterWorkletUrl: 'http://localhost/limiter.js',
+    })
+    const context = FakeAudioContext.instances[0]!
+
+    await engine.start(2)
+    context.currentTime = 0.08
+    // Periodic report raw = audible target 2.04 + total engine latency 0.06 + context latency 0.02.
+    node.timeCallback?.(2.12)
+    expect(engine.getSourceTime()).toBeCloseTo(2.04, 6)
+
+    context.currentTime = 0.11
+    expect(engine.getSourceTime()).toBeCloseTo(2.07, 6)
+
+    // A stale immediate schedule-convention report must not jump backwards.
+    node.timeCallback?.(0)
+    expect(engine.getSourceTime()).toBeCloseTo(2.07, 6)
+
+    context.currentTime = 0.2
+    expect(engine.getSourceTime()).toBeCloseTo(2.16, 6)
+    expect(await engine.pause()).toBeCloseTo(2.2, 6)
+    expect(engine.getSourceTime()).toBeCloseTo(2.2, 6)
+    engine.dispose()
+  })
+
+  it('closes and disconnects everything when latency setup fails', async () => {
+    node.latency.mockRejectedValueOnce(new Error('latency unavailable'))
+
+    await expect(
+      createSignalsmithEngine({
+        audioUrl: 'http://localhost/audio',
+        projectId: 'p1',
+        limiterWorkletUrl: 'http://localhost/limiter.js',
+      }),
+    ).rejects.toThrow(/Audio processing could not start.*latency unavailable/)
+
+    const context = FakeAudioContext.instances[0]!
+    const gain = context.gainNodes[0]!
+    const limiter = FakeLimiterNode.instances[0]!
+    expect(node.disconnect).toHaveBeenCalled()
+    expect(gain.disconnect).toHaveBeenCalled()
+    expect(limiter.disconnect).toHaveBeenCalled()
+    expect(context.close).toHaveBeenCalledOnce()
+    expect(node.setUpdateInterval).not.toHaveBeenCalled()
+    expect(setIntervalMock).not.toHaveBeenCalled()
+  })
+
+  it('propagates update-interval setup failure and releases the context', async () => {
+    node.setUpdateInterval.mockRejectedValueOnce(new Error('worklet unavailable'))
+
+    await expect(
+      createSignalsmithEngine({
+        audioUrl: 'http://localhost/audio',
+        projectId: 'p1',
+        limiterWorkletUrl: 'http://localhost/limiter.js',
+      }),
+    ).rejects.toThrow(/Audio processing could not start.*worklet unavailable/)
+
+    expect(FakeAudioContext.instances[0]!.close).toHaveBeenCalledOnce()
+    expect(setIntervalMock).not.toHaveBeenCalled()
+  })
+
+  it('notifies the runtime error handler when the audio context closes unexpectedly', async () => {
+    const engine = await createSignalsmithEngine({
+      audioUrl: 'http://localhost/audio',
+      projectId: 'p1',
+      limiterWorkletUrl: 'http://localhost/limiter.js',
+    })
+    const context = FakeAudioContext.instances[0]!
+    const handler = vi.fn()
+    engine.setErrorHandler?.(handler)
+    context.state = 'closed'
+    for (const listener of context.listeners.get('statechange') ?? []) listener()
+    expect(handler).toHaveBeenCalledOnce()
+    expect(handler.mock.calls[0]?.[0]).toBeInstanceOf(Error)
+    engine.dispose()
+  })
+})

@@ -125,6 +125,69 @@ describe('SafeStretchScheduler', () => {
     expect(late.output).toBeNull()
   })
 
+  it('waits for the engine schedule acknowledgement before resolving committed', async () => {
+    let now = 0
+    let callCount = 0
+    let release: () => void = () => undefined
+    const calls: Array<Record<string, unknown>> = []
+    const scheduler = new SafeStretchScheduler({
+      now: () => now,
+      guardSeconds: 0.02,
+      leadSeconds: 0.02,
+      target: {
+        schedule: (change) => {
+          calls.push(change)
+          callCount += 1
+          if (callCount <= 2) return Promise.resolve()
+          return new Promise<void>((resolve) => {
+            release = resolve
+          })
+        },
+      },
+    })
+    await scheduler.enqueue({ active: true, input: 0 }).committed
+    now = 0.05
+    const pause = scheduler.enqueue({ active: false })
+    scheduler.pump()
+    let isSettled = false
+    void pause.committed.then(() => {
+      isSettled = true
+    })
+    await Promise.resolve()
+    expect(calls).toHaveLength(3)
+    expect(isSettled).toBe(false)
+    release()
+    await pause.committed
+    expect(isSettled).toBe(true)
+  })
+
+  it('rejects committed and reports the error when scheduling fails', async () => {
+    let now = 0
+    let callCount = 0
+    const errors: unknown[] = []
+    const scheduler = new SafeStretchScheduler({
+      now: () => now,
+      guardSeconds: 0.02,
+      leadSeconds: 0.02,
+      onError: (error) => errors.push(error),
+      target: {
+        schedule: () => {
+          callCount += 1
+          if (callCount <= 2) return Promise.resolve()
+          return Promise.reject(new Error('worklet rejected schedule'))
+        },
+      },
+    })
+    await scheduler.enqueue({ active: true, input: 0 }).committed
+    now = 0.05
+    const pause = scheduler.enqueue({ active: false })
+    scheduler.pump()
+    await expect(pause.committed).rejects.toThrow(
+      'worklet rejected schedule',
+    )
+    expect(errors).toHaveLength(1)
+  })
+
   it('orders intended targets deterministically and rejects queued work on dispose', async () => {
     const { calls, scheduler, setNow } = setup()
     scheduler.enqueue({ active: true, input: 0 })

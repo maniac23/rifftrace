@@ -74,7 +74,11 @@ function playbackFrameStep(): void {
     return
   }
   syncSelectionFromTransport()
-  if (typeof requestAnimationFrame !== 'undefined') {
+  if (
+    transport?.view.status === 'ready'
+    && transport.view.playback === 'playing'
+    && typeof requestAnimationFrame !== 'undefined'
+  ) {
     playbackFrame = requestAnimationFrame(playbackFrameStep)
   }
 }
@@ -104,6 +108,7 @@ watch(
     const firstMeasure = current.importedTab.measures[0]
     selection.value = resolveStudioSelectionAtMeasure(current, firstMeasure?.index ?? 0)
     announceSelection()
+    let previousPlayback: PracticeTransportView['playback'] = 'stopped'
     const controller = createPracticeTransport(
       practiceAudioUrl(store.apiBase, current.id),
       current.id,
@@ -114,9 +119,19 @@ watch(
           if (transport !== controller) return
           transportView.value = controller.view
           if (snapshot.status === 'unavailable') {
+            previousPlayback = snapshot.playback
             cancelPlaybackFrame()
             liveStatus.value = snapshot.message ?? 'Audio playback is unavailable in this browser.'
+            return
           }
+          if (previousPlayback === 'playing' && snapshot.playback === 'paused') {
+            cancelPlaybackFrame()
+            if (project.value) {
+              selection.value = resolveStudioSelectionAtSource(project.value, snapshot.sourceSeconds)
+            }
+            liveStatus.value = `Paused at Source Time ${formatStudioSourceClock(snapshot.sourceSeconds)}.`
+          }
+          previousPlayback = snapshot.playback
         },
       },
     )
@@ -141,7 +156,7 @@ async function seekTransport(sourceSeconds: number): Promise<void> {
   if (transport !== controller) return
   transportView.value = controller.view
   const current = project.value
-  if (current && controller.view.status !== 'unavailable') {
+  if (current) {
     selection.value = resolveStudioSelectionAtSource(current, controller.view.sourceSeconds)
   }
   if (controller.view.status === 'ready' && controller.view.playback === 'playing') {
@@ -153,6 +168,7 @@ async function seekTransport(sourceSeconds: number): Promise<void> {
 }
 
 function selectAndSeek(next: StudioSelection): void {
+  if (!transport || transport.view.status === 'unavailable') return
   selection.value = next
   announceSelection()
   void seekTransport(next.sourceSeconds)
@@ -281,6 +297,15 @@ function handleDocumentKeydown(event: KeyboardEvent): void {
   if (event.altKey || event.ctrlKey || event.metaKey) return
   if (isTextEntryTarget(event.target)) return
   if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
+  if (
+    event.target instanceof Element
+    && event.target.closest(
+      'button, a[href], summary, [role="button"], [role="checkbox"], [role="link"], ' +
+      '[role="menuitem"], [role="option"], [role="radio"], [role="switch"]',
+    )
+  ) {
+    return
+  }
   event.preventDefault()
   if (event.repeat) return
   void togglePlayback()

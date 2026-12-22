@@ -209,9 +209,30 @@ export class SafeStretchScheduler {
     const wire: Record<string, unknown> = { ...next, input: hasExplicitInput ? next.input : null }
     this.lastState = next
     this.lastDispatchedOutput = output
-    entry.resolve({ ...next })
-    entry.isSettled = true
-    this.invokeSchedule(wire)
+    const acknowledge = (): void => {
+      if (entry.isSettled) return
+      entry.isSettled = true
+      entry.resolve({ ...next })
+    }
+    const reject = (error: unknown): void => {
+      if (entry.isSettled) return
+      entry.isSettled = true
+      entry.reject(error)
+    }
+    try {
+      const result = this.target.schedule(wire)
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        ;(result as Promise<unknown>).then(acknowledge, (error: unknown) => {
+          reject(error)
+          this.onError?.(error)
+        })
+      } else {
+        acknowledge()
+      }
+    } catch (error) {
+      reject(error)
+      this.onError?.(error)
+    }
   }
 
   private invokeSchedule(change: Record<string, unknown>): void {

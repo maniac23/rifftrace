@@ -6,12 +6,11 @@ import {
 } from './pcm-wav'
 import {
   SafeStretchScheduler,
+  type StretchSchedulerTarget,
   type StretchSegmentState,
 } from './safe-stretch-scheduler'
-import {
-  audibleSourceTimeAt,
-  type PracticeTransportEngine,
-} from '~/lib/practice-transport'
+import { StretchTimeTracker } from './stretch-time-tracker'
+import type { PracticeTransportEngine } from '~/lib/practice-transport'
 
 export const SOURCE_GAIN = 0.85
 export const LIMITER_CEILING = 0.98
@@ -20,6 +19,7 @@ export const LIMITER_RELEASE_MS = 20
 export const STRETCH_UPDATE_INTERVAL_SECONDS = 0.02
 export const STRETCH_PUMP_INTERVAL_MS = 10
 const AUDIO_CONTEXT_SAMPLE_RATE = 44100
+const MILLISECONDS_PER_SECOND = 1000
 
 export interface SignalsmithEngineOptions {
   audioUrl: string
@@ -57,9 +57,32 @@ export async function createSignalsmithEngine(
     throw new Error('AudioWorklet is not supported in this browser.')
   }
 
-  let stretchNode: SignalsmithStretchNode
-  let limiterNode: AudioWorkletNode
-  let sourceGain: GainNode
+  let stretchNode: SignalsmithStretchNode | null = null
+  let limiterNode: AudioWorkletNode | null = null
+  let sourceGain: GainNode | null = null
+
+  const contextLatencySeconds = (): number => {
+    const outputLatency = (context as AudioContext & { outputLatency?: number }).outputLatency
+    if (typeof outputLatency === 'number' && Number.isFinite(outputLatency) && outputLatency > 0) {
+      return outputLatency
+    }
+    return Number.isFinite(context.baseLatency) && context.baseLatency > 0
+      ? context.baseLatency
+      : 0
+  }
+
+  const disconnectGraph = (): void => {
+    for (const node of [stretchNode, sourceGain, limiterNode]) {
+      if (!node) continue
+      try {
+        node.disconnect()
+      } catch {
+        // A disconnected or already closed node needs no further cleanup.
+      }
+    }
+  }
+
+  let tracker: StretchTimeTracker | null = null
   try {
     await context.audioWorklet.addModule(options.limiterWorkletUrl)
     stretchNode = await SignalsmithStretch(context, {
@@ -76,46 +99,66 @@ export async function createSignalsmithEngine(
     })
     sourceGain = context.createGain()
     sourceGain.gain.value = SOURCE_GAIN
-  } catch (error) {
-    await safeClose(context)
-    throw new Error(`Audio processing could not start. ${errorMessage(error)}`, { cause: error })
-  }
 
-  // Slice 1 connects the stretched signal directly to source gain. A future
-  // Pocket EQ chain can be inserted on this edge without changing transport.
-  stretchNode.connect(sourceGain)
-  sourceGain.connect(limiterNode)
-  limiterNode.connect(context.destination)
+    // Slice 1 connects the stretched signal directly to source gain. A future
+    // Pocket EQ chain can be inserted on this edge without changing transport.
+    stretchNode.connect(sourceGain)
+    sourceGain.connect(limiterNode)
+    limiterNode.connect(context.destination)
 
-  try {
     await stretchNode.addBuffers(
       [decoded.samples],
       [decoded.samples.buffer],
     )
+
+    const reportedLatency = await stretchNode.latency()
+    if (!Number.isFinite(reportedLatency) || reportedLatency < 0) {
+      throw new Error('The stretch engine did not report a valid latency.')
+    }
+    const initializedTracker = new StretchTimeTracker({
+      getContextTime: () => context.currentTime,
+      getContextOutputLatencySeconds: contextLatencySeconds,
+      engineLatencySeconds: reportedLatency,
+    })
+    tracker = initializedTracker
+    await stretchNode.setUpdateInterval(
+      STRETCH_UPDATE_INTERVAL_SECONDS,
+      (value: number) => initializedTracker.acceptWorkletTime(value),
+    )
   } catch (error) {
     disconnectGraph()
     await safeClose(context)
-    throw new Error(`The source audio could not be prepared. ${errorMessage(error)}`, { cause: error })
+    throw new Error(`Audio processing could not start. ${errorMessage(error)}`, { cause: error })
+  }
+
+  const target = stretchNode
+  const limiter = limiterNode
+  const gain = sourceGain
+  if (!target || !limiter || !gain || !tracker) {
+    disconnectGraph()
+    await safeClose(context)
+    throw new Error('Audio processing could not start.')
   }
 
   let isDisposed = false
   let isPlaying = false
   let frozenPosition = 0
-  let currentRate = 1
   let activeState: StretchSegmentState | null = null
-  let stretchLatencySeconds = 0
-  let workletInputTime = 0
-  let workletUpdatedAtContextTime = 0
-  let hasWorkletInputTime = false
   let errorHandler: ((error: unknown) => void) | null = null
 
   const reportError = (error: unknown): void => {
     if (!isDisposed) errorHandler?.(error)
   }
 
+  const schedulerTarget: StretchSchedulerTarget = {
+    schedule(change: Record<string, unknown>) {
+      tracker.noteScheduleDispatched()
+      return target.schedule(change)
+    },
+  }
   const scheduler = new SafeStretchScheduler({
     now: () => context.currentTime,
-    target: stretchNode,
+    target: schedulerTarget,
     onError: reportError,
   })
   const pumpTimer = window.setInterval(
@@ -123,138 +166,97 @@ export async function createSignalsmithEngine(
     STRETCH_PUMP_INTERVAL_MS,
   )
 
-  context.addEventListener('statechange', () => {
+  const handleStateChange = (): void => {
     if (!isDisposed && context.state === 'closed') {
       reportError(new Error('The audio context was closed.'))
     }
-  })
-
-  const syncLatency = async (): Promise<void> => {
-    try {
-      const latency = await stretchNode.latency()
-      if (Number.isFinite(latency) && latency >= 0) stretchLatencySeconds = latency
-    } catch (error) {
-      reportError(error)
-    }
   }
-  await syncLatency()
-  await stretchNode.setUpdateInterval(
-    STRETCH_UPDATE_INTERVAL_SECONDS,
-    (value: number) => {
-      if (!Number.isFinite(value)) return
-      workletInputTime = value
-      workletUpdatedAtContextTime = context.currentTime
-      hasWorkletInputTime = true
-    },
-  )
-
-  const contextLatencySeconds = (): number => {
-    const outputLatency = (context as AudioContext & { outputLatency?: number }).outputLatency
-    if (typeof outputLatency === 'number' && Number.isFinite(outputLatency) && outputLatency > 0) {
-      return outputLatency
-    }
-    return Number.isFinite(context.baseLatency) && context.baseLatency > 0
-      ? context.baseLatency
-      : 0
-  }
-
-  const projectedSourceTime = (state: StretchSegmentState): number => {
-    if (!state.active) return state.input
-    const audibleGraphTime = context.currentTime - contextLatencySeconds()
-    return state.input + Math.max(0, audibleGraphTime - state.output) * state.rate
-  }
+  context.addEventListener('statechange', handleStateChange)
 
   const ensureContextRunning = async (): Promise<void> => {
     if (isDisposed) throw new Error('The transport has been disposed.')
     if (context.state !== 'running') await context.resume()
   }
 
+  const waitForAudibleOutput = async (outputTime: number): Promise<void> => {
+    if (isDisposed) return
+    const audibleAt = outputTime + contextLatencySeconds()
+    const remainingMs = Math.max(
+      0,
+      Math.ceil((audibleAt - context.currentTime) * MILLISECONDS_PER_SECOND),
+    )
+    if (remainingMs <= 0) return
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, remainingMs)
+    })
+  }
+
   const engine: PracticeTransportEngine = {
     waveformPeaks: Array.from(peaks),
     async start(positionSeconds: number): Promise<void> {
       await ensureContextRunning()
+      const position = Math.max(0, positionSeconds)
       const handle = scheduler.enqueue({
         active: true,
-        input: Math.max(0, positionSeconds),
-        rate: currentRate,
+        input: position,
+        rate: 1,
       })
       const state = await handle.committed
+      if (isDisposed) return
       activeState = state
-      frozenPosition = Math.max(0, positionSeconds)
-      currentRate = state.rate
+      tracker.setSegment(state)
+      frozenPosition = position
       isPlaying = true
-      hasWorkletInputTime = false
     },
     async resume(): Promise<void> {
       await ensureContextRunning()
-      const handle = scheduler.enqueue({ active: true, rate: currentRate })
+      const handle = scheduler.enqueue({ active: true })
       const state = await handle.committed
+      if (isDisposed) return
       activeState = state
+      tracker.setSegment(state)
       isPlaying = true
-      hasWorkletInputTime = false
     },
     async pause(): Promise<number> {
       if (!isPlaying) return frozenPosition
       const handle = scheduler.enqueue({ active: false })
       const state = await handle.committed
+      if (isDisposed) return frozenPosition
       activeState = state
+      tracker.setSegment(state)
+      await waitForAudibleOutput(state.output)
+      if (isDisposed) return frozenPosition
       frozenPosition = Math.max(0, state.input)
       isPlaying = false
-      hasWorkletInputTime = false
       return frozenPosition
     },
     async stop(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
       const handle = scheduler.enqueue({ active: false, input: position })
       const state = await handle.committed
+      if (isDisposed) return
       activeState = state
+      tracker.setSegment(state)
+      await waitForAudibleOutput(state.output)
       frozenPosition = position
       isPlaying = false
-      hasWorkletInputTime = false
     },
     async seek(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
-      if (!isPlaying) {
-        const handle = scheduler.enqueue({ active: false, input: position })
-        const state = await handle.committed
-        activeState = state
-        frozenPosition = position
-        return
-      }
-      const handle = scheduler.enqueue({ input: position })
+      const handle = isPlaying
+        ? scheduler.enqueue({ input: position })
+        : scheduler.enqueue({ active: false, input: position })
       const state = await handle.committed
+      if (isDisposed) return
       activeState = state
+      tracker.setSegment(state)
       frozenPosition = position
-      hasWorkletInputTime = false
-    },
-    async setRate(rate: number): Promise<void> {
-      if (!Number.isFinite(rate) || rate <= 0) throw new Error('Playback speed must be positive.')
-      currentRate = rate
-      if (!isPlaying) return
-      const handle = scheduler.enqueue({ rate })
-      const state = await handle.committed
-      activeState = state
-      hasWorkletInputTime = false
     },
     getSourceTime(): number {
-      if (isDisposed) return frozenPosition
-      if (!isPlaying) return frozenPosition
-      const latency = contextLatencySeconds()
-      const audibleGraphTime = context.currentTime - latency
-      if (activeState && audibleGraphTime < activeState.output) {
-        return activeState.input
-      }
-      if (hasWorkletInputTime && activeState && workletUpdatedAtContextTime >= activeState.output) {
-        const source = audibleSourceTimeAt({
-          engineInputTime: workletInputTime,
-          engineLatencySeconds: stretchLatencySeconds,
-          contextOutputLatencySeconds: latency,
-          elapsedSinceEngineUpdateSeconds: context.currentTime - workletUpdatedAtContextTime,
-          rate: currentRate,
-        })
-        if (Number.isFinite(source)) return source
-      }
-      return activeState ? projectedSourceTime(activeState) : frozenPosition
+      if (isDisposed || !isPlaying) return frozenPosition
+      const tracked = tracker.getAudibleSourceTime(context.currentTime)
+      if (Number.isFinite(tracked)) return tracked
+      return projectedSourceTime(activeState, context.currentTime)
     },
     setErrorHandler(handler: (error: unknown) => void): void {
       errorHandler = handler
@@ -263,20 +265,19 @@ export async function createSignalsmithEngine(
       if (isDisposed) return
       isDisposed = true
       window.clearInterval(pumpTimer)
+      context.removeEventListener('statechange', handleStateChange)
       scheduler.dispose()
+      tracker.clear()
       disconnectGraph()
       void safeClose(context)
     },
   }
 
-  function disconnectGraph(): void {
-    for (const node of [stretchNode, sourceGain, limiterNode]) {
-      try {
-        node.disconnect()
-      } catch {
-        // A disconnected or already closed node needs no further cleanup.
-      }
-    }
+  function projectedSourceTime(state: StretchSegmentState | null, contextTime: number): number {
+    if (!state) return frozenPosition
+    if (!state.active) return state.input
+    const audibleGraphTime = contextTime - contextLatencySeconds()
+    return state.input + Math.max(0, audibleGraphTime - state.output) * state.rate
   }
 
   return engine
