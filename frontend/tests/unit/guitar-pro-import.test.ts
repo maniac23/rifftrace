@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
@@ -8,6 +8,17 @@ import {
 } from '~/lib/guitar-pro-import'
 
 const fixtureDir = fileURLToPath(new URL('../fixtures/guitar-pro/', import.meta.url))
+const EXPECTED_FIXTURES = {
+  'complex-gp8.gp': { sourceFormat: 'gp8', title: 'Complex Fixture' },
+  'legacy-gp3.gp3': { sourceFormat: 'gp3', title: 'Café GP3' },
+  'legacy-gp4.gp4': { sourceFormat: 'gp4', title: 'Café GP4' },
+  'legacy-gp5.gp5': { sourceFormat: 'gp5', title: 'Café GP5' },
+  'malformed-repeat-gpx.gpx': { sourceFormat: 'gp6', title: 'Malformed Repeat GPX' },
+  'multi-track-gpx.gpx': { sourceFormat: 'gp6', title: 'Multi Track GPX' },
+  'over-limit-gp8.gp': { sourceFormat: 'gp8', title: 'Over Limit GP8' },
+  'pickup-tempo-gp8.gp': { sourceFormat: 'gp8', title: 'Pickup Tempo GP8' },
+  'standard-gp7.gp': { sourceFormat: 'gp7', title: 'Standard GP7' },
+} as const
 
 function fixtureFile(name: string): File {
   const bytes = readFileSync(`${fixtureDir}${name}`)
@@ -15,6 +26,21 @@ function fixtureFile(name: string): File {
 }
 
 describe('Guitar Pro browser import', () => {
+  it('parses every checked-in fixture with its expected detected format', async () => {
+    const fixtureNames = readdirSync(fixtureDir)
+      .filter((name) => isGuitarProFilename(name))
+      .sort()
+    expect(fixtureNames).toEqual(Object.keys(EXPECTED_FIXTURES).sort())
+    for (const name of fixtureNames) {
+      const expected = EXPECTED_FIXTURES[name as keyof typeof EXPECTED_FIXTURES]
+      const parsed = await parseGuitarProFile(fixtureFile(name))
+      expect(parsed.sourceFormat).toBe(expected.sourceFormat)
+      expect(parsed.draft.title).toBe(expected.title)
+      expect(parsed.draft.measures.length).toBeGreaterThan(0)
+      expect(parsed.draft.tracks.length).toBeGreaterThan(0)
+    }
+  })
+
   it('recognizes Guitar Pro extensions and rejects empty or oversized files', () => {
     for (const ext of ['gp3', 'gp4', 'gp5', 'gpx', 'gp']) {
       expect(isGuitarProFilename(`tab.${ext}`)).toBe(true)

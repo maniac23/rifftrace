@@ -1,6 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, type Page } from '@playwright/test'
 import { BACKEND_PORT } from '../../playwright.config'
 
 export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
@@ -14,6 +16,9 @@ const BYTES_PER_SAMPLE = BITS_PER_SAMPLE / 8
 const MIDI_TICKS_PER_BEAT = 480
 const MIDI_VELOCITY = 90
 const MIDI_TEMPO_US = 500_000
+const DEFAULT_AUDIO_DURATION_SECONDS = 2
+const DEFAULT_AUDIO_FREQUENCY_HZ = 220
+const FIXTURE_AUDIO_NAME = 'riff.wav'
 
 export function makeWavBuffer(durationSeconds: number, frequency: number): Buffer {
   const frameCount = Math.floor(SAMPLE_RATE * durationSeconds)
@@ -93,6 +98,32 @@ export function makeMidiBuffer(notes: number[] = [64, 60]): Buffer {
   noteEvents.push(0x00, 0xff, 0x2f, 0x00)
   const noteTrack = midiTrackChunk(noteEvents)
   return Buffer.concat([midiHeader(1, 2), conductorTrack, noteTrack])
+}
+
+export function gpFixture(name: string): string {
+  return fileURLToPath(new URL(`../fixtures/guitar-pro/${name}`, import.meta.url))
+}
+
+export async function openImportDialog(page: Page, name: string): Promise<void> {
+  await page.goto('/')
+  await page.getByTestId('new-project-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeVisible()
+  await page.getByTestId('import-name-input').fill(name)
+  await page.getByTestId('import-audio-input').setInputFiles({
+    name: FIXTURE_AUDIO_NAME,
+    mimeType: 'audio/wav',
+    buffer: makeWavBuffer(DEFAULT_AUDIO_DURATION_SECONDS, DEFAULT_AUDIO_FREQUENCY_HZ),
+  })
+}
+
+export async function deleteProjectFromLibrary(page: Page, name: string): Promise<void> {
+  const card = page.locator('[data-project-id]').filter({ hasText: name }).first()
+  const projectId = await card.getAttribute('data-project-id')
+  expect(projectId).toBeTruthy()
+  await page.getByTestId(`delete-project-${projectId}`).click()
+  await expect(page.getByTestId('delete-dialog')).toBeVisible()
+  await page.getByTestId('delete-confirm').click()
+  await expect(page.locator(`[data-project-id="${projectId}"]`)).toHaveCount(0)
 }
 
 function assertBackendPortAvailable(): void {

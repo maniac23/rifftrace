@@ -2,9 +2,17 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
-import { makeMidiBuffer, makeWavBuffer, startBackend, stopBackend, waitForHealth } from './support'
+import { expect, test } from '@playwright/test'
+import {
+  deleteProjectFromLibrary,
+  gpFixture,
+  makeMidiBuffer,
+  makeWavBuffer,
+  openImportDialog,
+  startBackend,
+  stopBackend,
+  waitForHealth,
+} from './support'
 
 const AUDIO_DURATION_SECONDS = 2
 const AUDIO_FREQUENCY_HZ = 220
@@ -12,32 +20,6 @@ const PROJECT_NAME = 'E2E Practice'
 const RENAMED_PROJECT_NAME = 'Renamed Practice'
 const FIXTURE_AUDIO_NAME = 'riff.wav'
 const FIXTURE_TAB_NAME = 'riff.mid'
-
-function gpFixture(name: string): string {
-  return fileURLToPath(new URL(`../fixtures/guitar-pro/${name}`, import.meta.url))
-}
-
-async function openImportDialog(page: Page, name: string): Promise<void> {
-  await page.goto('/')
-  await page.getByTestId('new-project-button').click()
-  await expect(page.getByTestId('import-dialog')).toBeVisible()
-  await page.getByTestId('import-name-input').fill(name)
-  await page.getByTestId('import-audio-input').setInputFiles({
-    name: FIXTURE_AUDIO_NAME,
-    mimeType: 'audio/wav',
-    buffer: makeWavBuffer(AUDIO_DURATION_SECONDS, AUDIO_FREQUENCY_HZ),
-  })
-}
-
-async function deleteProjectFromLibrary(page: Page, name: string): Promise<void> {
-  const card = page.locator('[data-project-id]').filter({ hasText: name }).first()
-  const projectId = await card.getAttribute('data-project-id')
-  expect(projectId).toBeTruthy()
-  await page.getByTestId(`delete-project-${projectId}`).click()
-  await expect(page.getByTestId('delete-dialog')).toBeVisible()
-  await page.getByTestId('delete-confirm').click()
-  await expect(page.locator(`[data-project-id="${projectId}"]`)).toHaveCount(0)
-}
 
 let backend: ChildProcess
 let dataDir: string

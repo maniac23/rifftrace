@@ -14,4 +14,16 @@ Curated Guitar Pro 3–8 fixtures used by the browser extractor, backend contrac
 | `malformed-repeat-gpx.gpx` | GPX (GP6) | Repeat end without repeat start triggers `repeat-structure-invalid` one-pass fallback |
 | `over-limit-gp8.gp` | GP8 | 10 source measures repeated 1000 times exceeds the 5,000 expanded-measure cap and reports the proposed count |
 
-Modern fixtures were generated from AlphaTex scores with alphaTab 1.9.0 `Gp7Exporter`, then tagged with the target GPIF version/encoding metadata (`GP6`/`GP7`/`GP8`). `complex-gp8.gp` retains the fractional tempo value (`132.5`) in its GPIF tempo automation. Legacy GP3–GP5 fixtures are minimal binary files with `Café GPn` encoded as `windows-1252` (byte `0xE9`) to exercise encoding behavior.
+## Regenerating fixtures
+
+Run from the repository root after installing frontend dependencies (pinned `@coderline/alphatab` 1.9.0):
+
+```sh
+node frontend/tests/fixtures/guitar-pro/generate-modern.mjs
+python3 frontend/tests/fixtures/guitar-pro/generate-modern.py
+python3 frontend/tests/fixtures/guitar-pro/generate-legacy.py
+```
+
+`generate-modern.mjs` builds the AlphaTex scores and writes raw `Gp7Exporter` archives into the OS temp directory under `rifftrace-gp-fixtures-raw/`. `generate-modern.py` rewrites each archive's `Content/score.gpif` `GPVersion`/`EncodingDescription` for the target `GP6`/`GP7`/`GP8` label and patches `complex-gp8.gp`'s fractional tempo from `<Value>132 2</Value>` to `<Value>132.5 2</Value>` because `Gp7Exporter` truncates fractional BPM. `generate-legacy.py` writes the minimal GP3–GP5 binaries with `Café GPn` encoded as `windows-1252` (byte `0xE9`) to exercise encoding behavior.
+
+Every file in this directory is enumerated and parsed by the fixture-coverage smoke test in `frontend/tests/unit/guitar-pro-import.test.ts`.

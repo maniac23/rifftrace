@@ -17,10 +17,12 @@ Key code and test locations for implementation and review work.
 ## Backend
 
 - `backend/app/main.py` — app setup, `RIFFTRACE_DATA_DIR` / OS app-data resolution, v2 router wiring, request-size middleware.
-- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, normalized Source Audio bytes, MIDI preview/validation, atomic project create.
-- `backend/app/models/practice.py` — v2 Practice Project, rational `Beat`/`Bpm`, Imported Tab, ImportReport, Alignment, Manifest, and API response models.
+- `backend/app/api/practice_routes.py` — `/api/v2` project list/load/rename/delete, normalized Source Audio bytes, MIDI preview/validation, Guitar Pro review/commit, atomic project create.
+- `backend/app/models/practice.py` — v2 Practice Project, rational `Beat`/`Bpm`, Imported Tab/notation, ImportReport, Alignment, Manifest, and API response models.
+- `backend/app/models/guitar_pro.py` — renderer-neutral browser Guitar Pro draft models, source formats, encodings, and draft validation.
 - `backend/app/services/midi_import.py` — Standard MIDI type 0/1 parsing, channel/percussion handling, linear measures, tempo/meter maps, warnings and loss reporting.
 - `backend/app/services/midi_mapping.py` — deterministic derived Positions, pitch-only preview, tuning/exclusion handling, commit validation.
+- `backend/app/services/guitar_pro_import.py` — Guitar Pro report validation, repeat/alternate-ending unrolling and fallback, expansion limits, exact rational timeline/tempo/meter maps, notation preservation, and active-track/tuning validation.
 - `backend/app/services/practice_limits.py` — configurable audio, request, measure/note, and JSON limits.
 - `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, manifest SHA-256 verification, legacy/invalid bundle skipping, newer-schema rejection.
 - `backend/app/services/audio.py` — FFmpeg normalization/integrity checks and audio filename/MIME helpers.
@@ -36,6 +38,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/practice-api.ts` — typed `/api/v2` HTTP wrappers and error parsing.
 - `frontend/app/lib/practice-schemas.ts` — Zod schemas/types mirroring the v2 document and preview contracts.
 - `frontend/app/lib/practice.ts` — audio/MIDI upload validation, limits copy, rational/position formatting, and Practice Project search helpers.
+- `frontend/app/lib/guitar-pro-import.ts` — browser-only Guitar Pro 3–8 parser using pinned alphaTab 1.9.0 `ScoreLoader`, format/encoding detection, decoding-buffer caps, string/tuning conversion, notation/loss extraction, and neutral draft construction.
 - `frontend/app/lib/constants.ts` — shared API error codes, HTTP status constants, theme constants, and upload limits.
 - `frontend/app/lib/tunings.ts` — built-in tuning display definitions and tuning helpers.
 - `frontend/app/lib/format.ts` — shared duration, timestamp, pitch, and tuning formatting helpers.
@@ -49,16 +52,20 @@ Key code and test locations for implementation and review work.
 ## Tests and fixtures
 
 - `backend/tests/test_practice_api.py` — v2 API/bundle contract tests: preview/mapping/tuning/exclusions, MIDI type 0/1 and rejection/loss rules, atomic lifecycle, manifest hashes, limits, audio validation, legacy preservation, newer-schema rejection, path safety, and storage failure.
+- `backend/tests/test_guitar_pro_import.py` — Guitar Pro draft/preview/commit/reopen contracts: unrolling, alternate endings/fallback, pickup/mid-measure tempo, active tracks, encoding overrides, notation/losses, limits, report binding, snapshot bytes, and failed commit leaving Library unchanged.
 - `backend/tests/conftest.py` — temp data-root/client fixtures and WAV builders.
 - `frontend/tests/unit/practice.test.ts` — v2 upload validation, rational/measure/position formatting, and search helpers.
+- `frontend/tests/unit/guitar-pro-import.test.ts` — browser GP3–GP8 parsing, format/encoding detection, repeat metadata, tuning/string conversion, notation/loss reporting, decoding caps, and fixture coverage.
+- `frontend/tests/fixtures/guitar-pro/` — curated GP3/GP4/GP5/GPX/GP7/GP8 fixtures plus `README.md`, generation scripts, and exact regeneration commands.
 - `frontend/tests/unit/` — other existing helper/schema/store tests retained during the ADR-0016 transition.
-- `frontend/tests/e2e/support.ts` — `startBackend(dataDir)`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, and `makeMidiBuffer`; specs should import these rather than copying setup.
-- `frontend/tests/e2e/practice-projects.spec.ts` — Playwright coverage for Library create/preview/commit, reopen, rename, delete, cancel-without-partial, and unmapped-note exclusion.
+- `frontend/tests/e2e/support.ts` — `startBackend(dataDir)`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`, `gpFixture`, `openImportDialog`, and `deleteProjectFromLibrary`; specs should import these rather than copying setup.
+- `frontend/tests/e2e/practice-projects.spec.ts` — Playwright coverage for Library create/preview/commit, reopen, rename, delete, cancel-without-partial, MIDI unmapped-note exclusion, and Guitar Pro review/commit/fallback/encoding/cap-failure flows.
 - Legacy v1 e2e specs and fixture helpers were deleted under ADR-0016.
 
 ## Change-area pointers
 
 - **MIDI import / Mapping**: start with ADR-0011 and `backend/app/services/midi_import.py` → `midi_mapping.py` → `api/practice_routes.py` → `models/practice.py`; tests in `backend/tests/test_practice_api.py`. Preview responses expose a flat `mapping.notes` list and top-level `importReport`.
+- **Guitar Pro import / alphaTab**: browser parsing starts in `frontend/app/lib/guitar-pro-import.ts`, which uses pinned `@coderline/alphatab` 1.9.0 (`ScoreLoader`); its packed model/parser source is in `frontend/node_modules/@coderline/alphatab/dist/alphaTab.d.ts` and `dist/alphaTab.core.mjs`. The neutral draft contract is `backend/app/models/guitar_pro.py`, then `services/guitar_pro_import.py` → `/api/v2/guitar-pro/preview` → `/api/v2/projects` in `api/practice_routes.py`. Fixtures, generators, regeneration commands, and alphaTab export caveats are in `frontend/tests/fixtures/guitar-pro/README.md`; tests are `backend/tests/test_guitar_pro_import.py` and `frontend/tests/unit/guitar-pro-import.test.ts`.
 - **Bundle storage / schema**: start with `backend/app/storage/practice.py`, `models/practice.py`, and `services/practice_limits.py`; check `project.json`, `source.wav`, `tab-source.<ext>`, and manifest verification. Legacy v1 directories must remain untouched.
-- **Library / import UI**: start with `frontend/app/stores/practice.ts`, `lib/practice-api.ts`, `lib/practice-schemas.ts`, and `components/{LibraryView,ProjectList,ProjectCard,ProjectImportDialog,ProjectLanding,RenameProjectDialog,DeleteProjectDialog}.vue`; e2e in `frontend/tests/e2e/practice-projects.spec.ts`.
+- **Library / import UI**: start with `frontend/app/stores/practice.ts`, `lib/practice-api.ts`, `lib/practice-schemas.ts`, `lib/guitar-pro-import.ts`, and `components/{LibraryView,ProjectList,ProjectCard,ProjectImportDialog,ProjectLanding,RenameProjectDialog,DeleteProjectDialog}.vue`; e2e in `frontend/tests/e2e/practice-projects.spec.ts`.
 - **Design contract**: update `docs/design-system.md` §5/§7 and run `./scripts/check-design-contract` when adding or retiring components.

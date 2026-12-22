@@ -18,7 +18,7 @@ Key backend/frontend paths and e2e fixture locations: `docs/agents/repo-map.md`.
 
 ### Verification
 
-Run `./scripts/check` (backend + frontend) and `./scripts/check-e2e` for final verification. When hooks are enabled (`git config core.hooksPath .githooks`), `.githooks/pre-commit` runs both `./scripts/check` and `./scripts/check-e2e` on commit: use targeted checks while iterating, then let the pre-commit hook be the sole full pass instead of running it again immediately before committing. This override applies even when another workflow asks for a full check before finishing.
+When hooks are enabled (`git config core.hooksPath .githooks`), `.githooks/pre-commit` runs both `./scripts/check` and `./scripts/check-e2e` on commit. Use targeted checks while iterating, then stage and commit so the hook is the single full verification pass: do not run `./scripts/check` or `./scripts/check-e2e` manually before committing. This override applies even when another workflow asks for a full check before finishing. Run those full scripts manually only when commit hooks are unavailable or the user explicitly asks for them.
 
 ### Contracts
 

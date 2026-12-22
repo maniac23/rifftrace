@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -76,7 +77,7 @@ def gp_note(
         "startBeat": frac(start),
         "durationBeats": frac(duration),
         "velocity": velocity,
-        "notation": notation or {},
+        "notation": copy.deepcopy(notation) if notation is not None else {},
     }
 
 
@@ -186,14 +187,14 @@ def complex_draft() -> dict[str, Any]:
                 "id": "track-1",
                 "name": "Lead Guitar",
                 "sourceChannel": 1,
-                "tuning": STANDARD_TUNING,
+                "tuning": copy.deepcopy(STANDARD_TUNING),
                 "notes": lead_notes,
             },
             {
                 "id": "track-2",
                 "name": "Rhythm Guitar",
                 "sourceChannel": 2,
-                "tuning": DADGAD_TUNING,
+                "tuning": copy.deepcopy(DADGAD_TUNING),
                 "notes": rhythm_notes,
             },
         ],
@@ -244,7 +245,7 @@ def single_track_draft(
                 "id": "track-1",
                 "name": "Guitar",
                 "sourceChannel": None,
-                "tuning": STANDARD_TUNING,
+                "tuning": copy.deepcopy(STANDARD_TUNING),
                 "notes": notes,
             }
         ],
