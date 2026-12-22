@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AudioWaveform, ChevronLeft, LayoutGrid, Moon, Sun } from 'lucide-vue-next'
 import { computed } from 'vue'
-import { usePracticeStore } from '~/stores/practice'
+import { usePracticeStore, VIEWS } from '~/stores/practice'
 
 const store = usePracticeStore()
 
@@ -35,7 +35,7 @@ const themeLabel = computed(() =>
 
       <span class="mx-0.5 h-5 w-px bg-border-subtle sm:mx-1" aria-hidden="true" />
 
-      <template v-if="store.view === 'library'">
+      <template v-if="store.view === VIEWS.LIBRARY">
         <span class="flex min-w-0 items-center gap-1.5 text-[13px] text-text-secondary">
           <Icon :icon="LayoutGrid" :size="16" class="text-text-muted" />
           <span class="truncate">Library</span>

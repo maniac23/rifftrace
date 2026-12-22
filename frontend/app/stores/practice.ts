@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, NETWORK_ERROR_STATUS, THEME_STORAGE_KEY, THEMES, type Theme } from '~/lib/constants'
 import {
@@ -12,7 +12,7 @@ import {
 } from '~/lib/practice-api'
 import type { PracticeProject, PracticeProjectSummary } from '~/lib/practice-schemas'
 
-const VIEWS = {
+export const VIEWS = {
   LIBRARY: 'library',
   PROJECT: 'project',
 } as const
@@ -58,8 +58,6 @@ export const usePracticeStore = defineStore('practice', () => {
   const activeProject = ref<PracticeProject | null>(null)
   const activeStatus = ref<ProjectStatus>(PROJECT_STATUS.IDLE)
   const activeError = ref<ApiRequestError | null>(null)
-
-  const hasProjects = computed(() => projects.value.length > 0)
 
   function applyTheme(nextTheme: Theme): void {
     theme.value = nextTheme
@@ -163,7 +161,6 @@ export const usePracticeStore = defineStore('practice', () => {
     view,
     theme,
     projects,
-    hasProjects,
     libraryStatus,
     libraryError,
     activeProjectId,

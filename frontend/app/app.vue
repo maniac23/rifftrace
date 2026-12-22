@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { TooltipProvider } from 'reka-ui'
-import { usePracticeStore } from '~/stores/practice'
+import { usePracticeStore, VIEWS } from '~/stores/practice'
 
 const store = usePracticeStore()
 
@@ -22,7 +22,7 @@ onMounted(() => {
         <CommandBar />
       </template>
 
-      <LibraryView v-if="store.view === 'library'" />
+      <LibraryView v-if="store.view === VIEWS.LIBRARY" />
       <ProjectLanding v-else />
     </AppShell>
   </TooltipProvider>

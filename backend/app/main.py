@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -21,7 +22,17 @@ from app.services.transcription import BasicPitchTranscriber, Transcriber
 from app.storage.practice import PracticeProjectStore
 from app.storage.projects import ProjectStore
 
-_DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+def default_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "RiffTrace"
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+        return base / "RiffTrace"
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / "rifftrace"
 
 
 class PracticeRequestSizeMiddleware:
@@ -82,7 +93,7 @@ def create_app(
     pipeline_config: AnalysisPipelineConfig | None = None,
     practice_limits: PracticeLimits | None = None,
 ) -> FastAPI:
-    resolved_data_dir = Path(data_dir or os.environ.get("RIFFTRACE_DATA_DIR") or _DEFAULT_DATA_DIR)
+    resolved_data_dir = Path(data_dir or os.environ.get("RIFFTRACE_DATA_DIR") or default_data_dir())
     resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
     resolved_limits = practice_limits or DEFAULT_PRACTICE_LIMITS
     app = FastAPI(title="RiffTrace", version=__version__)
@@ -93,6 +104,7 @@ def create_app(
     app.state.pipeline_config = resolved_pipeline_config
     app.state.transcriber = transcriber or BasicPitchTranscriber(resolved_pipeline_config)
 
+    app.add_middleware(PracticeRequestSizeMiddleware, limit=resolved_limits.max_request_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
@@ -101,7 +113,6 @@ def create_app(
         allow_headers=["*"],
         expose_headers=["Content-Disposition"],
     )
-    app.add_middleware(PracticeRequestSizeMiddleware, limit=resolved_limits.max_request_bytes)
     install_exception_handlers(app)
     app.include_router(router)
     app.include_router(practice_router)

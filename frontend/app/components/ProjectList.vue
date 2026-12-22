@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { useApiErrorMeta } from '~/composables/useApiErrorMeta'
 import { matchesPracticeProjectSearch } from '~/lib/practice'
 import type { PracticeProjectSummary } from '~/lib/practice-schemas'
-import { usePracticeStore } from '~/stores/practice'
+import { usePracticeStore, LIBRARY_STATUS } from '~/stores/practice'
 
 const store = usePracticeStore()
 const searchQuery = ref('')
@@ -39,7 +39,7 @@ function openDelete(project: PracticeProjectSummary): void {
       <div class="min-w-0">
         <h2 id="projects-heading" class="text-sm font-semibold text-text-primary">Projects</h2>
         <p class="text-xs text-text-muted">
-          <template v-if="store.libraryStatus === 'ready'">
+          <template v-if="store.libraryStatus === LIBRARY_STATUS.READY">
             {{ store.projects.length }}
             {{ store.projects.length === 1 ? 'saved project' : 'saved projects' }}
           </template>
@@ -48,7 +48,7 @@ function openDelete(project: PracticeProjectSummary): void {
       </div>
 
       <div
-        v-if="store.libraryStatus === 'ready' && store.projects.length > 0"
+        v-if="store.libraryStatus === LIBRARY_STATUS.READY && store.projects.length > 0"
         class="relative min-w-0"
       >
         <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-text-muted">
@@ -77,7 +77,7 @@ function openDelete(project: PracticeProjectSummary): void {
     </div>
 
     <div
-      v-if="store.libraryStatus === 'loading'"
+      v-if="store.libraryStatus === LIBRARY_STATUS.LOADING"
       class="flex flex-col gap-2"
       role="status"
       aria-busy="true"
@@ -93,7 +93,7 @@ function openDelete(project: PracticeProjectSummary): void {
     </div>
 
     <ErrorBanner
-      v-else-if="store.libraryStatus === 'error'"
+      v-else-if="store.libraryStatus === LIBRARY_STATUS.ERROR"
       title="Couldn't load projects"
       :message="store.libraryError ? `${store.libraryError.message}${errorMeta ? ` (${errorMeta})` : ''}` : undefined"
       tone="error"
@@ -105,7 +105,7 @@ function openDelete(project: PracticeProjectSummary): void {
     </ErrorBanner>
 
     <EmptyState
-      v-else-if="store.libraryStatus === 'empty'"
+      v-else-if="store.libraryStatus === LIBRARY_STATUS.EMPTY"
       :icon="FolderOpen"
       title="No projects yet"
       description="Create your first practice project from an audio file and a MIDI tab."

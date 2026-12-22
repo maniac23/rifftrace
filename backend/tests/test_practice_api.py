@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ import mido
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
+from app.main import create_app, default_data_dir
 from app.services.practice_limits import PracticeLimits
 from tests.conftest import make_wav_bytes
 
@@ -390,6 +391,94 @@ def test_limits_and_request_size_cap(tmp_path: Path) -> None:
         assert huge.json()["error"]["code"] == "REQUEST_TOO_LARGE"
 
 
+def test_additional_practice_limits(tmp_path: Path) -> None:
+    long_note = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=2400)),
+            ],
+        ]
+    )
+    measures_app = create_app(
+        data_dir=tmp_path / "measures", practice_limits=PracticeLimits(max_measures=1)
+    )
+    with TestClient(measures_app) as client:
+        response = preview(client, long_note)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    multi_track = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+            ],
+            [
+                (0, mido.Message("note_on", note=67, velocity=90, channel=1, time=0)),
+                (0, mido.Message("note_off", note=67, velocity=0, channel=1, time=480)),
+            ],
+        ]
+    )
+    tracks_app = create_app(
+        data_dir=tmp_path / "tracks", practice_limits=PracticeLimits(max_tracks=1)
+    )
+    with TestClient(tracks_app) as client:
+        response = preview(client, multi_track)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    short_midi = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+            ],
+        ]
+    )
+    tab_app = create_app(
+        data_dir=tmp_path / "tab", practice_limits=PracticeLimits(max_tab_bytes=16)
+    )
+    with TestClient(tab_app) as client:
+        response = preview(client, short_midi)
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "REQUEST_TOO_LARGE"
+
+    audio_app = create_app(
+        data_dir=tmp_path / "audio",
+        practice_limits=PracticeLimits(
+            max_audio_seconds=1.0,
+            max_source_audio_bytes=100,
+            max_bundle_bytes=100,
+        ),
+    )
+    with TestClient(audio_app) as client:
+        response = create_project(client, short_midi, audio=make_wav_bytes(2.0))
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "AUDIO_TOO_LONG"
+
+    bundle_app = create_app(
+        data_dir=tmp_path / "bundle",
+        practice_limits=PracticeLimits(max_bundle_bytes=200),
+    )
+    with TestClient(bundle_app) as client:
+        response = create_project(client, short_midi)
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "REQUEST_TOO_LARGE"
+
+    source_app = create_app(
+        data_dir=tmp_path / "source",
+        practice_limits=PracticeLimits(max_source_audio_bytes=100),
+    )
+    with TestClient(source_app) as client:
+        response = create_project(client, short_midi)
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "REQUEST_TOO_LARGE"
+
+
 def test_storage_failure_is_atomic(
     client: TestClient, data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -436,9 +525,23 @@ def test_invalid_audio_rejected(client: TestClient, audio: bytes) -> None:
     assert response.json()["error"]["code"] == "INVALID_AUDIO"
 
 
-def test_truncated_audio_rejected(client: TestClient) -> None:
+def test_truncated_audio_rejected(client: TestClient, tmp_path: Path) -> None:
     full_wav = make_wav_bytes(2.0)
     response = create_project(client, make_midi_bytes(), audio=full_wav[: len(full_wav) // 2])
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_AUDIO"
+
+    wav_path = tmp_path / "full.wav"
+    mp3_path = tmp_path / "full.mp3"
+    wav_path.write_bytes(full_wav)
+    encoded = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(wav_path), str(mp3_path)],
+        capture_output=True,
+        check=False,
+    )
+    assert encoded.returncode == 0
+    mp3_bytes = mp3_path.read_bytes()
+    response = create_project(client, make_midi_bytes(), audio=mp3_bytes[: len(mp3_bytes) // 2])
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_AUDIO"
 
@@ -527,6 +630,29 @@ def test_alignment_soundness_and_newer_schema_layout(client: TestClient, data_di
     future = client.get("/api/v2/projects/proj_future")
     assert future.status_code == 422
     assert future.json()["error"]["code"] == "UNSUPPORTED_SCHEMA"
+    future_delete = client.delete("/api/v2/projects/proj_future")
+    assert future_delete.status_code == 422
+    assert future_delete.json()["error"]["code"] == "UNSUPPORTED_SCHEMA"
+
+    project["alignment"]["anchors"] = []
+    project["importReport"]["sourceSha256"] = "0" * 64
+    project_path.write_text(json.dumps(project), encoding="utf-8")
+    mismatch = client.get(f"/api/v2/projects/{project_id}")
+    assert mismatch.status_code == 422
+    assert mismatch.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_default_data_dir_uses_os_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("app.main.sys.platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    assert default_data_dir() == tmp_path / "xdg" / "rifftrace"
+
+    monkeypatch.setattr("app.main.sys.platform", "win32")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+    assert default_data_dir() == tmp_path / "appdata" / "RiffTrace"
+
+    monkeypatch.setattr("app.main.sys.platform", "darwin")
+    assert default_data_dir() == Path.home() / "Library" / "Application Support" / "RiffTrace"
 
 
 def test_json_limits_validation() -> None:

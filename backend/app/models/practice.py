@@ -101,9 +101,9 @@ class SourceAudioMetadata(PracticeModel):
     format: str = Field(min_length=1, max_length=16)
     mimeType: str = Field(min_length=1, max_length=120)
     durationSec: float = Field(gt=0)
-    sampleRate: int = 44100
-    channels: int = 1
-    bitDepth: int = 16
+    sampleRate: Literal[44100] = 44100
+    channels: Literal[1] = 1
+    bitDepth: Literal[16] = 16
     storedFile: Literal["source.wav"] = "source.wav"
     sizeBytes: int = Field(ge=1)
     originalSizeBytes: int = Field(ge=1)
@@ -349,7 +349,26 @@ class PracticeProject(PracticeModel):
             raise ValueError("manifest tab hash must match importedTab.sourceSha256")
         if self.sourceAudio.storedFile != "source.wav":
             raise ValueError("sourceAudio.storedFile must be source.wav")
-        last_measure = self.importedTab.measures[-1]
+        report = self.importReport
+        tab = self.importedTab
+        if (
+            report.sourceFormat != tab.sourceFormat
+            or report.parser != tab.parser
+            or report.parserVersion != tab.parserVersion
+            or report.originalFilename != tab.originalFilename
+            or report.sourceSha256 != tab.sourceSha256
+            or report.unrolledMeasureCount != len(tab.measures)
+        ):
+            raise ValueError("importReport must reference the Imported Tab provenance")
+        if report.activeTrackId != tab.activeTrackId:
+            raise ValueError("importReport.activeTrackId must match importedTab.activeTrackId")
+        active_track = next(track for track in tab.tracks if track.id == tab.activeTrackId)
+        if report.tuningId is not None and report.tuningId != active_track.tuning.id:
+            raise ValueError("importReport.tuningId must match the active track tuning")
+        stored_note_ids = {note.id for track in tab.tracks for note in track.notes}
+        if any(excluded.noteId in stored_note_ids for excluded in report.excludedNotes):
+            raise ValueError("excludedNotes must not reference stored Imported Tab notes")
+        last_measure = tab.measures[-1]
         timeline_end = last_measure.startBeat.add(last_measure.durationBeats)
         zero = Rational.from_fraction(0)
         for anchor in self.alignment.anchors:

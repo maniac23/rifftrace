@@ -26,7 +26,7 @@ const activeTrack = computed(() => {
 const activeTuning = computed(() => activeTrack.value?.tuning ?? null)
 const tempoEntries = computed(() => project.value?.importedTab.writtenTempoMap ?? [])
 const timeSignatureEntries = computed(() => project.value?.importedTab.timeSignatureMap ?? [])
-const tabs = computed(() => project.value?.importedTab.tracks ?? [])
+const tracks = computed(() => project.value?.importedTab.tracks ?? [])
 const alignment = computed(() => project.value?.alignment ?? null)
 </script>
 
@@ -184,7 +184,7 @@ const alignment = computed(() => project.value?.alignment ?? null)
               </thead>
               <tbody>
                 <tr
-                  v-for="track in tabs"
+                  v-for="track in tracks"
                   :key="track.id"
                   class="text-text-secondary"
                   :data-track-id="track.id"

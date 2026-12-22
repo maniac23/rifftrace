@@ -60,6 +60,10 @@ def _get_limits(request: Request) -> PracticeLimits:
     return request.app.state.practice_limits
 
 
+def _validation_error(exc: ValidationError) -> ApiError:
+    return ApiError("VALIDATION_ERROR", details=[str(error) for error in exc.errors()])
+
+
 def _parse_excluded(raw: str) -> list[str]:
     try:
         parsed = json.loads(raw) if raw else []
@@ -119,6 +123,10 @@ def _parse_midi_upload(
     if len(tab_bytes) > limits.max_tab_bytes:
         raise ApiError("REQUEST_TOO_LARGE", details=["Tab file is too large."])
     original_filename = sanitize_filename(filename) or "tab.mid"
+    if len(original_filename) > 255:
+        raise ApiError(
+            "VALIDATION_ERROR", details=["Tab filename must be 255 characters or fewer."]
+        )
     suffix = Path(original_filename).suffix.lower()
     if suffix not in {".mid", ".midi"}:
         raise ApiError(
@@ -316,12 +324,15 @@ async def preview_midi(
     excluded = _parse_excluded(excludedNoteIds)
     tuning = _resolve_tuning(tuningId, required=False)
     parsed, _, _ = _parse_midi_upload(tab_bytes, tab.filename, store, limits)
-    return build_preview_response(
-        parsed,
-        tuning=tuning,
-        excluded_note_ids=excluded,
-        active_track_id=activeTrackId,
-    )
+    try:
+        return build_preview_response(
+            parsed,
+            tuning=tuning,
+            excluded_note_ids=excluded,
+            active_track_id=activeTrackId,
+        )
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
 
 
 @router.post("/projects", response_model=PracticeProject, status_code=201)
@@ -364,13 +375,16 @@ async def create_project(
         raise ApiError(
             "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
         )
-    mapping = build_mapping(
-        parsed,
-        tuning=tuning,
-        excluded_note_ids=excluded,
-        active_track_id=activeTrackId,
-    )
-    imported_tab: ImportedTab = require_committable_mapping(mapping)
+    try:
+        mapping = build_mapping(
+            parsed,
+            tuning=tuning,
+            excluded_note_ids=excluded,
+            active_track_id=activeTrackId,
+        )
+        imported_tab: ImportedTab = require_committable_mapping(mapping)
+    except ValidationError as exc:
+        raise _validation_error(exc) from None
     audio_bytes = await _read_upload(
         audio,
         max_bytes=limits.max_audio_upload_bytes,
@@ -397,6 +411,5 @@ async def create_project(
             manifest=manifest,
         )
     except ValidationError as exc:
-        details = [str(error) for error in exc.errors()]
-        raise ApiError("VALIDATION_ERROR", details=details) from None
+        raise _validation_error(exc) from None
     return store.create_project(project, source_wav, tab_bytes)

@@ -16,15 +16,25 @@ export const practiceTempoMapEntrySchema = z.strictObject({
   bpm: practiceRationalSchema,
 })
 
+const practiceTimeSignatureValues = [2, 4, 8, 16] as const
+const practiceTimeSignatureDenominatorSchema = z.union(
+  practiceTimeSignatureValues.map((value) => z.literal(value)) as [
+    z.ZodLiteral<2>,
+    z.ZodLiteral<4>,
+    z.ZodLiteral<8>,
+    z.ZodLiteral<16>,
+  ],
+)
+
 export const practiceTimeSignatureSchema = z.strictObject({
   numerator: z.number().int().min(1).max(16),
-  denominator: z.number().int(),
+  denominator: practiceTimeSignatureDenominatorSchema,
 })
 
 export const practiceTimeSignatureMapEntrySchema = z.strictObject({
   beat: practiceRationalSchema,
   numerator: z.number().int().min(1).max(16),
-  denominator: z.number().int(),
+  denominator: practiceTimeSignatureDenominatorSchema,
 })
 
 export const practiceMeasureSchema = z.strictObject({
@@ -38,11 +48,11 @@ export const practiceSourceAudioSchema = z.strictObject({
   originalFilename: z.string(),
   format: z.string(),
   mimeType: z.string(),
-  durationSec: z.number().nonnegative(),
-  sampleRate: z.number().int(),
-  channels: z.number().int(),
-  bitDepth: z.number().int(),
-  storedFile: z.string(),
+  durationSec: z.number().positive(),
+  sampleRate: z.literal(44100),
+  channels: z.literal(1),
+  bitDepth: z.literal(16),
+  storedFile: z.literal('source.wav'),
   sizeBytes: z.number().int().nonnegative(),
   originalSizeBytes: z.number().int().nonnegative(),
 })
@@ -115,10 +125,16 @@ export const practiceImportReportSchema = z.strictObject({
   mappingMode: z.literal('derived'),
 })
 
+export const practiceAlignmentAnchorSchema = z.strictObject({
+  scoreBeat: practiceRationalSchema,
+  sourceSeconds: z.number().nonnegative(),
+  id: z.string().nullable().optional(),
+})
+
 export const practiceAlignmentSchema = z.strictObject({
   anchorRevision: z.number().int().min(0),
   tempoScale: practiceRationalSchema,
-  anchors: z.array(z.unknown()),
+  anchors: z.array(practiceAlignmentAnchorSchema),
 })
 
 export const practiceManifestFileSchema = z.strictObject({

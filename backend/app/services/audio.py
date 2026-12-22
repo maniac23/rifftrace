@@ -86,13 +86,37 @@ def validate_audio_integrity(input_path: Path) -> None:
             "-xerror",
             "-i",
             str(input_path),
+            "-map",
+            "0:a:0",
             "-f",
             "null",
+            "-progress",
+            "pipe:1",
             "-",
         ]
     )
     if result.returncode != 0:
         raise ApiError("INVALID_AUDIO", "The audio file is corrupt or truncated.")
+    decoded_seconds = _last_progress_seconds(result.stdout)
+    if decoded_seconds is not None:
+        declared_seconds = probe_duration_seconds(input_path)
+        if declared_seconds - decoded_seconds > 0.25:
+            raise ApiError("INVALID_AUDIO", "The audio file is corrupt or truncated.")
+
+
+def _last_progress_seconds(progress_output: str) -> float | None:
+    latest: float | None = None
+    for line in progress_output.splitlines():
+        if not line.startswith("out_time_us="):
+            continue
+        raw_value = line.split("=", 1)[1].strip()
+        if raw_value == "N/A":
+            continue
+        try:
+            latest = max(int(raw_value), 0) / 1_000_000
+        except ValueError:
+            continue
+    return latest
 
 
 def validate_duration(input_path: Path) -> float:

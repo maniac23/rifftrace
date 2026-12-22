@@ -150,16 +150,25 @@ class PracticeProjectStore:
             raise ApiError("REQUEST_TOO_LARGE", details=["Normalized Source Audio is too large."])
         if len(tab_bytes) > self.limits.max_tab_bytes:
             raise ApiError("REQUEST_TOO_LARGE", details=["Tab snapshot is too large."])
-        if len(source_wav) + len(tab_bytes) > self.limits.max_bundle_bytes:
+        project_json_bytes = len(self._project_json(project).encode("utf-8"))
+        if len(source_wav) + len(tab_bytes) + project_json_bytes > self.limits.max_bundle_bytes:
             raise ApiError("REQUEST_TOO_LARGE", details=["Project bundle is too large."])
         if project.sourceAudio.sizeBytes != len(source_wav):
             raise ApiError("VALIDATION_ERROR", details=["Source Audio size does not match bundle."])
         if project.sourceAudio.originalSizeBytes > self.limits.max_audio_upload_bytes:
-            raise ApiError("AUDIO_TOO_LARGE")
+            raise ApiError(
+                "AUDIO_TOO_LARGE",
+                f"Audio files must be {self.limits.max_audio_upload_bytes} bytes or smaller.",
+            )
         if len(project.importedTab.measures) > self.limits.max_measures:
             raise ApiError(
                 "VALIDATION_ERROR",
                 details=[f"Tab exceeds {self.limits.max_measures} measures."],
+            )
+        if len(project.importedTab.tracks) > self.limits.max_tracks:
+            raise ApiError(
+                "VALIDATION_ERROR",
+                details=[f"Tab exceeds {self.limits.max_tracks} tracks."],
             )
         note_count = sum(len(track.notes) for track in project.importedTab.tracks)
         if note_count > self.limits.max_notes:
@@ -288,7 +297,30 @@ class PracticeProjectStore:
 
     def delete_project(self, project_id: str) -> None:
         directory = self._project_dir(project_id)
-        if not directory.is_dir() or not self._has_tab_snapshot(directory):
+        if not directory.is_dir():
+            raise ApiError("PROJECT_NOT_FOUND")
+        project_file = directory / PROJECT_FILE_NAME
+        if not project_file.is_file():
+            raise ApiError("PROJECT_NOT_FOUND")
+        try:
+            payload = json.loads(project_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise ApiError("PROJECT_NOT_FOUND") from None
+        if not isinstance(payload, dict):
+            raise ApiError("PROJECT_NOT_FOUND")
+        schema_version = payload.get("schemaVersion")
+        if (
+            isinstance(schema_version, int)
+            and not isinstance(schema_version, bool)
+            and schema_version > 2
+        ):
+            raise ApiError(
+                "UNSUPPORTED_SCHEMA",
+                details=[
+                    f"Project schemaVersion {schema_version} is newer than supported version 2."
+                ],
+            )
+        if schema_version != 2 or not self._has_tab_snapshot(directory):
             raise ApiError("PROJECT_NOT_FOUND")
         try:
             self.load_project(project_id)
