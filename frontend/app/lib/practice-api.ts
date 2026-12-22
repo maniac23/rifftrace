@@ -130,6 +130,7 @@ export interface MidiPreviewInput {
   tab: File
   tuningId?: string
   excludedNoteIds?: string[]
+  activeTrackId?: string
 }
 
 export async function previewMidi(
@@ -139,6 +140,7 @@ export async function previewMidi(
   const form = new FormData()
   form.append('tab', input.tab, input.tab.name)
   if (input.tuningId) form.append('tuningId', input.tuningId)
+  if (input.activeTrackId) form.append('activeTrackId', input.activeTrackId)
   if (input.excludedNoteIds && input.excludedNoteIds.length > 0) {
     form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
   }
@@ -169,6 +171,7 @@ export interface CreatePracticeProjectInput {
   tuningId: string
   excludedNoteIds: string[]
   tabSha256: string
+  activeTrackId?: string
 }
 
 export async function createPracticeProject(
@@ -180,6 +183,7 @@ export async function createPracticeProject(
   form.append('audio', input.audio, input.audio.name)
   form.append('tab', input.tab, input.tab.name)
   form.append('tuningId', input.tuningId)
+  if (input.activeTrackId) form.append('activeTrackId', input.activeTrackId)
   form.append('confirmed', 'true')
   form.append('excludedNoteIds', JSON.stringify(input.excludedNoteIds))
   form.append('tabSha256', input.tabSha256)

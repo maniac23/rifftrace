@@ -19,7 +19,7 @@ const VIEWS = {
 
 type PracticeView = (typeof VIEWS)[keyof typeof VIEWS]
 
-const LIBRARY_STATUS = {
+export const LIBRARY_STATUS = {
   LOADING: 'loading',
   READY: 'ready',
   EMPTY: 'empty',
@@ -28,7 +28,7 @@ const LIBRARY_STATUS = {
 
 type LibraryStatus = (typeof LIBRARY_STATUS)[keyof typeof LIBRARY_STATUS]
 
-const PROJECT_STATUS = {
+export const PROJECT_STATUS = {
   IDLE: 'idle',
   LOADING: 'loading',
   READY: 'ready',

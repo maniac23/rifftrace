@@ -100,3 +100,42 @@ test('cancelling an import leaves no partial project behind', async ({ page }) =
   await expect(page.getByTestId('import-dialog')).toBeHidden()
   await expect(page.getByText('Cancelled Project')).toHaveCount(0)
 })
+
+test('unmapped notes block commit until explicitly excluded', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTestId('new-project-button').click()
+  await page.getByTestId('import-name-input').fill('Unmapped Practice')
+  await page.getByTestId('import-audio-input').setInputFiles({
+    name: FIXTURE_AUDIO_NAME,
+    mimeType: 'audio/wav',
+    buffer: makeWavBuffer(AUDIO_DURATION_SECONDS, AUDIO_FREQUENCY_HZ),
+  })
+  await page.getByTestId('import-tab-input').setInputFiles({
+    name: FIXTURE_TAB_NAME,
+    mimeType: 'audio/midi',
+    buffer: makeMidiBuffer([24]),
+  })
+  await page.getByTestId('import-tuning-select').selectOption('standard')
+  await page.getByTestId('import-preview-button').click()
+  await expect(page.getByTestId('import-unmapped-warning')).toBeVisible()
+  await page.getByTestId('import-confirm-mapping').check()
+  await expect(page.getByTestId('import-commit-button')).toBeDisabled()
+
+  await page.getByTestId('import-exclude-note-midi-track-2-1').check()
+  await expect(page.getByTestId('import-unmapped-warning')).toHaveCount(0)
+  await page.getByTestId('import-confirm-mapping').check()
+  await expect(page.getByTestId('import-commit-button')).toBeEnabled()
+  await page.getByTestId('import-commit-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeHidden()
+
+  const card = page.locator('[data-project-id]').first()
+  await expect(card).toContainText('Unmapped Practice')
+  const projectId = await card.getAttribute('data-project-id')
+  expect(projectId).toBeTruthy()
+  await page.locator(`[data-project-id="${projectId}"]`).click()
+  await expect(page.getByTestId('project-import-report')).toContainText('1 excluded')
+  await page.getByTestId('back-to-library').click()
+  await page.getByTestId(`delete-project-${projectId}`).click()
+  await page.getByTestId('delete-confirm').click()
+  await expect(page.locator(`[data-project-id="${projectId}"]`)).toHaveCount(0)
+})

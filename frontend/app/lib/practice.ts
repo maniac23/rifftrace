@@ -2,18 +2,18 @@ import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import type { PracticePreviewNote, PracticeProjectSummary } from '~/lib/practice-schemas'
 
-export const PRACTICE_MAX_AUDIO_BYTES = 20 * 1024 * 1024
 export const PRACTICE_MAX_AUDIO_MB = 20
+export const PRACTICE_MAX_AUDIO_BYTES = PRACTICE_MAX_AUDIO_MB * 1024 * 1024
 export const PRACTICE_MAX_AUDIO_SECONDS = 60
 export const PRACTICE_SUPPORTED_AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'm4a', 'ogg', 'flac'])
-export const PRACTICE_AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.ogg,.flac,.mid,.midi'
+export const PRACTICE_AUDIO_ACCEPT = 'audio/*,.wav,.mp3,.m4a,.ogg,.flac'
 export const PRACTICE_MIDI_ACCEPT = '.mid,.midi,audio/midi,audio/x-midi'
 export const PRACTICE_AUDIO_FORMATS = 'WAV, MP3, M4A, OGG, FLAC'
-export const PRACTICE_AUDIO_LIMITS = 'up to 60 seconds and 20 MB'
+export const PRACTICE_AUDIO_LIMITS = `up to ${PRACTICE_MAX_AUDIO_SECONDS} seconds and ${PRACTICE_MAX_AUDIO_MB} MB`
 export const PRACTICE_AUDIO_FORMAT_SUMMARY = `${PRACTICE_AUDIO_FORMATS} · ${PRACTICE_AUDIO_LIMITS}`
 export const PRACTICE_AUDIO_ERROR_MESSAGES = {
   INVALID_AUDIO: 'The audio file is unsupported, empty, corrupted, or cannot be decoded.',
-  AUDIO_TOO_LARGE: 'Audio files must be 20 MB or smaller.',
+  AUDIO_TOO_LARGE: `Audio files must be ${PRACTICE_MAX_AUDIO_MB} MB or smaller.`,
 } as const
 
 export function validatePracticeAudioUpload(file: File): ApiRequestError | null {

@@ -46,13 +46,24 @@ def derive_position(pitch: int, tuning: Tuning) -> Position | None:
     return candidates[0]
 
 
+def _resolve_active_track(parsed: ParsedMidi, active_track_id: str | None) -> str:
+    if active_track_id is None or not active_track_id.strip():
+        return parsed.tracks[0].id
+    trimmed = active_track_id.strip()
+    if trimmed not in {track.id for track in parsed.tracks}:
+        raise ApiError("VALIDATION_ERROR", details=[f"Unknown active track id: {trimmed}"])
+    return trimmed
+
+
 def build_preview_response(
     parsed: ParsedMidi,
     *,
     tuning: Tuning | None,
     excluded_note_ids: list[str],
+    active_track_id: str | None = None,
 ) -> MidiPreviewResponse:
     excluded_set = _validate_exclusions(parsed, excluded_note_ids)
+    resolved_active_track_id = _resolve_active_track(parsed, active_track_id)
     if tuning is None:
         tracks = [
             TrackSummary(
@@ -70,17 +81,24 @@ def build_preview_response(
             title=parsed.title,
             sourceFormat="midi",
             tracks=tracks,
-            activeTrackId=parsed.tracks[0].id,
+            activeTrackId=resolved_active_track_id,
             writtenTempoMap=list(parsed.written_tempo_map),
             timeSignatureMap=list(parsed.time_signature_map),
             measures=list(parsed.measures),
-            importReport=_base_report(parsed, tuning=None),
+            importReport=_base_report(
+                parsed, tuning=None, active_track_id=resolved_active_track_id
+            ),
             tuning=None,
             mapping=None,
             requiresTuning=True,
         )
 
-    result = build_mapping(parsed, tuning=tuning, excluded_note_ids=excluded_note_ids)
+    result = build_mapping(
+        parsed,
+        tuning=tuning,
+        excluded_note_ids=excluded_note_ids,
+        active_track_id=resolved_active_track_id,
+    )
     tracks = _track_summaries(parsed, tuning, excluded_set)
     return MidiPreviewResponse(
         sourceSha256=parsed.source_sha256,
@@ -88,7 +106,7 @@ def build_preview_response(
         title=parsed.title,
         sourceFormat="midi",
         tracks=tracks,
-        activeTrackId=parsed.tracks[0].id,
+        activeTrackId=resolved_active_track_id,
         writtenTempoMap=list(parsed.written_tempo_map),
         timeSignatureMap=list(parsed.time_signature_map),
         measures=list(parsed.measures),
@@ -104,8 +122,10 @@ def build_mapping(
     *,
     tuning: Tuning,
     excluded_note_ids: list[str],
+    active_track_id: str | None = None,
 ) -> MappingResult:
     excluded_set = _validate_exclusions(parsed, excluded_note_ids)
+    resolved_active_track_id = _resolve_active_track(parsed, active_track_id)
     preview_notes: list[PreviewNote] = []
     imported_tracks: list[ImportedTrack] = []
     unmapped_ids: list[str] = []
@@ -169,7 +189,12 @@ def build_mapping(
             )
         )
 
-    report = _base_report(parsed, tuning=tuning, excluded_notes=excluded_report)
+    report = _base_report(
+        parsed,
+        tuning=tuning,
+        excluded_notes=excluded_report,
+        active_track_id=resolved_active_track_id,
+    )
     preview = MidiMappingPreview(
         tuning=tuning,
         notes=preview_notes,
@@ -193,7 +218,7 @@ def build_mapping(
             timeSignatureMap=list(parsed.time_signature_map),
             measures=list(parsed.measures),
             tracks=imported_tracks,
-            activeTrackId=parsed.tracks[0].id,
+            activeTrackId=resolved_active_track_id,
         )
     return MappingResult(
         preview=preview,
@@ -257,6 +282,7 @@ def _base_report(
     *,
     tuning: Tuning | None,
     excluded_notes: list[ExcludedNote] | None = None,
+    active_track_id: str | None = None,
 ) -> ImportReport:
     excluded_notes = excluded_notes or []
     losses = list(parsed.losses)
@@ -264,7 +290,10 @@ def _base_report(
         losses.append(
             ImportLoss(
                 code="NOTES_EXCLUDED",
-                message=f"{len(excluded_notes)} notes were explicitly excluded from the import.",
+                message=(
+                    f"{len(excluded_notes)} note{'s were' if len(excluded_notes) != 1 else ' was'} "
+                    "explicitly excluded from the import."
+                ),
                 count=len(excluded_notes),
                 noteIds=[note.noteId for note in excluded_notes],
             )
@@ -282,6 +311,6 @@ def _base_report(
         losses=losses,
         excludedNotes=excluded_notes,
         tuningId=tuning.id if tuning is not None else None,
-        activeTrackId=parsed.tracks[0].id,
+        activeTrackId=active_track_id or parsed.tracks[0].id,
         mappingMode="derived",
     )

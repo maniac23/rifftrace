@@ -349,6 +349,16 @@ class PracticeProject(PracticeModel):
             raise ValueError("manifest tab hash must match importedTab.sourceSha256")
         if self.sourceAudio.storedFile != "source.wav":
             raise ValueError("sourceAudio.storedFile must be source.wav")
+        last_measure = self.importedTab.measures[-1]
+        timeline_end = last_measure.startBeat.add(last_measure.durationBeats)
+        zero = Rational.from_fraction(0)
+        for anchor in self.alignment.anchors:
+            if anchor.sourceSeconds < 0 or anchor.sourceSeconds > self.sourceAudio.durationSec:
+                raise ValueError("alignment anchor sourceSeconds must be within Source Audio")
+            if anchor.scoreBeat.compare(zero) < 0 or anchor.scoreBeat.compare(timeline_end) > 0:
+                raise ValueError(
+                    "alignment anchor scoreBeat must be within the Imported Tab timeline"
+                )
         return self
 
 

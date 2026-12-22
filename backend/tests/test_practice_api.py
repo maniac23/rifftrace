@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -81,6 +82,7 @@ def create_project(
         "name": name,
         "tuningId": tuning_id,
         "confirmed": "true" if confirmed else "false",
+        "tabSha256": hashlib.sha256(midi_bytes).hexdigest(),
     }
     if excluded is not None:
         data["excludedNoteIds"] = json.dumps(excluded)
@@ -167,6 +169,10 @@ def test_confirmation_required_and_hash_mismatch(client: TestClient) -> None:
     mismatch = create_project(client, midi_bytes, extra_data={"tabSha256": "0" * 64})
     assert mismatch.status_code == 409
     assert mismatch.json()["error"]["code"] == "HASH_MISMATCH"
+
+    missing = create_project(client, midi_bytes, extra_data={"tabSha256": ""})
+    assert missing.status_code == 422
+    assert missing.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_project_lifecycle_round_trip_and_audio_range(client: TestClient) -> None:
@@ -428,3 +434,111 @@ def test_invalid_audio_rejected(client: TestClient, audio: bytes) -> None:
     response = create_project(client, make_midi_bytes(), audio=audio)
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_AUDIO"
+
+
+def test_truncated_audio_rejected(client: TestClient) -> None:
+    full_wav = make_wav_bytes(2.0)
+    response = create_project(client, make_midi_bytes(), audio=full_wav[: len(full_wav) // 2])
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_AUDIO"
+
+
+def test_type_one_multi_channel_tracks_and_active_track(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes(
+        tracks=[
+            [(0, mido.MetaMessage("set_tempo", tempo=500_000, time=0))],
+            [
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+                (0, mido.Message("note_on", note=67, velocity=80, channel=1, time=0)),
+                (0, mido.Message("note_off", note=67, velocity=0, channel=1, time=480)),
+            ],
+        ]
+    )
+    response = preview(client, midi_bytes)
+    assert response.status_code == 200
+    body = response.json()
+    assert [track["id"] for track in body["tracks"]] == [
+        "midi-track-2-channel-1",
+        "midi-track-2-channel-2",
+    ]
+    assert [track["sourceChannel"] for track in body["tracks"]] == [1, 2]
+    selected_id = body["tracks"][1]["id"]
+    selected = client.post(
+        "/api/v2/midi/preview",
+        files={"tab": ("riff.mid", midi_bytes, "audio/midi")},
+        data={"tuningId": "standard", "activeTrackId": selected_id},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["activeTrackId"] == selected_id
+    created = create_project(client, midi_bytes, extra_data={"activeTrackId": selected_id})
+    assert created.status_code == 201
+    assert created.json()["importedTab"]["activeTrackId"] == selected_id
+    assert created.json()["importReport"]["activeTrackId"] == selected_id
+
+
+def test_lossy_midi_events_reported(client: TestClient) -> None:
+    midi_bytes = make_midi_bytes(
+        tracks=[
+            [
+                (0, mido.MetaMessage("set_tempo", tempo=500_000, time=0)),
+                (0, mido.Message("program_change", program=24, channel=0, time=0)),
+                (0, mido.Message("control_change", control=64, value=127, channel=0, time=0)),
+                (0, mido.Message("control_change", control=7, value=100, channel=0, time=0)),
+                (0, mido.Message("pitchwheel", pitch=1000, channel=0, time=0)),
+                (0, mido.Message("aftertouch", value=40, channel=0, time=0)),
+                (0, mido.Message("polytouch", note=64, value=30, channel=0, time=0)),
+                (0, mido.Message("sysex", data=[1, 2, 3], time=0)),
+                (0, mido.Message("note_on", note=64, velocity=90, channel=0, time=0)),
+                (0, mido.Message("note_off", note=64, velocity=0, channel=0, time=480)),
+            ],
+        ],
+        midi_type=0,
+    )
+    response = preview(client, midi_bytes, tuning_id=None)
+    assert response.status_code == 200
+    codes = {loss["code"] for loss in response.json()["importReport"]["losses"]}
+    assert {
+        "PROGRAM_CHANGE_DROPPED",
+        "SUSTAIN_DROPPED",
+        "CONTROLLER_DROPPED",
+        "PITCH_BEND_DROPPED",
+        "ARTICULATION_DROPPED",
+        "SYSEX_DROPPED",
+    } <= codes
+
+
+def test_alignment_soundness_and_newer_schema_layout(client: TestClient, data_dir: Path) -> None:
+    created = create_project(client, make_midi_bytes())
+    project = created.json()
+    project_id = project["id"]
+    project["alignment"]["anchors"] = [
+        {"scoreBeat": {"numerator": 0, "denominator": 1}, "sourceSeconds": 999.0}
+    ]
+    project_path = data_dir / "projects" / project_id / "project.json"
+    project_path.write_text(json.dumps(project), encoding="utf-8")
+    invalid = client.get(f"/api/v2/projects/{project_id}")
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    newer_dir = data_dir / "projects" / "proj_future"
+    newer_dir.mkdir(parents=True)
+    (newer_dir / "project.json").write_text(json.dumps({"schemaVersion": 3}))
+    future = client.get("/api/v2/projects/proj_future")
+    assert future.status_code == 422
+    assert future.json()["error"]["code"] == "UNSUPPORTED_SCHEMA"
+
+
+def test_json_limits_validation() -> None:
+    from app.services.practice_limits import validate_json_limits
+
+    limits = PracticeLimits(
+        max_json_depth=2,
+        max_json_array_items=2,
+        max_json_object_keys=1,
+        max_json_string_length=4,
+    )
+    validate_json_limits({"a": [1, 2]}, limits)
+    for payload in ({"a": [[1]]}, {"a": [1, 2, 3]}, {"a": 1, "b": 2}, {"a": "12345"}):
+        with pytest.raises(ValueError):
+            validate_json_limits(payload, limits)

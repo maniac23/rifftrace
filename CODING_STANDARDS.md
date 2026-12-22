@@ -22,10 +22,10 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 - Pitch names come from `midiToNoteName` in `frontend/app/lib/format.ts`.
 - Flags remain server-derived. The client-side threshold check exists only to explain suppressed confirmed state and lives in `isDetectedBelowThreshold`.
 
-## E2E score refresh helpers
+## E2E practice helpers
 
-- Shared e2e score helpers (`waitForScoreRendered`, `scoreMarkup`, `expectScoreRefreshed`, `expectScoreUnchanged`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying markup polling or hard-coding `.at-surface`.
-- Shared e2e project-fixture helpers (`uploadFixture`, `writePatchedProject`, `openProjectFromLibrary`, `replaceProjectNotes`) also live in `frontend/tests/e2e/support.ts`; specs import them rather than defining local copies.
+- Shared e2e helpers (`startBackend`, `stopBackend`, `waitForHealth`, `makeWavBuffer`, `makeMidiBuffer`) live in `frontend/tests/e2e/support.ts`. Specs import them rather than copying backend startup, health polling, or fixture generation.
+- Legacy v1 score refresh and editor fixture helpers were retired with the legacy editor under ADR-0016.
 
 ## Magic values in timing and layout code
 

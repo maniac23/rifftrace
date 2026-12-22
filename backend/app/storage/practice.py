@@ -186,7 +186,7 @@ class PracticeProjectStore:
 
     def load_project(self, project_id: str) -> PracticeProject:
         directory = self._project_dir(project_id)
-        if not directory.is_dir() or not self._has_tab_snapshot(directory):
+        if not directory.is_dir():
             raise ApiError("PROJECT_NOT_FOUND")
         project_file = directory / PROJECT_FILE_NAME
         if not project_file.is_file():
@@ -210,7 +210,7 @@ class PracticeProjectStore:
                     f"Project schemaVersion {schema_version} is newer than supported version 2."
                 ],
             )
-        if schema_version != 2:
+        if schema_version != 2 or not self._has_tab_snapshot(directory):
             raise ApiError("PROJECT_NOT_FOUND")
         try:
             validate_json_limits(payload, self.limits)

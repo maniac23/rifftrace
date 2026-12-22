@@ -28,6 +28,7 @@ from app.services.audio import (
     probe_duration_seconds,
     sanitize_filename,
     validate_audio_filename,
+    validate_audio_integrity,
 )
 from app.services.midi_import import ParsedMidi, parse_midi_file
 from app.services.midi_mapping import (
@@ -159,6 +160,7 @@ def _normalize_audio_upload(
     output_path = store.tmp_dir / f"source-{uuid.uuid4().hex}.wav"
     try:
         input_path.write_bytes(audio_bytes)
+        validate_audio_integrity(input_path)
         duration = probe_duration_seconds(input_path)
         if duration > limits.max_audio_seconds:
             raise ApiError(
@@ -304,6 +306,7 @@ async def preview_midi(
     tab: Annotated[UploadFile, File()],
     tuningId: Annotated[str | None, Form()] = None,
     excludedNoteIds: Annotated[str, Form()] = "[]",
+    activeTrackId: Annotated[str | None, Form()] = None,
 ) -> MidiPreviewResponse:
     store = _get_store(request)
     limits = _get_limits(request)
@@ -313,7 +316,12 @@ async def preview_midi(
     excluded = _parse_excluded(excludedNoteIds)
     tuning = _resolve_tuning(tuningId, required=False)
     parsed, _, _ = _parse_midi_upload(tab_bytes, tab.filename, store, limits)
-    return build_preview_response(parsed, tuning=tuning, excluded_note_ids=excluded)
+    return build_preview_response(
+        parsed,
+        tuning=tuning,
+        excluded_note_ids=excluded,
+        active_track_id=activeTrackId,
+    )
 
 
 @router.post("/projects", response_model=PracticeProject, status_code=201)
@@ -323,9 +331,10 @@ async def create_project(
     audio: Annotated[UploadFile, File()],
     tab: Annotated[UploadFile, File()],
     tuningId: Annotated[str, Form()],
+    tabSha256: Annotated[str, Form()],
     confirmed: Annotated[bool, Form()] = False,
     excludedNoteIds: Annotated[str, Form()] = "[]",
-    tabSha256: Annotated[str | None, Form()] = None,
+    activeTrackId: Annotated[str | None, Form()] = None,
 ) -> PracticeProject:
     store = _get_store(request)
     limits = _get_limits(request)
@@ -346,12 +355,21 @@ async def create_project(
     parsed, original_tab_filename, source_sha256 = _parse_midi_upload(
         tab_bytes, tab.filename, store, limits
     )
-    if tabSha256 is not None and tabSha256.strip():
-        if tabSha256.strip().lower() != source_sha256:
-            raise ApiError(
-                "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
-            )
-    mapping = build_mapping(parsed, tuning=tuning, excluded_note_ids=excluded)
+    if not tabSha256.strip():
+        raise ApiError(
+            "VALIDATION_ERROR",
+            details=["tabSha256 is required to confirm the previewed MIDI file."],
+        )
+    if tabSha256.strip().lower() != source_sha256:
+        raise ApiError(
+            "HASH_MISMATCH", details=["Uploaded tab does not match the previewed file hash."]
+        )
+    mapping = build_mapping(
+        parsed,
+        tuning=tuning,
+        excluded_note_ids=excluded,
+        active_track_id=activeTrackId,
+    )
     imported_tab: ImportedTab = require_committable_mapping(mapping)
     audio_bytes = await _read_upload(
         audio,

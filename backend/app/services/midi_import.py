@@ -118,7 +118,11 @@ def parse_midi_file(
     track_events = [_collect_events(track) for track in midi.tracks]
     tempo_map, time_signature_map = _extract_maps(track_events, ticks_per_beat, limits)
     warnings: list[_WarningDraft] = []
-    losses = _LossCounts()
+    losses = _LossCounts(
+        sysex=sum(
+            1 for events in track_events for _, message in events if message.type in {"sysex", "f7"}
+        )
+    )
     collectors: list[_TrackCollector] = []
 
     if midi.type == 0:
@@ -365,23 +369,36 @@ def _collect_type_one_track(
     playable_channels = [channel for channel in channels if channel != PERCUSSION_CHANNEL]
     if not playable_channels:
         return
-    collector = _TrackCollector(
-        track_id=track_id,
-        name=_track_name(events) or f"Track {track_index + 1}",
-        channel=playable_channels[0] + 1 if len(playable_channels) == 1 else None,
-    )
-    _collect_notes_for_channel(
-        collector,
-        events,
-        None,
-        end_tick,
-        warnings,
-        losses,
-    )
-    if collector.notes:
-        collectors.append(collector)
-        if len(collectors) > limits.max_tracks:
-            return
+    base_name = _track_name(events) or f"Track {track_index + 1}"
+    for channel in playable_channels:
+        channel_events = [
+            (tick, message)
+            for tick, message in events
+            if not _is_channel_message(message) or int(message.channel) == channel
+        ]
+        if len(playable_channels) == 1:
+            channel_track_id = track_id
+            channel_track_name = base_name
+        else:
+            channel_track_id = f"{track_id}-channel-{channel + 1}"
+            channel_track_name = f"{base_name} · Channel {channel + 1}"[:120]
+        collector = _TrackCollector(
+            track_id=channel_track_id,
+            name=channel_track_name,
+            channel=channel + 1,
+        )
+        _collect_notes_for_channel(
+            collector,
+            channel_events,
+            channel,
+            end_tick,
+            warnings,
+            losses,
+        )
+        if collector.notes:
+            collectors.append(collector)
+            if len(collectors) > limits.max_tracks:
+                return
 
 
 def _collect_notes_for_channel(
@@ -497,8 +514,6 @@ def _count_lossy_message(message: Message | MetaMessage, losses: _LossCounts) ->
         losses.articulation += 1
     elif message.type == "program_change":
         losses.program_change += 1
-    elif message.type in {"sysex", "f7"}:
-        losses.sysex += 1
 
 
 def _build_losses(counts: _LossCounts) -> list[ImportLoss]:

@@ -77,6 +77,24 @@ def probe_duration_seconds(input_path: Path) -> float:
     return duration
 
 
+def validate_audio_integrity(input_path: Path) -> None:
+    result = _run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            str(input_path),
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    if result.returncode != 0:
+        raise ApiError("INVALID_AUDIO", "The audio file is corrupt or truncated.")
+
+
 def validate_duration(input_path: Path) -> float:
     duration = probe_duration_seconds(input_path)
     if duration > MAX_DURATION_SECONDS:

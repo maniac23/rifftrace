@@ -15,9 +15,13 @@ import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import { midiToNoteName } from '~/lib/format'
 import {
+  PRACTICE_AUDIO_ACCEPT,
   PRACTICE_AUDIO_FORMAT_SUMMARY,
   PRACTICE_MAX_AUDIO_BYTES,
   PRACTICE_MAX_AUDIO_MB,
+  PRACTICE_MIDI_ACCEPT,
+  formatMeasureCount,
+  formatNoteCount,
   formatPracticeNotePosition,
   formatRational,
   formatRationalNumber,
@@ -41,6 +45,7 @@ const name = ref('')
 const audioFile = ref<File | null>(null)
 const tabFile = ref<File | null>(null)
 const tuningId = ref('')
+const activeTrackId = ref('')
 const excludedNoteIds = ref<string[]>([])
 const preview = ref<PracticePreviewResponse | null>(null)
 const isPreviewing = ref(false)
@@ -84,6 +89,7 @@ function resetFlow(): void {
   audioFile.value = null
   tabFile.value = null
   tuningId.value = ''
+  activeTrackId.value = ''
   excludedNoteIds.value = []
   preview.value = null
   isPreviewing.value = false
@@ -142,11 +148,17 @@ function handleTabChange(event: Event): void {
     return
   }
   tabFile.value = file
+  activeTrackId.value = ''
   resetPreview()
 }
 
 function handleTuningChange(): void {
   resetPreview()
+}
+
+function handleActiveTrackChange(): void {
+  isConfirmed.value = false
+  void runPreview()
 }
 
 function resetPreview(): void {
@@ -171,10 +183,12 @@ async function runPreview(): Promise<void> {
         tab: tabFile.value,
         tuningId: tuningId.value,
         excludedNoteIds: excludedNoteIds.value,
+        activeTrackId: activeTrackId.value || undefined,
       },
     )
     if (previewRequestId.value !== requestId) return
     preview.value = response
+    if (!activeTrackId.value) activeTrackId.value = response.activeTrackId
   } catch (caught) {
     if (previewRequestId.value !== requestId) return
     preview.value = null
@@ -210,6 +224,7 @@ async function commit(): Promise<void> {
       tuningId: tuningId.value,
       excludedNoteIds: excludedNoteIds.value,
       tabSha256: preview.value.sourceSha256,
+      activeTrackId: activeTrackId.value || undefined,
     })
     emit('update:open', false)
   } catch (caught) {
@@ -298,7 +313,7 @@ async function commit(): Promise<void> {
               </span>
               <input
                 type="file"
-                accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*"
+                :accept="PRACTICE_AUDIO_ACCEPT"
                 class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
                 data-testid="import-audio-input"
                 @change="handleAudioChange"
@@ -321,7 +336,7 @@ async function commit(): Promise<void> {
               </span>
               <input
                 type="file"
-                accept=".mid,.midi,audio/midi,audio/x-midi"
+                :accept="PRACTICE_MIDI_ACCEPT"
                 class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
                 data-testid="import-tab-input"
                 @change="handleTabChange"
@@ -370,8 +385,7 @@ async function commit(): Promise<void> {
                 </h3>
                 <p class="mt-0.5 text-xs text-text-muted">
                   {{ preview.title }} · {{ preview.sourceFormat.toUpperCase() }} ·
-                  {{ preview.measures.length }}
-                  {{ preview.measures.length === 1 ? 'measure' : 'measures' }} ·
+                  {{ formatMeasureCount(preview.measures.length) }} ·
                   {{ preview.originalFilename }}
                 </p>
               </div>
@@ -399,8 +413,31 @@ async function commit(): Promise<void> {
               </span>
               <span>
                 Tracks:
-                {{ preview.tracks.map((track) => `${track.name} (${track.noteCount})`).join(', ') }}
+                {{
+                  preview.tracks
+                    .map((track) => `${track.name} (${formatNoteCount(track.noteCount)})`)
+                    .join(', ')
+                }}
               </span>
+            </div>
+
+            <div
+              v-if="preview.tracks.length > 1"
+              class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
+            >
+              <label for="import-active-track-select" class="font-medium">Active track</label>
+              <select
+                id="import-active-track-select"
+                v-model="activeTrackId"
+                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                data-testid="import-active-track-select"
+                :disabled="isPreviewing"
+                @change="handleActiveTrackChange"
+              >
+                <option v-for="track in preview.tracks" :key="track.id" :value="track.id">
+                  {{ track.name }} ({{ formatNoteCount(track.noteCount) }})
+                </option>
+              </select>
             </div>
 
             <div
@@ -465,15 +502,18 @@ async function commit(): Promise<void> {
                     :data-note-id="note.id"
                     :data-note-unmapped="note.unmapped ? 'true' : 'false'"
                   >
-                    <td class="px-2 py-1.5">
-                      <input
-                        type="checkbox"
-                        :checked="note.excluded"
-                        :aria-label="`Exclude note ${midiToNoteName(note.pitch)}`"
-                        :data-testid="`import-exclude-${note.id}`"
-                        :disabled="isPreviewing"
-                        @change="toggleExcluded(note.id)"
-                      >
+                    <td class="p-0">
+                      <label class="flex min-h-6 min-w-6 cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          class="h-4 w-4 cursor-pointer"
+                          :checked="note.excluded"
+                          :aria-label="`Exclude note ${midiToNoteName(note.pitch)}`"
+                          :data-testid="`import-exclude-${note.id}`"
+                          :disabled="isPreviewing"
+                          @change="toggleExcluded(note.id)"
+                        >
+                      </label>
                     </td>
                     <td class="px-2 py-1.5 font-medium text-text-primary">
                       {{ midiToNoteName(note.pitch) }} ({{ note.pitch }})

@@ -9,7 +9,7 @@ import {
   formatRational,
   formatRationalNumber,
 } from '~/lib/practice'
-import { usePracticeStore } from '~/stores/practice'
+import { PROJECT_STATUS, usePracticeStore } from '~/stores/practice'
 
 const store = usePracticeStore()
 const errorMeta = useApiErrorMeta(() => store.activeError)
@@ -47,7 +47,7 @@ const alignment = computed(() => project.value?.alignment ?? null)
       </button>
 
       <div
-        v-if="store.activeStatus === 'loading'"
+        v-if="store.activeStatus === PROJECT_STATUS.LOADING"
         class="flex flex-col gap-2"
         role="status"
         aria-busy="true"
@@ -58,7 +58,7 @@ const alignment = computed(() => project.value?.alignment ?? null)
       </div>
 
       <ErrorBanner
-        v-else-if="store.activeStatus === 'error'"
+        v-else-if="store.activeStatus === PROJECT_STATUS.ERROR"
         title="Couldn't load project"
         :message="store.activeError ? `${store.activeError.message}${errorMeta ? ` (${errorMeta})` : ''}` : undefined"
         tone="error"
@@ -80,7 +80,7 @@ const alignment = computed(() => project.value?.alignment ?? null)
           </h1>
           <p class="mt-1 text-xs text-text-muted">
             Saved {{ formatTimestamp(project.updatedAt) }} · schema v{{ project.schemaVersion }} ·
-            minimal project landing
+            Practice Project
           </p>
         </div>
 

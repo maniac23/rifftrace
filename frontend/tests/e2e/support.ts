@@ -59,7 +59,7 @@ function midiHeader(format: number, trackCount: number): Buffer {
   return header
 }
 
-export function makeMidiBuffer(): Buffer {
+export function makeMidiBuffer(notes: number[] = [64, 60]): Buffer {
   const tempoHigh = (MIDI_TEMPO_US >> 16) & 0xff
   const tempoMid = (MIDI_TEMPO_US >> 8) & 0xff
   const tempoLow = MIDI_TEMPO_US & 0xff
@@ -76,30 +76,22 @@ export function makeMidiBuffer(): Buffer {
     0x2f,
     0x00,
   ])
-  const noteTrack = midiTrackChunk([
-    0x00,
-    0x90,
-    64,
-    MIDI_VELOCITY,
-    0x83,
-    0x60,
-    0x80,
-    64,
-    0,
-    0x00,
-    0x90,
-    60,
-    MIDI_VELOCITY,
-    0x83,
-    0x60,
-    0x80,
-    60,
-    0,
-    0x00,
-    0xff,
-    0x2f,
-    0x00,
-  ])
+  const noteEvents: number[] = []
+  for (const note of notes) {
+    noteEvents.push(
+      0x00,
+      0x90,
+      note,
+      MIDI_VELOCITY,
+      0x83,
+      0x60,
+      0x80,
+      note,
+      0,
+    )
+  }
+  noteEvents.push(0x00, 0xff, 0x2f, 0x00)
+  const noteTrack = midiTrackChunk(noteEvents)
   return Buffer.concat([midiHeader(1, 2), conductorTrack, noteTrack])
 }
 
