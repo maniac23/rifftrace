@@ -10,6 +10,12 @@ import {
   resolveStudioSelectionAtSource,
   type StudioSelection,
 } from '~/lib/studio-timeline'
+import { practiceAudioUrl } from '~/lib/practice-api'
+import {
+  createPracticeTransport,
+  type PracticeTransport,
+  type PracticeTransportView,
+} from '~/lib/practice-transport'
 import { PROJECT_STATUS, usePracticeStore } from '~/stores/practice'
 import StudioSourceAudio from './StudioSourceAudio.vue'
 
@@ -30,26 +36,93 @@ const isWideViewport = ref(
   typeof window === 'undefined' ? true : window.matchMedia(STUDIO_INSPECTOR_DOCK_QUERY).matches,
 )
 const selection = ref<StudioSelection | null>(null)
+const transportView = ref<PracticeTransportView | null>(null)
+const liveStatus = ref('')
+let transport: PracticeTransport | null = null
+let playbackFrame: number | null = null
 let wideQuery: MediaQueryList | null = null
 
 const project = computed<PracticeProject | null>(() => store.activeProject)
 const isInspectorOpen = computed(() => store.isStudioInspectorOpen === true)
 const activeError = computed(() => store.activeError?.message ?? 'The project could not be opened.')
-const liveStatus = computed(() => {
+
+function describeSelection(): string {
   if (!selection.value) return ''
   return `Selected ${formatStudioSelection(selection.value)} at Source Time ${formatStudioSourceClock(selection.value.sourceSeconds)}.`
-})
+}
+
+function announceSelection(): void {
+  liveStatus.value = describeSelection()
+}
+
+function cancelPlaybackFrame(): void {
+  if (playbackFrame === null || typeof cancelAnimationFrame === 'undefined') return
+  cancelAnimationFrame(playbackFrame)
+  playbackFrame = null
+}
+
+function syncSelectionFromTransport(): void {
+  const current = project.value
+  if (!current || !transport) return
+  const sourceSeconds = transport.tick()
+  selection.value = resolveStudioSelectionAtSource(current, sourceSeconds)
+}
+
+function playbackFrameStep(): void {
+  playbackFrame = null
+  if (!transport || transport.view.status !== 'ready' || transport.view.playback !== 'playing') {
+    return
+  }
+  syncSelectionFromTransport()
+  if (typeof requestAnimationFrame !== 'undefined') {
+    playbackFrame = requestAnimationFrame(playbackFrameStep)
+  }
+}
+
+function startPlaybackFrames(): void {
+  if (playbackFrame !== null || typeof requestAnimationFrame === 'undefined') return
+  playbackFrame = requestAnimationFrame(playbackFrameStep)
+}
+
+function disposeTransport(): void {
+  cancelPlaybackFrame()
+  transport?.dispose()
+  transport = null
+  transportView.value = null
+}
 
 watch(
   () => project.value?.id,
   () => {
+    disposeTransport()
     const current = project.value
     if (!current) {
       selection.value = null
+      liveStatus.value = ''
       return
     }
     const firstMeasure = current.importedTab.measures[0]
     selection.value = resolveStudioSelectionAtMeasure(current, firstMeasure?.index ?? 0)
+    announceSelection()
+    const controller = createPracticeTransport(
+      practiceAudioUrl(store.apiBase, current.id),
+      current.id,
+      {
+        durationSeconds: current.sourceAudio.durationSec,
+        startSeconds: 0,
+        onSnapshot: (snapshot) => {
+          if (transport !== controller) return
+          transportView.value = controller.view
+          if (snapshot.status === 'unavailable') {
+            cancelPlaybackFrame()
+            liveStatus.value = snapshot.message ?? 'Audio playback is unavailable in this browser.'
+          }
+        },
+      },
+    )
+    transport = controller
+    transportView.value = controller.view
+    void controller.initialize()
   },
   { immediate: true },
 )
@@ -61,22 +134,85 @@ watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
   }
 })
 
+async function seekTransport(sourceSeconds: number): Promise<void> {
+  const controller = transport
+  if (!controller) return
+  await controller.seek(sourceSeconds)
+  if (transport !== controller) return
+  transportView.value = controller.view
+  const current = project.value
+  if (current && controller.view.status !== 'unavailable') {
+    selection.value = resolveStudioSelectionAtSource(current, controller.view.sourceSeconds)
+  }
+  if (controller.view.status === 'ready' && controller.view.playback === 'playing') {
+    startPlaybackFrames()
+  } else {
+    cancelPlaybackFrame()
+  }
+  announceSelection()
+}
+
+function selectAndSeek(next: StudioSelection): void {
+  selection.value = next
+  announceSelection()
+  void seekTransport(next.sourceSeconds)
+}
+
 function handleWaveformSeek(sourceSeconds: number): void {
   const current = project.value
   if (!current) return
-  selection.value = resolveStudioSelectionAtSource(current, sourceSeconds)
+  selectAndSeek(resolveStudioSelectionAtSource(current, sourceSeconds))
 }
 
 function handleScoreBeatSelect(scoreBeat: number): void {
   const current = project.value
   if (!current) return
-  selection.value = resolveStudioSelectionAtScoreBeat(current, scoreBeat)
+  selectAndSeek(resolveStudioSelectionAtScoreBeat(current, scoreBeat))
 }
 
 function handleMeasureSelect(measureIndex: number): void {
   const current = project.value
   if (!current) return
-  selection.value = resolveStudioSelectionAtMeasure(current, measureIndex)
+  selectAndSeek(resolveStudioSelectionAtMeasure(current, measureIndex))
+}
+
+async function togglePlayback(): Promise<void> {
+  const controller = transport
+  const current = project.value
+  if (!controller) return
+  await controller.togglePlayback()
+  if (transport !== controller) return
+  transportView.value = controller.view
+  const view = controller.view
+  if (current && view.status === 'ready') {
+    if (view.playback === 'playing') {
+      selection.value = resolveStudioSelectionAtSource(current, view.sourceSeconds)
+      liveStatus.value = `Playing from Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
+      startPlaybackFrames()
+    } else {
+      cancelPlaybackFrame()
+      selection.value = resolveStudioSelectionAtSource(current, view.sourceSeconds)
+      liveStatus.value = `Paused at Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
+    }
+  } else if (view.status === 'unavailable') {
+    cancelPlaybackFrame()
+    liveStatus.value = view.message ?? 'Audio playback is unavailable in this browser.'
+  }
+}
+
+async function stopPlayback(): Promise<void> {
+  const controller = transport
+  const current = project.value
+  if (!controller) return
+  await controller.stop()
+  if (transport !== controller) return
+  transportView.value = controller.view
+  cancelPlaybackFrame()
+  const view = controller.view
+  if (current && view.status === 'ready') {
+    selection.value = resolveStudioSelectionAtSource(current, view.sourceSeconds)
+    liveStatus.value = `Stopped at Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
+  }
 }
 
 function focusInspectorToggle(): void {
@@ -128,11 +264,26 @@ function handleDrawerKeydown(event: KeyboardEvent): void {
   }
 }
 
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  if (target instanceof HTMLElement && target.isContentEditable) return true
+  return target.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]') !== null
+}
+
 function handleDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
-  if (isWideViewport.value || !isInspectorOpen.value) return
+  if (event.key === 'Escape') {
+    if (isWideViewport.value || !isInspectorOpen.value) return
+    event.preventDefault()
+    void closeInspector()
+    return
+  }
+  if (event.code !== 'Space' && event.key !== ' ') return
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (isTextEntryTarget(event.target)) return
+  if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
   event.preventDefault()
-  void closeInspector()
+  if (event.repeat) return
+  void togglePlayback()
 }
 
 function syncWideViewport(event: MediaQueryListEvent): void {
@@ -149,6 +300,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposeTransport()
   wideQuery?.removeEventListener('change', syncWideViewport)
   wideQuery = null
   if (typeof document !== 'undefined') {
@@ -169,11 +321,12 @@ onBeforeUnmount(() => {
         class="flex min-h-0 min-w-0 flex-1 overflow-hidden"
         :inert="!isWideViewport && isInspectorOpen ? true : undefined"
       >
-        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <StudioSourceAudio
             ref="sourceAudio"
             :project="project"
             :selection="selection"
+            :waveform-peaks="transportView?.waveformPeaks"
             :is-inspector-open="isInspectorOpen"
             @seek="handleWaveformSeek"
             @toggle-inspector="toggleInspector"
@@ -183,6 +336,19 @@ onBeforeUnmount(() => {
             :selection="selection"
             @select-beat="handleScoreBeatSelect"
             @select-measure="handleMeasureSelect"
+          />
+          <StudioTransportBar
+            v-if="transportView"
+            :status="transportView.status"
+            :playback="transportView.playback"
+            :source-seconds="selection.sourceSeconds"
+            :duration-seconds="transportView.durationSeconds"
+            :selection="selection"
+            :message="transportView.message"
+            :can-play="transportView.canPlay"
+            :can-stop="transportView.canStop"
+            @toggle-play="togglePlayback"
+            @stop="stopPlayback"
           />
         </div>
 

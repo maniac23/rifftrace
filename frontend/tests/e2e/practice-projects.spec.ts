@@ -405,7 +405,10 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(dock).not.toContainText('Verification Findings')
   await expect(dock).not.toContainText('Tab Synth')
   await expect(dock).not.toContainText('A/B')
-  await expect(page.getByRole('button', { name: /^(play|pause|record|mute|solo)\b/i })).toHaveCount(0)
+  await expect(commandBar.getByRole('button', { name: /^(play|pause|resume|record|mute|solo)\b/i })).toHaveCount(0)
+  await expect(page.getByTestId('studio-transport')).toBeVisible()
+  await expect(page.getByTestId('studio-transport-play')).toBeEnabled()
+  await expect(page.getByRole('button', { name: /^(record|mute|solo)\b/i })).toHaveCount(0)
   const dockBox = await dock.boundingBox()
   expect(dockBox).not.toBeNull()
   expect(Math.round(dockBox!.width)).toBe(360)
@@ -545,6 +548,150 @@ test('Studio Desk Inspector opens as a modal drawer below 1280px with Escape and
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await page.getByTestId('back-to-library').click()
+  await deleteProjectFromLibrary(page, projectName)
+})
+
+test('Studio Transport plays, pauses, resumes, stops, seeks, and responds to Space without backend writes', async ({
+  page,
+}) => {
+  const projectName = 'Studio Transport GP'
+  await openImportDialog(page, projectName, 30)
+  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('complex-gp8.gp'))
+  await page.getByTestId('import-preview-button').click()
+  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
+  await page.getByTestId('import-confirm-gp-review').check()
+  await page.getByTestId('import-commit-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeHidden()
+
+  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
+  await expect(page.getByTestId('studio-desk')).toBeVisible()
+  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+  const playButton = page.getByTestId('studio-transport-play')
+  const stopButton = page.getByTestId('studio-transport-stop')
+  const sourceTime = page.getByTestId('studio-source-time')
+  const transportTime = page.getByTestId('studio-transport-source-time')
+  const scoreSelection = page.getByTestId('studio-score-selection')
+  const transportScore = page.getByTestId('studio-transport-score-position')
+  const waveform = page.getByTestId('studio-waveform')
+  await expect(playButton).toBeEnabled()
+  await expect(playButton).toHaveAttribute('aria-label', 'Play')
+  await expect(sourceTime).toHaveText('0:00.00')
+  await expect(transportTime).toHaveText('0:00.00')
+  await expect(scoreSelection).toHaveText('Measure 1 · Beat 1')
+  await expect(transportScore).toHaveText('Measure 1 · Beat 1')
+  await expect(stopButton).toBeDisabled()
+
+  const mutations: string[] = []
+  page.on('request', (request) => {
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method())
+      && request.url().includes('/api/v2/projects/')
+    ) {
+      mutations.push(`${request.method()} ${request.url()}`)
+    }
+  })
+
+  await playButton.click()
+  await expect(playButton).toHaveAttribute('aria-label', 'Pause')
+  await expect(sourceTime).not.toHaveText('0:00.00')
+  await expect(transportTime).not.toHaveText('0:00.00')
+  await expect(scoreSelection).not.toHaveText('Measure 1 · Beat 1')
+  await expect.poll(async () => (await transportScore.textContent()) === (await scoreSelection.textContent())).toBe(true)
+  await expect(waveform).toHaveAttribute('aria-valuetext', /^0:\d\d\.\d\d Source Time/)
+  await expect(stopButton).toBeEnabled()
+
+  await playButton.click()
+  await expect(playButton).toHaveAttribute('aria-label', 'Resume')
+  const pausedTime = await sourceTime.textContent()
+  const pausedSelection = await scoreSelection.textContent()
+  await page.waitForTimeout(250)
+  await expect(sourceTime).toHaveText(pausedTime ?? '')
+  await expect(scoreSelection).toHaveText(pausedSelection ?? '')
+
+  await page.keyboard.press('Space')
+  await expect(playButton).toHaveAttribute('aria-label', 'Pause')
+  await page.keyboard.press('Space')
+  await expect(playButton).toHaveAttribute('aria-label', 'Resume')
+  const resumedPauseTime = await sourceTime.textContent()
+  expect(resumedPauseTime).not.toBe(pausedTime)
+
+  const waveformBox = await waveform.boundingBox()
+  expect(waveformBox).not.toBeNull()
+  await page.mouse.click(
+    waveformBox!.x + waveformBox!.width * 0.5,
+    waveformBox!.y + waveformBox!.height / 2,
+  )
+  await expect(sourceTime).toHaveText('0:15.00')
+  await expect(transportTime).toHaveText('0:15.00')
+  await expect(playButton).toHaveAttribute('aria-label', 'Resume')
+
+  await playButton.click()
+  await expect(playButton).toHaveAttribute('aria-label', 'Pause')
+  await expect.poll(async () => (await sourceTime.textContent()) ?? '').not.toBe('0:15.00')
+  const resumedFromSeek = await sourceTime.textContent()
+  expect(resumedFromSeek ?? '').not.toMatch(/^0:00\./)
+
+  await stopButton.click()
+  await expect(playButton).toHaveAttribute('aria-label', 'Play')
+  await expect(sourceTime).toHaveText('0:00.00')
+  await expect(transportTime).toHaveText('0:00.00')
+  await expect(scoreSelection).toHaveText('Measure 1 · Beat 1')
+  await expect(stopButton).toBeDisabled()
+
+  await page.getByTestId('command-bar-rename-project').click()
+  const renameInput = page.getByTestId('rename-input')
+  await expect(renameInput).toBeFocused()
+  await renameInput.press('End')
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(150)
+  await expect(playButton).toHaveAttribute('aria-label', 'Play')
+  await expect(sourceTime).toHaveText('0:00.00')
+  expect(await renameInput.inputValue()).toMatch(/ $/)
+  await page.getByTestId('rename-cancel').click()
+
+  expect(mutations).toEqual([])
+  await page.getByTestId('back-to-library').click()
+  await deleteProjectFromLibrary(page, projectName)
+})
+
+test('Studio Desk shows an unavailable-audio state without silent fallback or fake playhead movement', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'AudioWorkletNode', { configurable: true, value: undefined })
+  })
+  const projectName = 'Studio Unavailable Audio'
+  await openImportDialog(page, projectName)
+  await page.getByTestId('import-tab-input').setInputFiles(gpFixture('standard-gp7.gp'))
+  await page.getByTestId('import-preview-button').click()
+  await expect(page.getByTestId('import-gp-preview')).toBeVisible()
+  await page.getByTestId('import-confirm-gp-review').check()
+  await page.getByTestId('import-commit-button').click()
+  await expect(page.getByTestId('import-dialog')).toBeHidden()
+
+  await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
+  await expect(page.getByTestId('studio-desk')).toBeVisible()
+  await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+  const unavailable = page.getByTestId('studio-transport-unavailable')
+  await expect(unavailable).toBeVisible()
+  await expect(unavailable).toContainText('AudioWorklet is not supported in this browser.')
+  await expect(page.getByTestId('studio-transport-loading')).toHaveCount(0)
+  const playButton = page.getByTestId('studio-transport-play')
+  const stopButton = page.getByTestId('studio-transport-stop')
+  await expect(playButton).toBeDisabled()
+  await expect(stopButton).toBeDisabled()
+  await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
+  await expect(page.getByTestId('studio-waveform-playhead')).toBeVisible()
+  const playheadBefore = await page.getByTestId('studio-waveform-playhead').boundingBox()
+
+  await page.keyboard.press('Space')
+  await page.waitForTimeout(200)
+  await expect(page.getByTestId('studio-source-time')).toHaveText('0:00.00')
+  await expect(page.getByTestId('studio-transport-source-time')).toHaveText('0:00.00')
+  const playheadAfter = await page.getByTestId('studio-waveform-playhead').boundingBox()
+  expect(playheadAfter).toEqual(playheadBefore)
+
   await page.getByTestId('back-to-library').click()
   await deleteProjectFromLibrary(page, projectName)
 })

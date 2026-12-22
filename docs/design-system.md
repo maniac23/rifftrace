@@ -52,8 +52,8 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 **Studio Desk workspace (Practice Project Slice 1)**
 
 - **Command Bar** (top): project identity and file actions (back to Library, Rename project, Delete project). Theme switching remains available in the Library Command Bar and the Studio Inspector.
-- **Main column**: a compact **Source Audio** strip directly below the Command Bar carries the read-only Source Time waveform, Source Time readout, playhead, placeholder loop handles, Sync Map marker, and Inspector action. Below it, the **Score Surface** holds the read-only normalized Imported Tab score: active track tuning, written tempo, meter, unrolled measures, measure navigation, and the shared selection cursor/highlight.
-- **Right side**: collapsible **Inspector** exposing only the Slice 1 Sync shell with provisional alignment details and read-only selection data. No audio playback, transport engine, verification findings, checks/notes tabs, annotations, synth controls, mute/solo, or score editing controls ship in this slice.
+- **Main column**: a compact **Source Audio** strip directly below the Command Bar carries the read-only Source Time waveform, Source Time readout, playhead, placeholder loop handles, Sync Map marker, and Inspector action. Below it, the **Score Surface** holds the read-only normalized Imported Tab score: active track tuning, written tempo, meter, unrolled measures, measure navigation, and the shared selection cursor/highlight. A bottom-centred floating **Transport Bar** is the sole playback control surface: Play/Pause/Resume, Stop, current Source Time, and score-position readouts follow the same Source Time transport clock.
+- **Right side**: collapsible **Inspector** exposing only the Slice 1 Sync shell with provisional alignment details and read-only selection data. Speed controls, synthesis, verification findings, checks/notes tabs, annotations, synth controls, mute/solo, and score editing controls do not ship in this slice.
 
 **Viewport behavior**
 
@@ -61,7 +61,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 - `<1280px`: the Inspector is closed by default and opens as a modal overlay drawer with Escape dismissal and focus return to its toggle. The Library and Studio Desk remain usable without a blocking desktop-viewport gate.
 - Inspector open/collapsed state is session-only: it survives navigation while the app remains open and resets to the viewport default on reload.
 
-**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState`) and the Studio Desk (`StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioInspector`) with a minimal `CommandBar` built from `Button`, `IconButton`, and `Tooltip` plus `RenameProjectDialog` and `DeleteProjectDialog` for project file actions. The legacy editor controls described in the retired inventory remain inactive and are not rendered. Deferred Studio Desk slices—including playback/transport, Checks/Notes tabs, verification findings, Tab Synth, mute/solo, annotations, loop editing, Sync Map editing, and score editing—are intentionally absent from the current workspace.
+**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState`) and the Studio Desk (`StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, `StudioInspector`) with a minimal `CommandBar` built from `Button`, `IconButton`, and `Tooltip` plus `RenameProjectDialog` and `DeleteProjectDialog` for project file actions. The legacy editor controls described in the retired inventory remain inactive and are not rendered. Deferred Studio Desk slices—including speed controls, compatibility fallback playback, Checks/Notes tabs, verification findings, Tab Synth, mute/solo, annotations, loop editing, Sync Map editing, and score editing—are intentionally absent from the current workspace.
 
 ## 6. Token architecture
 
@@ -82,13 +82,13 @@ Rules:
 |---|---|---|
 | App shell | `AppShell`, `CommandBar` | |
 | Library | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState` | |
-| Studio Desk | `StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioInspector` | |
+| Studio Desk | `StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, `StudioInspector` | |
 | Feedback | `ErrorBanner` | `ConfirmDialog`, `Toast`, `Popover` |
 | Base controls | `Button`, `IconButton`, `NumberField`, `Tooltip`, `Icon` | `Select`, `Switch`, `Slider` |
 
 **Retired under ADR-0016:** `EditorView`, `TablatureViewport`, `WaveformPlayer`, `UndoRedoControls`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `QuantizationStatusBadge`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel`, `ExportMenu`, `UploadDropzone`.
 
-`LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management. `StudioDesk` composes `StudioSourceAudio`, `StudioScoreSurface`, and `StudioInspector` from normalized v2 Practice Project data. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns. Legacy editor components remain in the tree as retired code until removed under ADR-0016.
+`LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management. `StudioDesk` composes `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, and `StudioInspector` from normalized v2 Practice Project data. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns. Legacy editor components remain in the tree as retired code until removed under ADR-0016.
 
 ## 8. Accessibility baseline
 

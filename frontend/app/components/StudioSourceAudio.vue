@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import WaveSurfer from 'wavesurfer.js'
 import { AudioLines, PanelRight, PanelRightClose, Pin } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { practiceAudioUrl } from '~/lib/practice-api'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import {
   formatStudioSelection,
@@ -11,12 +9,12 @@ import {
   type StudioSelection,
 } from '~/lib/studio-timeline'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
-import { usePracticeStore } from '~/stores/practice'
 
 const props = defineProps<{
   project: PracticeProject
   selection: StudioSelection
   isInspectorOpen: boolean
+  waveformPeaks?: readonly number[]
 }>()
 
 const emit = defineEmits<{
@@ -25,19 +23,26 @@ const emit = defineEmits<{
 }>()
 
 const MAX_PERCENT = 100
-const WAVEFORM_BAR_WIDTH = 2
-const WAVEFORM_HEIGHT = 48
 const KEY_SEEK_STEP_SECONDS = 0.25
+const BAR_PITCH_PIXELS = 4
+const BAR_WIDTH_PIXELS = 2
+const MIN_BAR_HEIGHT_PIXELS = 2
+const WAVEFORM_HEIGHT_PIXELS = 48
+const MAX_DEVICE_PIXEL_RATIO = 2
+const CENTER_DIVISOR = 2
+const BAR_WIDTH_DIVISOR = 2
+const WAVEFORM_VERTICAL_PADDING_PIXELS = 8
+const EMPTY_WAVEFORM_ALPHA = 0.45
+const FLAT_LINE_HEIGHT_PIXELS = 2
+const BAR_CENTER_OFFSET = 0.5
 
-const store = usePracticeStore()
 const waveHost = ref<HTMLElement | null>(null)
+const waveCanvas = ref<HTMLCanvasElement | null>(null)
 const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
-const isWaveformReady = ref(false)
-const waveformError = ref('')
 
-let wavesurfer: WaveSurfer | null = null
 let stopThemeObserver: (() => void) | null = null
-let loadToken = 0
+let resizeObserver: ResizeObserver | null = null
+let drawFrame: number | null = null
 
 const duration = computed(() => Math.max(0, props.project.sourceAudio.durationSec))
 const anchorCount = computed(() => props.project.alignment.anchors.length)
@@ -65,66 +70,64 @@ const anchorMarkers = computed(() => {
   }))
 })
 
-function destroyWaveform(): void {
-  loadToken += 1
-  isWaveformReady.value = false
-  if (wavesurfer) {
-    try {
-      wavesurfer.destroy()
-    } catch {
-      // Teardown of a half-loaded waveform is harmless.
-    }
-    wavesurfer = null
-  }
+function scheduleDraw(): void {
+  if (typeof requestAnimationFrame === 'undefined') return
+  if (drawFrame !== null) cancelAnimationFrame(drawFrame)
+  drawFrame = requestAnimationFrame(() => {
+    drawFrame = null
+    drawWaveform()
+  })
 }
 
-function syncWaveformPosition(): void {
-  if (!wavesurfer || !isWaveformReady.value) return
-  void Promise.resolve(wavesurfer.setTime(props.selection.sourceSeconds)).catch(() => {})
-}
-
-function createWaveform(): void {
-  destroyWaveform()
+function drawWaveform(): void {
+  const canvas = waveCanvas.value
   const host = waveHost.value
-  if (!host) return
-  const token = loadToken
-  waveformError.value = ''
-  const waveColor = readCssToken('--rt-border-strong')
-  const progressColor = readCssToken('--rt-accent')
-  if (!waveColor || !progressColor) {
-    waveformError.value = 'The source waveform theme colors are unavailable. Source Time selection is still available.'
+  if (!canvas || !host) return
+  const width = Math.max(1, Math.round(host.clientWidth))
+  const height = Math.max(1, Math.round(host.clientHeight || WAVEFORM_HEIGHT_PIXELS))
+  const ratio = Math.min(MAX_DEVICE_PIXEL_RATIO, window.devicePixelRatio || 1)
+  const pixelWidth = Math.round(width * ratio)
+  const pixelHeight = Math.round(height * ratio)
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth
+    canvas.height = pixelHeight
+  }
+  const context = canvas.getContext('2d')
+  if (!context) return
+  context.setTransform(ratio, 0, 0, ratio, 0, 0)
+  context.clearRect(0, 0, width, height)
+
+  const idleColor = readCssToken('--rt-border-strong') || '#777777'
+  const playedColor = readCssToken('--rt-accent') || '#ffffff'
+  const peaks = props.waveformPeaks ?? []
+  const barCount = Math.max(1, Math.floor(width / BAR_PITCH_PIXELS))
+  const centerY = height / CENTER_DIVISOR
+  const maxBarHeight = Math.max(
+    MIN_BAR_HEIGHT_PIXELS,
+    height - WAVEFORM_VERTICAL_PADDING_PIXELS,
+  )
+  const playedFraction = duration.value > 0 ? props.selection.sourceSeconds / duration.value : 0
+
+  if (peaks.length === 0) {
+    context.fillStyle = idleColor
+    context.globalAlpha = EMPTY_WAVEFORM_ALPHA
+    context.fillRect(0, centerY - 1, width, FLAT_LINE_HEIGHT_PIXELS)
+    context.globalAlpha = 1
     return
   }
-  try {
-    wavesurfer = WaveSurfer.create({
-      container: host,
-      height: WAVEFORM_HEIGHT,
-      waveColor,
-      progressColor,
-      cursorColor: 'transparent',
-      cursorWidth: 0,
-      barWidth: WAVEFORM_BAR_WIDTH,
-      barGap: WAVEFORM_BAR_WIDTH,
-      barRadius: 1,
-      normalize: true,
-      interact: false,
-      dragToSeek: false,
-      hideScrollbar: true,
-      url: practiceAudioUrl(store.apiBase, props.project.id),
-    })
-    wavesurfer.on('ready', () => {
-      if (token !== loadToken) return
-      isWaveformReady.value = true
-      waveformError.value = ''
-      syncWaveformPosition()
-    })
-    wavesurfer.on('error', () => {
-      if (token !== loadToken) return
-      isWaveformReady.value = false
-      waveformError.value = 'The source waveform could not be loaded. Source Time selection is still available.'
-    })
-  } catch {
-    waveformError.value = 'The source waveform could not be initialized. Source Time selection is still available.'
+
+  for (let bar = 0; bar < barCount; bar += 1) {
+    const start = Math.floor((bar / barCount) * peaks.length)
+    const end = Math.max(start + 1, Math.ceil(((bar + 1) / barCount) * peaks.length))
+    let peak = 0
+    for (let index = start; index < end && index < peaks.length; index += 1) {
+      const sample = peaks[index]
+      if (sample !== undefined && sample > peak) peak = sample
+    }
+    const barHeight = Math.max(MIN_BAR_HEIGHT_PIXELS, peak * maxBarHeight)
+    const x = bar * BAR_PITCH_PIXELS
+    context.fillStyle = (bar + BAR_CENTER_OFFSET) / barCount <= playedFraction ? playedColor : idleColor
+    context.fillRect(x, centerY - barHeight / BAR_WIDTH_DIVISOR, BAR_WIDTH_PIXELS, barHeight)
   }
 }
 
@@ -182,22 +185,38 @@ defineExpose({ focusInspectorToggle })
 
 watch(
   () => props.selection.sourceSeconds,
-  () => syncWaveformPosition(),
+  () => scheduleDraw(),
+)
+watch(
+  () => props.waveformPeaks,
+  () => {
+    void nextTick(scheduleDraw)
+  },
+  { deep: false },
 )
 watch(
   () => props.project.id,
-  () => createWaveform(),
+  () => {
+    void nextTick(scheduleDraw)
+  },
 )
 
 onMounted(() => {
-  createWaveform()
-  stopThemeObserver = observeThemeChange(() => createWaveform())
+  scheduleDraw()
+  stopThemeObserver = observeThemeChange(() => scheduleDraw())
+  if (typeof ResizeObserver !== 'undefined' && waveHost.value) {
+    resizeObserver = new ResizeObserver(() => scheduleDraw())
+    resizeObserver.observe(waveHost.value)
+  }
 })
 
 onBeforeUnmount(() => {
   stopThemeObserver?.()
   stopThemeObserver = null
-  destroyWaveform()
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  if (drawFrame !== null) cancelAnimationFrame(drawFrame)
+  drawFrame = null
 })
 </script>
 
@@ -274,7 +293,9 @@ onBeforeUnmount(() => {
         @click="handlePointerSeek"
         @keydown="handleKeydown"
       >
-        <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true" />
+        <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
+          <canvas ref="waveCanvas" class="block h-full w-full" />
+        </div>
 
         <span
           class="pointer-events-none absolute inset-y-1.5 left-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
@@ -308,10 +329,7 @@ onBeforeUnmount(() => {
           Click the waveform or use Left/Right to seek the shared selection.
           <span class="sr-only">Loop Region handles are placeholders in this workspace.</span>
         </p>
-        <p v-if="waveformError" class="text-flag-out-text" role="status">
-          {{ waveformError }}
-        </p>
-        <p v-else class="rt-numeric">Selected beat: {{ formatStudioSelection(selection) }}</p>
+        <p class="rt-numeric">Selected beat: {{ formatStudioSelection(selection) }}</p>
       </div>
     </div>
   </section>
