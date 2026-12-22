@@ -47,7 +47,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
 **Project landing view**
 
-- **Project List** + **Upload Dropzone**, separate from the Editor.
+- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI creation, separate from the later Studio Desk workspace.
 
 **Editor workspace**
 
@@ -81,14 +81,13 @@ Rules:
 | Group | Implemented | Planned |
 |---|---|---|
 | App shell | `AppShell`, `CommandBar` | |
-| Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `ProjectLanding`, `UploadDropzone`, `EmptyState` | |
-| Editor | `TablatureViewport`, `WaveformPlayer`, `UndoRedoControls`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary` | |
-| Musical controls | `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel` | `CommandBarMusical` |
-| Export | `ExportMenu` | |
-| Feedback | `ErrorBanner`, `Tooltip` | `ConfirmDialog`, `Toast`, `Popover` |
-| Base controls | `Button`, `IconButton`, `NumberField` | `Select`, `Switch`, `Slider` |
+| Project landing | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `ProjectLanding`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState` | |
+| Feedback | `ErrorBanner` | `ConfirmDialog`, `Toast`, `Popover` |
+| Base controls | `Button`, `IconButton`, `NumberField`, `Tooltip`, `Icon` | `Select`, `Switch`, `Slider` |
 
-`TablatureViewport` renders alphaTab and owns the synthesized playback clock; `WaveformPlayer` wraps wavesurfer.js at 1× as a muted-corrected mirror with independent Source Audio mute. `TransportControls` drives the shared transport from the Command Bar and mirrors loop state, current time, and bar/beat. `UndoRedoControls` exposes the session-only Undo History, restores Project state through the validated full-Project PUT endpoint, and surfaces restore failures inline without changing the visible Project. `FlagSummary` renders per-type counts in the Inspector and the ≥1536px Command Bar; origin copy follows `docs/data-model.md` §4.7. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns.
+**Retired under ADR-0016:** `EditorView`, `TablatureViewport`, `WaveformPlayer`, `UndoRedoControls`, `TransportControls`, `InspectorPanel`, `NoteList`, `NoteRow`, `NoteEditor`, `PositionControl`, `FlagBadge`, `FlagSummary`, `TempoControl`, `TimeSignatureControl`, `QuantizationControl`, `QuantizationMenu`, `QuantizationStatusBadge`, `TuningPicker`, `CustomTuningDialog`, `AnalysisSettingsPanel`, `ExportMenu`, `UploadDropzone`.
+
+`LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management; `ProjectLanding` is the minimal v2 landing. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns. Legacy editor components remain in the tree as retired code until removed under ADR-0016.
 
 ## 8. Accessibility baseline
 

@@ -66,6 +66,22 @@ def inventory_names(section_seven: str) -> tuple[set[str], set[str]]:
     return implemented, planned
 
 
+def retired_names(section_seven: str) -> set[str]:
+    marker = "**Retired under ADR-0016:**"
+    start = section_seven.find(marker)
+    if start == -1:
+        return set()
+    tail = section_seven[start + len(marker) :]
+    paragraph = tail.split("\n\n", 1)[0]
+    return set(re.findall(r"`([^`]+)`", paragraph))
+
+
+def component_files() -> set[str]:
+    names = {path.stem for path in COMPONENTS.glob("*.vue")}
+    names.update(path.stem for path in BASE_COMPONENTS.glob("*.vue"))
+    return names
+
+
 def component_exists(name: str) -> bool:
     return (COMPONENTS / f"{name}.vue").exists() or (BASE_COMPONENTS / f"{name}.vue").exists()
 
@@ -85,6 +101,7 @@ def main() -> int:
             )
 
     implemented, planned = inventory_names(section_seven)
+    retired = retired_names(section_seven)
     for name in sorted(implemented):
         if not component_exists(name):
             errors.append(
@@ -96,6 +113,22 @@ def main() -> int:
             errors.append(
                 f"{DESIGN_SYSTEM.relative_to(ROOT)} §7 lists `{name}` as Planned, "
                 "but its component file exists; move it to Implemented."
+            )
+    for name in sorted(retired):
+        if not component_exists(name):
+            errors.append(
+                f"{DESIGN_SYSTEM.relative_to(ROOT)} §7 lists `{name}` as retired, "
+                "but no matching component file exists."
+            )
+    for name in sorted(implemented & retired):
+        errors.append(
+            f"{DESIGN_SYSTEM.relative_to(ROOT)} §7 lists `{name}` as both Implemented and retired."
+        )
+    for name in sorted(component_files()):
+        if name not in implemented and name not in planned and name not in retired:
+            errors.append(
+                f"Component `{name}` exists but is not listed in {DESIGN_SYSTEM.relative_to(ROOT)} "
+                "§7 as Implemented, Planned, or retired."
             )
 
     if errors:
