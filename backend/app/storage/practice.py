@@ -329,6 +329,11 @@ class PracticeProjectStore:
                     f"found {project.alignment.anchorRevision}."
                 ],
             )
+        if alignment.anchorRevision < expected_anchor_revision:
+            raise ApiError(
+                "VALIDATION_ERROR",
+                details=[f"alignment.anchorRevision must be at least {expected_anchor_revision}."],
+            )
         next_revision = max(alignment.anchorRevision, expected_anchor_revision + 1)
         updated_alignment = alignment.model_copy(update={"anchorRevision": next_revision})
         updated = project.model_copy(

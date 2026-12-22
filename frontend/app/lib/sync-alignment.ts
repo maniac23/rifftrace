@@ -392,7 +392,8 @@ export function performedTempoAtBeat(
   }
 }
 
-function formatBpm(value: number): string {
+export function formatBpm(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '—'
   return value.toFixed(1).replace(/\.0$/, '')
 }
 

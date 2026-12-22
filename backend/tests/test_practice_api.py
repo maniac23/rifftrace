@@ -764,6 +764,42 @@ def test_alignment_update_round_trip_validation_and_conflicts(
     }
     assert reset_body["updatedAt"] != saved_body["updatedAt"]
 
+    regressed = client.put(
+        url,
+        json={
+            "expectedAnchorRevision": 2,
+            "alignment": {
+                "anchorRevision": 1,
+                "tempoScale": {"numerator": 1, "denominator": 1},
+                "anchors": [],
+            },
+        },
+    )
+    assert regressed.status_code == 422
+    assert regressed.json()["error"]["code"] == "VALIDATION_ERROR"
+    current = client.get(f"/api/v2/projects/{project_id}").json()["alignment"]
+    assert current == reset_body["alignment"]
+
+    patched = client.patch(
+        url,
+        json={
+            "expectedAnchorRevision": 2,
+            "alignment": {
+                "anchorRevision": 3,
+                "tempoScale": {"numerator": 1, "denominator": 1},
+                "anchors": [
+                    {
+                        "scoreBeat": {"numerator": 0, "denominator": 1},
+                        "sourceSeconds": 0.5,
+                    }
+                ],
+            },
+        },
+    )
+    assert patched.status_code == 200
+    assert patched.json()["alignment"]["anchorRevision"] == 3
+    assert len(patched.json()["alignment"]["anchors"]) == 1
+
 
 def test_default_data_dir_uses_os_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr("app.main.sys.platform", "linux")

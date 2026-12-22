@@ -324,24 +324,18 @@ onBeforeUnmount(() => {
           @update:open="isSyncPopoverOpen = $event"
         >
           <template #trigger>
-            <button
-              type="button"
-              class="inline-flex cursor-pointer items-center rounded-[var(--rt-radius-pill)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            <Button
+              variant="secondary"
+              size="sm"
               :aria-label="`Sync Map controls: ${anchorSummary}, revision ${project.alignment.anchorRevision}`"
               :aria-expanded="isSyncPopoverOpen"
               data-testid="studio-sync-popover-trigger"
             >
-              <span
-                class="inline-flex items-center gap-1.5 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-1 text-[11px] text-text-secondary transition-colors hover:border-border-strong hover:bg-surface-raised"
-                data-testid="studio-sync-marker"
-              >
-                <Icon :icon="Pin" :size="16" class="text-text-muted" />
-                <span class="rt-numeric">
-                  Sync Map r{{ project.alignment.anchorRevision }} ·
-                  {{ anchorSummary }}
-                </span>
+              <Icon :icon="Pin" :size="16" class="text-text-muted" />
+              <span class="rt-numeric" data-testid="studio-sync-marker">
+                Sync Map r{{ project.alignment.anchorRevision }} · {{ anchorSummary }}
               </span>
-            </button>
+            </Button>
           </template>
           <StudioSyncControls :project="project" :selection="selection" context="popover" />
         </Popover>
@@ -361,43 +355,44 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="mt-2.5">
-      <div
-        class="relative h-14 w-full overflow-hidden rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken focus-visible:border-accent"
-        :class="store.isSyncMode ? 'cursor-crosshair' : 'cursor-pointer'"
-        role="slider"
-        tabindex="0"
-        aria-label="Source Time waveform"
-        aria-orientation="horizontal"
-        :aria-valuemin="0"
-        :aria-valuemax="duration"
-        :aria-valuenow="selection.sourceSeconds"
-        :aria-valuetext="waveformValueText"
-        data-testid="studio-waveform"
-        @click="handlePointerSeek"
-        @keydown="handleKeydown"
-      >
-        <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
-          <canvas ref="waveCanvas" class="block h-full w-full" />
-        </div>
+      <div class="relative">
+        <div
+          class="relative h-14 w-full overflow-hidden rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          :class="store.isSyncMode ? 'cursor-crosshair' : 'cursor-pointer'"
+          role="slider"
+          tabindex="0"
+          aria-label="Source Time waveform"
+          aria-orientation="horizontal"
+          :aria-valuemin="0"
+          :aria-valuemax="duration"
+          :aria-valuenow="selection.sourceSeconds"
+          :aria-valuetext="waveformValueText"
+          data-testid="studio-waveform"
+          @click="handlePointerSeek"
+          @keydown="handleKeydown"
+        >
+          <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
+            <canvas ref="waveCanvas" class="block h-full w-full" />
+          </div>
 
-        <span
-          class="pointer-events-none absolute inset-y-1.5 left-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
-          aria-hidden="true"
-          data-testid="studio-loop-handle-start"
-        />
-        <span
-          class="pointer-events-none absolute inset-y-1.5 right-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
-          aria-hidden="true"
-          data-testid="studio-loop-handle-end"
-        />
+          <span
+            class="pointer-events-none absolute inset-y-1.5 left-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
+            aria-hidden="true"
+            data-testid="studio-loop-handle-start"
+          />
+          <span
+            class="pointer-events-none absolute inset-y-1.5 right-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
+            aria-hidden="true"
+            data-testid="studio-loop-handle-end"
+          />
+        </div>
 
         <div class="pointer-events-none absolute inset-x-1 inset-y-0">
           <button
             v-for="marker in anchorMarkers"
             :key="marker.key"
             type="button"
-            tabindex="0"
-            class="group pointer-events-auto absolute inset-y-0 w-3 -translate-x-1/2 cursor-pointer bg-transparent p-0 focus-visible:outline-none"
+            class="group pointer-events-auto absolute inset-y-0 w-6 -translate-x-1/2 cursor-pointer rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             :style="{ left: `${marker.leftPercent}%` }"
             :aria-label="marker.label"
             data-testid="studio-sync-anchor-marker"

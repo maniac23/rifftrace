@@ -162,8 +162,7 @@ watch(
   () => {
     const current = project.value
     if (!current || !selection.value) return
-    selection.value = resolveStudioSelectionAtScoreBeat(current, selection.value.scoreBeat)
-    announceSelection()
+    selectAndSeek(resolveStudioSelectionAtScoreBeat(current, selection.value.scoreBeat))
   },
   { deep: true },
 )

@@ -7,6 +7,7 @@ import { ERROR_CODES } from '~/lib/constants'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import {
   alignmentWarnings,
+  formatBpm,
   OFFSET_NUDGES,
   performedTempoAtBeat,
   TEMPO_SCALE_NUDGES,
@@ -96,11 +97,6 @@ const saveErrorMessage = computed(() => {
 const canReset = computed(() => hasAnchor.value || store.isAlignmentDirty)
 const isNudgeDisabled = computed(() => !hasAnchor.value || store.isSavingAlignment)
 
-function formatBpm(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return '—'
-  return value.toFixed(1).replace(/\.?0+$/, '')
-}
-
 function toggleSyncMode(): void {
   store.toggleSyncMode()
 }
@@ -154,7 +150,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
           class="rounded-[var(--rt-radius-pill)] border px-2 py-0.5 text-[11px]"
           :class="
             store.isAlignmentDirty
-              ? 'border-flag-low-base bg-flag-low-subtle text-flag-low-text'
+              ? 'border-border-default bg-surface-raised text-text-secondary'
               : 'border-border-subtle text-text-muted'
           "
           :data-testid="testIds.control('dirty')"
@@ -316,14 +312,14 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 
     <div v-if="warnings.length > 0" class="mt-3" role="status">
       <div
-        class="rounded-[var(--rt-radius-sm)] border border-flag-low-base bg-flag-low-subtle px-2.5 py-2 text-flag-low-text"
+        class="rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 py-2 text-text-primary"
         :data-testid="testIds.control('warnings')"
       >
         <p class="flex items-center gap-1.5 text-[11px] font-semibold">
-          <Icon :icon="AlertTriangle" :size="16" />
+          <Icon :icon="AlertTriangle" :size="16" class="text-text-secondary" />
           Alignment warnings
         </p>
-        <ul class="mt-1 list-disc space-y-1 pl-4 text-[11px] leading-relaxed">
+        <ul class="mt-1 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-text-secondary">
           <li v-for="warning in warnings" :key="warning.code">{{ warning.message }}</li>
         </ul>
       </div>

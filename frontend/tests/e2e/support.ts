@@ -148,6 +148,23 @@ export async function openStudioProject(page: Page, projectName: string): Promis
   await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
 }
 
+export async function importAndOpenStudioProject(
+  page: Page,
+  name: string,
+  fixtureName: string,
+  audioDurationSeconds: number = DEFAULT_AUDIO_DURATION_SECONDS,
+): Promise<string> {
+  await importGuitarProProject(page, name, fixtureName, audioDurationSeconds)
+  const projectId = await page
+    .locator('[data-project-id]')
+    .filter({ hasText: name })
+    .first()
+    .getAttribute('data-project-id')
+  if (!projectId) throw new Error(`Missing project ID for ${name}`)
+  await openStudioProject(page, name)
+  return projectId
+}
+
 export async function selectPlaybackSpeed(
   page: Page,
   value: keyof typeof PLAYBACK_SPEED_LABELS,

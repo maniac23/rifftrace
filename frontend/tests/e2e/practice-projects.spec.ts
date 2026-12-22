@@ -7,6 +7,7 @@ import {
   BACKEND_URL,
   deleteProjectFromLibrary,
   gpFixture,
+  importAndOpenStudioProject,
   importGuitarProProject,
   makeMidiBuffer,
   makeWavBuffer,
@@ -833,13 +834,9 @@ test('Studio Sync pins via playhead and Sync-mode waveform click, nudges, warns 
   page,
 }) => {
   const projectName = 'Studio Sync Manual GP'
-  await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
-  const card = page.locator('[data-project-id]').filter({ hasText: projectName }).first()
-  const projectId = await card.getAttribute('data-project-id')
-  expect(projectId).toBeTruthy()
-  await openStudioProject(page, projectName)
+  const projectId = await importAndOpenStudioProject(page, projectName, 'complex-gp8.gp', 30)
   const initialProjectResponse = await page.request.get(
-    `${BACKEND_URL}/api/v2/projects/${projectId ?? ''}`,
+    `${BACKEND_URL}/api/v2/projects/${projectId}`,
   )
   expect(initialProjectResponse.ok()).toBe(true)
   const initialProject = (await initialProjectResponse.json()) as {
@@ -925,6 +922,9 @@ test('Studio Sync pins via playhead and Sync-mode waveform click, nudges, warns 
   await offsetPlus10.click()
   await expect(revision).toContainText('Revision 4')
   await expect.poll(() => readStudioSourceSeconds(page)).toBeCloseTo(laterMeasureTarget, 2)
+  await expect
+    .poll(async () => (await page.getByTestId('studio-transport-source-time').textContent())?.trim())
+    .toBe((await sourceTime.textContent())?.trim())
 
   await page.getByTestId('studio-measure-3').click()
   const anchorSourceText = await sourceTime.textContent()
@@ -959,7 +959,7 @@ test('Studio Sync pins via playhead and Sync-mode waveform click, nudges, warns 
   await expect(state).toHaveText('Pinned')
   await expect(revision).toContainText('Revision 5')
   const savedResponse = await page.request.get(
-    `${BACKEND_URL}/api/v2/projects/${projectId ?? ''}`,
+    `${BACKEND_URL}/api/v2/projects/${projectId}`,
   )
   expect(savedResponse.ok()).toBe(true)
   const savedProject = (await savedResponse.json()) as {
@@ -1022,11 +1022,7 @@ test('Studio Sync recovers from failed save retries and stale alignment conflict
   page,
 }) => {
   const projectName = 'Studio Sync Conflict GP'
-  await importGuitarProProject(page, projectName, 'complex-gp8.gp', 30)
-  const card = page.locator('[data-project-id]').filter({ hasText: projectName }).first()
-  const projectId = await card.getAttribute('data-project-id')
-  expect(projectId).toBeTruthy()
-  await openStudioProject(page, projectName)
+  const projectId = await importAndOpenStudioProject(page, projectName, 'complex-gp8.gp', 30)
 
   const state = page.getByTestId('studio-sync-state')
   const dirty = page.getByTestId('studio-sync-dirty')
@@ -1075,7 +1071,7 @@ test('Studio Sync recovers from failed save retries and stale alignment conflict
   await expect(revision).toContainText('Revision 2')
 
   const externalUpdate = await page.request.put(
-    `${BACKEND_URL}/api/v2/projects/${projectId ?? ''}/alignment`,
+    `${BACKEND_URL}/api/v2/projects/${projectId}/alignment`,
     {
       data: {
         expectedAnchorRevision: 1,
@@ -1111,7 +1107,7 @@ test('Studio Sync recovers from failed save retries and stale alignment conflict
   await expect(revision).toContainText('Revision 3')
 
   const persistedResponse = await page.request.get(
-    `${BACKEND_URL}/api/v2/projects/${projectId ?? ''}`,
+    `${BACKEND_URL}/api/v2/projects/${projectId}`,
   )
   expect(persistedResponse.ok()).toBe(true)
   const persistedProject = (await persistedResponse.json()) as {
