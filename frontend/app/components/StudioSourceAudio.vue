@@ -29,8 +29,7 @@ const BAR_WIDTH_PIXELS = 2
 const MIN_BAR_HEIGHT_PIXELS = 2
 const WAVEFORM_HEIGHT_PIXELS = 48
 const MAX_DEVICE_PIXEL_RATIO = 2
-const CENTER_DIVISOR = 2
-const BAR_WIDTH_DIVISOR = 2
+const HALF_FACTOR = 2
 const WAVEFORM_VERTICAL_PADDING_PIXELS = 8
 const EMPTY_WAVEFORM_ALPHA = 0.45
 const FLAT_LINE_HEIGHT_PIXELS = 2
@@ -39,6 +38,7 @@ const BAR_CENTER_OFFSET = 0.5
 const waveHost = ref<HTMLElement | null>(null)
 const waveCanvas = ref<HTMLCanvasElement | null>(null)
 const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
+const waveformError = ref('')
 
 let stopThemeObserver: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -97,11 +97,17 @@ function drawWaveform(): void {
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
 
-  const idleColor = readCssToken('--rt-border-strong') || '#777777'
-  const playedColor = readCssToken('--rt-accent') || '#ffffff'
+  const idleColor = readCssToken('--rt-border-strong')
+  const playedColor = readCssToken('--rt-accent')
+  if (!idleColor || !playedColor) {
+    waveformError.value =
+      'The source waveform theme colors are unavailable. Source Time selection is still available.'
+    return
+  }
+  waveformError.value = ''
   const peaks = props.waveformPeaks ?? []
   const barCount = Math.max(1, Math.floor(width / BAR_PITCH_PIXELS))
-  const centerY = height / CENTER_DIVISOR
+  const centerY = height / HALF_FACTOR
   const maxBarHeight = Math.max(
     MIN_BAR_HEIGHT_PIXELS,
     height - WAVEFORM_VERTICAL_PADDING_PIXELS,
@@ -127,7 +133,7 @@ function drawWaveform(): void {
     const barHeight = Math.max(MIN_BAR_HEIGHT_PIXELS, peak * maxBarHeight)
     const x = bar * BAR_PITCH_PIXELS
     context.fillStyle = (bar + BAR_CENTER_OFFSET) / barCount <= playedFraction ? playedColor : idleColor
-    context.fillRect(x, centerY - barHeight / BAR_WIDTH_DIVISOR, BAR_WIDTH_PIXELS, barHeight)
+    context.fillRect(x, centerY - barHeight / HALF_FACTOR, BAR_WIDTH_PIXELS, barHeight)
   }
 }
 
@@ -329,7 +335,10 @@ onBeforeUnmount(() => {
           Click the waveform or use Left/Right to seek the shared selection.
           <span class="sr-only">Loop Region handles are placeholders in this workspace.</span>
         </p>
-        <p class="rt-numeric">Selected beat: {{ formatStudioSelection(selection) }}</p>
+        <p v-if="waveformError" class="text-flag-out-text" role="status">
+          {{ waveformError }}
+        </p>
+        <p v-else class="rt-numeric">Selected beat: {{ formatStudioSelection(selection) }}</p>
       </div>
     </div>
   </section>

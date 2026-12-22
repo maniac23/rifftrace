@@ -45,8 +45,6 @@ export interface PracticeTransportView {
   canStop: boolean
 }
 
-export const PRACTICE_TRANSPORT_LEAD_SECONDS = 0.02
-
 /**
  * Source Time is the only practice clock. Output latency is removed so the
  * waveform playhead, time readout and score cursor describe audible sound.
@@ -96,12 +94,9 @@ export class PracticeTransport {
   }
 
   get view(): PracticeTransportView {
+    const snapshot = this.snapshot()
     return {
-      status: this.status,
-      playback: this.playback,
-      sourceSeconds: this.sourceSeconds,
-      durationSeconds: this.durationSeconds,
-      message: this.message,
+      ...snapshot,
       waveformPeaks: this.waveformPeaks,
       canPlay: this.status === 'ready' && this.durationSeconds > 0,
       canStop: this.status === 'ready'
@@ -156,6 +151,7 @@ export class PracticeTransport {
       if (this.disposed || !this.engine) return
       this.playback = 'playing'
       this.syncFromEngine()
+      this.emit()
     } catch (error) {
       this.fail(error)
     }
@@ -270,14 +266,18 @@ export class PracticeTransport {
     this.emit()
   }
 
-  private emit(): void {
-    this.onSnapshot?.({
+  private snapshot(): PracticeTransportSnapshot {
+    return {
       status: this.status,
       playback: this.playback,
       sourceSeconds: this.sourceSeconds,
       durationSeconds: this.durationSeconds,
       message: this.message,
-    })
+    }
+  }
+
+  private emit(): void {
+    this.onSnapshot?.(this.snapshot())
   }
 }
 

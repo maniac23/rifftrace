@@ -81,15 +81,8 @@ export async function createSignalsmithEngine(
     throw new Error(`Audio processing could not start. ${errorMessage(error)}`, { cause: error })
   }
 
-  // Pocket EQ extension point: three biquads belong after the stretch stage and
-  // before source gain. Slice 1 leaves the bypassed direct path in place.
-  const highPass = context.createBiquadFilter()
-  const peaking = context.createBiquadFilter()
-  const lowPass = context.createBiquadFilter()
-  const pocketEqFilters = [highPass, peaking, lowPass]
-  highPass.type = 'highpass'
-  peaking.type = 'peaking'
-  lowPass.type = 'lowpass'
+  // Slice 1 connects the stretched signal directly to source gain. A future
+  // Pocket EQ chain can be inserted on this edge without changing transport.
   stretchNode.connect(sourceGain)
   sourceGain.connect(limiterNode)
   limiterNode.connect(context.destination)
@@ -176,7 +169,7 @@ export async function createSignalsmithEngine(
     if (context.state !== 'running') await context.resume()
   }
 
-  const wire: PracticeTransportEngine = {
+  const engine: PracticeTransportEngine = {
     waveformPeaks: Array.from(peaks),
     async start(positionSeconds: number): Promise<void> {
       await ensureContextRunning()
@@ -277,7 +270,7 @@ export async function createSignalsmithEngine(
   }
 
   function disconnectGraph(): void {
-    for (const node of [stretchNode, ...pocketEqFilters, sourceGain, limiterNode]) {
+    for (const node of [stretchNode, sourceGain, limiterNode]) {
       try {
         node.disconnect()
       } catch {
@@ -286,7 +279,7 @@ export async function createSignalsmithEngine(
     }
   }
 
-  return wire
+  return engine
 }
 
 function errorMessage(error: unknown): string {
