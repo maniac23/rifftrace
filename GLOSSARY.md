@@ -215,6 +215,14 @@ _Avoid_: A/B loop, monitor switch
 An advisory measure-level observation about a **Practice Project** — Drift, Missing Attack, or Extra Attack — derived from synchronization and audio evidence, never editing the **Imported Tab** or blocking playback.
 _Avoid_: verification flag, warning, error
 
+**Verification Acknowledgement**:
+The persisted user response to the **Verification Findings** on a **Measure** — confirmed as a real difference or dismissed as not useful — that resolves that **Measure** without changing the **Imported Tab**, **Source Audio**, or **Sync Map**.
+_Avoid_: checked bar, review flag, accepted warning
+
+**Alignment Suggestion**:
+An advisory recommendation to adjust the **Sync Map** when timing residuals trend consistently across **Measures**; distinct from a **Verification Finding** and never applied automatically.
+_Avoid_: alignment hint, drift warning, auto correction
+
 ### Editor interface
 
 **Editor**:
