@@ -1,6 +1,6 @@
 # RiffTrace Design System
 
-Status: design tokens, themes, and base component patterns remain the live visual foundation. Legacy editor surfaces (Inspector, note editing, analysis settings, export menu, Undo/Redo, quantization/tuning controls) are retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`); the Practice Project Slice 1 Studio Desk workspace is implemented from normalized Imported Tab and Source Time contracts, with later slices pending. Locked from [#7](https://github.com/maniac23/rifftrace/issues/7), prototyped in [#8](https://github.com/maniac23/rifftrace/issues/8), and finalized for the Stage 4 MVP after [#9](https://github.com/maniac23/rifftrace/issues/9). Prototype implementation history is in [prototype-design-record.md](prototype-design-record.md); run instructions, scenario data, and validation records are in [prototype-notes.md](prototype-notes.md).
+Status: live design contract for the Practice-only RiffTrace app. Design tokens, themes, accessibility, motion, palette, icons, and the component inventory below are current requirements. The Practice Project Slice 1 Library and Studio Desk are implemented from normalized Imported Tab and Source Time contracts; automatic transcription and legacy editor surfaces were retired by ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`). Later-slice features (verification findings, annotations, tab synth, score editing) are not shipped controls and are not part of this inventory. Historical prototype context is archived in [prototype-design-record.md](prototype-design-record.md) and [prototype-notes.md](prototype-notes.md) and is not a current requirement.
 
 ## 1. Visual direction
 
@@ -27,9 +27,9 @@ RiffTrace presents itself as a **studio instrument panel, not a SaaS dashboard**
 
 ## 3. Typography
 
-- UI and body: **system sans stack** with **tabular numerals** for BPM, beats, confidence, string/fret, and numeric fields.
+- UI and body: **system sans stack** with **tabular numerals** for BPM, exact beats, Source Time, string/fret, and numeric fields.
 - Notation: alphaTab's bundled music font.
-- No new webfont dependency in the MVP.
+- No new webfont dependency in the current product.
 - Define font-family and type-scale tokens so a display/UI face can be swapped later without touching components.
 
 ## 4. Spacing and density
@@ -47,7 +47,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 
 **Library view**
 
-- Adapted **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI or Guitar Pro 3–8 creation (with browser-parsed GP review, legacy encoding override, and import report), separate from the Studio Desk workspace.
+- **Library** with the **Practice Project** list and **ProjectImportDialog** for audio + MIDI or Guitar Pro 3–8 creation (with browser-parsed GP review, encoding override, and import report), separate from the Studio Desk workspace.
 
 **Studio Desk workspace (Practice Project Slice 1)**
 
@@ -61,7 +61,7 @@ Desktop-first. Supported browsers: current Chrome, Firefox, and Safari.
 - `<1280px`: the Inspector is closed by default and opens as a modal overlay drawer with Escape dismissal and focus return to its toggle. The Library and Studio Desk remain usable without a blocking desktop-viewport gate.
 - Inspector open/collapsed state is session-only: it survives navigation while the app remains open and resets to the viewport default on reload.
 
-**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState`) and the Studio Desk (`StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, `StudioInspector`, `StudioSyncControls`, `ReplaceProjectFileDialog`) with a minimal `CommandBar` built from `Button`, `IconButton`, and `Tooltip` plus `RenameProjectDialog` and `DeleteProjectDialog` for project file actions. `StudioTransportBar` includes session-only pitch-preserving Playback Speed choices (50%, 65%, 80%, 100%) in a `Popover` and an explicit compatibility-mode notice when fallback playback is active. `StudioLoopControls` renders the Loop popover (`Loop` trigger on `StudioTransportBar`), sharing session-only Loop Region and Pre-roll state in `usePracticeStore` with draggable/keyboard loop handles and labels on the waveform (`StudioSourceAudio`) and score (`StudioScoreSurface`). `StudioPocketEqControls` renders the compact Pocket EQ popover (`EQ` trigger on `StudioTransportBar`) with three labelled range controls (low-cut 0–200 Hz, mid focus −6 to +6 dB, high-cut 2.5–12 kHz), a bypass switch that preserves values, and Reset to the default active curve, all session-only and applied after the stretch stage before source gain in every transport engine. `StudioSyncControls` implements manual single-anchor Sync Map editing in the Inspector and the floating Sync popover, with dirty-state save/conflict recovery and confirmed leave/reset dialogs from `ConfirmDialog`. Source Audio and Score Surface headers open `ReplaceProjectFileDialog` through `StudioDesk`, guarded by a save/discard/cancel `AlertDialog` for dirty Sync Map edits and `ConfirmDialog` when a replacement resets alignment. The retired auto-transcription editor is removed from the shipped frontend under ADR-0016. Deferred Studio Desk slices—including Checks/Notes tabs, verification findings, Tab Synth, mute/solo, annotations, and score editing—are intentionally absent from the current workspace.
+**Current implementation status:** for Practice Project Slice 1, the shell renders the adapted v2 Library (`LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState`) and the Studio Desk (`StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, `StudioInspector`, `StudioSyncControls`, `ReplaceProjectFileDialog`) with a minimal `CommandBar` built from `Button`, `IconButton`, and `Tooltip` plus `RenameProjectDialog` and `DeleteProjectDialog` for project file actions. `StudioTransportBar` includes session-only pitch-preserving Playback Speed choices (50%, 65%, 80%, 100%) in a `Popover` and an explicit compatibility-mode notice when fallback playback is active. `StudioLoopControls` renders the Loop popover (`Loop` trigger on `StudioTransportBar`), sharing session-only Loop Region and Pre-roll state in `usePracticeStore` with draggable/keyboard loop handles and labels on the waveform (`StudioSourceAudio`) and score (`StudioScoreSurface`). `StudioPocketEqControls` renders the compact Pocket EQ popover (`EQ` trigger on `StudioTransportBar`) with three labelled range controls (low-cut 0–200 Hz, mid focus −6 to +6 dB, high-cut 2.5–12 kHz), a bypass switch that preserves values, and Reset to the default active curve, all session-only and applied after the stretch stage before source gain in every transport engine. `StudioSyncControls` implements manual single-anchor Sync Map editing in the Inspector and the floating Sync popover, with dirty-state save/conflict recovery and confirmed leave/reset dialogs from `ConfirmDialog`. Source Audio and Score Surface headers open `ReplaceProjectFileDialog` through `StudioDesk`, guarded by a save/discard/cancel `AlertDialog` for dirty Sync Map edits and `ConfirmDialog` when a replacement resets alignment. The shipped frontend contains only the Practice Library and Studio Desk above; no automatic-transcription, legacy-editor, prototype, or mock surfaces are present. Later-slice capabilities—including Checks/Notes tabs, verification findings, Tab Synth, mute/solo, annotations, and score editing—are intentionally absent from the current workspace.
 
 ## 6. Token architecture
 
@@ -83,8 +83,8 @@ Rules:
 | App shell | `AppShell`, `CommandBar` | |
 | Library | `LibraryView`, `ProjectList`, `ProjectCard`, `ProjectImportDialog`, `RenameProjectDialog`, `DeleteProjectDialog`, `EmptyState` | |
 | Studio Desk | `StudioDesk`, `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, `StudioInspector`, `StudioSyncControls`, `StudioLoopControls`, `StudioPocketEqControls`, `ReplaceProjectFileDialog` | |
-| Feedback | `ConfirmDialog`, `ErrorBanner`, `Popover` | `Toast` |
-| Base controls | `Button`, `IconButton`, `NumberField`, `Tooltip`, `Icon` | `Select`, `Switch`, `Slider` |
+| Feedback | `ConfirmDialog`, `ErrorBanner`, `Popover` | |
+| Base controls | `Button`, `IconButton`, `NumberField`, `Tooltip`, `Icon` | |
 
 `LibraryView` hosts `ProjectList` and `ProjectImportDialog`; `ProjectCard` renders Practice Project summaries and `RenameProjectDialog`/`DeleteProjectDialog` handle management. `StudioDesk` composes `StudioSourceAudio`, `StudioScoreSurface`, `StudioTransportBar`, and `StudioInspector` from normalized v2 Practice Project data. `StudioSourceAudio` renders selected Sync anchor markers with hover/focus labels and hosts the floating Sync popover; `StudioInspector` and the popover both render `StudioSyncControls` against the single shared session store. `StudioTransportBar` offers Playback Speed selection through `Popover`, hosts `StudioLoopControls` and `StudioPocketEqControls` in shared single-open `Popover`s alongside Speed and Sync, and surfaces compatibility playback and non-blocking Loop notices without changing Source Time or score landmarks. `ConfirmDialog` handles destructive confirmations for leaving dirty Sync edits and resetting alignment. `ReplaceProjectFileDialog` handles Source Audio and Imported Tab replacement review (MIDI tuning/mapping/exclusions or Guitar Pro encoding/track/repeat/loss report), previews whether the Sync Map is preserved or resets with confirmation, and commits through `/api/v2` replacement routes. `Icon` is the shared icon renderer. Reka UI primitives are used where one fits. Base controls live under `frontend/app/components/base/`; see `docs/agents/repo-map.md` for file locations and dialog patterns.
 
@@ -111,7 +111,7 @@ Rules:
 
 ## 10. Palette — Verdigris Studio
 
-Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selection states, and flag hues reserved for Flags and semantic alert/destructive feedback. Flag tokens are not generic status or chrome colors: use neutral surface/text/border tokens for badges such as Dirty/Unsaved or non-blocking Sync warnings unless the element is a true Flag or a semantic alert component such as `ErrorBanner`. Every Flag pairs color with an icon and label. `local/no-flag-token-misuse` enforces the allowlist of semantic alert and Flag marker components; add new components to that allowlist only when they meet one of those roles. The semantic values below are the reference palette for both themes; primitives are derived from them.
+Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selection states, and flag hues reserved for semantic alert/destructive feedback and future verification markers. Flag tokens are not generic status or chrome colors: use neutral surface/text/border tokens for badges such as Dirty/Unsaved or non-blocking Sync warnings unless the element is a semantic alert component such as `ErrorBanner`. Every flag-marked element pairs color with an icon and label. `local/no-flag-token-misuse` enforces the allowlist of semantic alert and marker components; add new components to that allowlist only when they meet one of those roles. The semantic values below are the reference palette for both themes; primitives are derived from them.
 
 ### Theme surfaces and text
 
@@ -137,7 +137,7 @@ Warm charcoal/bone neutrals, a cool verdigris accent for interactive and selecti
 
 ### Flag tokens
 
-Each Flag uses its base hue for icon/border/fill, its subtle tint for badge backgrounds, and its text hue for labels. Every flag always pairs color with an icon and label.
+These tokens remain the reserved flag palette; Slice 1 does not ship legacy analysis flags. Each flag marker uses its base hue for icon/border/fill, its subtle tint for badge backgrounds, and its text hue for labels. Every flag always pairs color with an icon and label.
 
 | Flag | Token prefix | Dark base / subtle / text | Light base / subtle / text |
 |---|---|---|---|
@@ -164,5 +164,5 @@ Dedicated tokens for the theme-bound Score Surface (alphaTab notation); semantic
 
 - **Dependency**: `lucide-vue-next` `1.0.0` (ISC), tree-shakeable named icon imports only.
 - **Single component**: every icon renders through a token-sized `Icon` component (`16px` / `20px` / `24px`; `2px` stroke by default). `local/icon-token-size` rejects class-based size overrides and any `size` prop value outside `16` / `20` / `24`.
-- **One family for chrome**: transport, editing, feedback, and export glyphs come from Lucide. Any missing instrument/notation glyph is added as a local SVG drawn on the same 24px/2px-stroke grid, not from a second icon set.
+- **One family for chrome**: transport, library, alignment, loop, EQ, and feedback glyphs come from Lucide. Any missing instrument/notation glyph is added as a local SVG drawn on the same 24px/2px-stroke grid, not from a second icon set.
 - **Accessibility**: icon-only buttons require an accessible label; decorative icons are hidden from assistive technology (`aria-hidden`).

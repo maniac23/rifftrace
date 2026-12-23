@@ -8,20 +8,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__
+from app.api.health_routes import router as health_router
 from app.api.practice_routes import router as practice_router
-from app.api.routes import router
 from app.data_dir import default_data_dir
 from app.errors import error_response, install_exception_handlers
 from app.local_serving import LocalRequestSecurityMiddleware, install_static_frontend
-from app.services.analysis_pipeline import (
-    DEFAULT_PIPELINE_CONFIG,
-    AnalysisPipelineConfig,
-)
 from app.services.practice_limits import DEFAULT_PRACTICE_LIMITS, PracticeLimits
-from app.services.tempo import TempoDetector, detect_tempo
-from app.services.transcription import BasicPitchTranscriber, Transcriber
 from app.storage.practice import PracticeProjectStore
-from app.storage.projects import ProjectStore
 
 
 class PracticeRequestSizeMiddleware:
@@ -77,15 +70,11 @@ class PracticeRequestSizeMiddleware:
 def create_app(
     *,
     data_dir: Path | str | None = None,
-    tempo_detector: TempoDetector | None = None,
-    transcriber: Transcriber | None = None,
-    pipeline_config: AnalysisPipelineConfig | None = None,
     practice_limits: PracticeLimits | None = None,
     static_dir: Path | str | None = None,
     api_token: str | None = None,
 ) -> FastAPI:
     resolved_data_dir = Path(data_dir or os.environ.get("RIFFTRACE_DATA_DIR") or default_data_dir())
-    resolved_pipeline_config = pipeline_config or DEFAULT_PIPELINE_CONFIG
     resolved_limits = practice_limits or DEFAULT_PRACTICE_LIMITS
     raw_static_dir = (
         static_dir if static_dir is not None else os.environ.get("RIFFTRACE_STATIC_DIR")
@@ -100,12 +89,8 @@ def create_app(
         version=__version__,
         form_limits={"max_part_size": resolved_limits.max_request_bytes},
     )
-    app.state.store = ProjectStore(resolved_data_dir)
     app.state.practice_limits = resolved_limits
     app.state.practice_store = PracticeProjectStore(resolved_data_dir, resolved_limits)
-    app.state.tempo_detector = tempo_detector or detect_tempo
-    app.state.pipeline_config = resolved_pipeline_config
-    app.state.transcriber = transcriber or BasicPitchTranscriber(resolved_pipeline_config)
     app.state.static_dir = resolved_static_dir
     app.state.api_token = resolved_token
 
@@ -122,7 +107,7 @@ def create_app(
             expose_headers=["Content-Disposition"],
         )
     install_exception_handlers(app)
-    app.include_router(router)
+    app.include_router(health_router)
     app.include_router(practice_router)
     install_static_frontend(app, static_dir=resolved_static_dir, token=resolved_token)
     return app

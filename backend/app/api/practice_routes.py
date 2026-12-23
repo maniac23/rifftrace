@@ -29,7 +29,7 @@ from app.models.practice import (
     reset_alignment_to_provisional,
     tab_alignment_is_preservable,
 )
-from app.models.project import Tuning
+from app.models.shared import Tuning
 from app.services.audio import (
     default_mime_type,
     normalize_audio,

@@ -1,5 +1,7 @@
 # Project score exports to a single tie-split voice
 
+> **Status:** Superseded by ADR-0011 and ADR-0016 (`docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`). Legacy score projection/export is removed; Practice Projects preserve imported notation.
+
 Every notation projection of a Project — editor alphaTab rendering, PDF, Guitar Pro 7, and MusicXML — is generated from one deterministic single-voice score: notes with `position: null` are omitted with a visible warning; remaining notes are rounded to the nearest 1/16 beat; the timeline is split at every note boundary and measure boundary; each slice is a sequential chord or rest in one voice, with sustained notes tied across slices and barlines. ASCII tab stays a six-line column formatter with an unpositioned-notes footer. Stored Project JSON and MIDI keep the canonical unprojected notes and fractional beat values.
 
 **Considered Options**: packing overlapping durations into up to four voices (alphaTab/Guitar Pro GPIF's limit) or using MusicXML `<backup>` voices preserves independent voice grouping but adds a voice-packing algorithm, overflow warnings and dropped notes in GP7, and inconsistent output between score exports. One tie-split voice is deterministic, matches the validated prototype rendering, and avoids the four-voice ceiling; the trade-off is more ties and rest-split measures in the engraved score. The projection rules live in `docs/data-model.md` §4.9 and `docs/research/alphatab-exports.md`.

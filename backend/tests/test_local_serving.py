@@ -33,12 +33,10 @@ def build_static_bundle(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def production_client(tmp_path: Path, data_dir: Path, transcriber):
+def production_client(tmp_path: Path, data_dir: Path):
     static_dir = build_static_bundle(tmp_path)
     app = create_app(
         data_dir=data_dir,
-        transcriber=transcriber,
-        tempo_detector=lambda _wav_path: None,
         static_dir=static_dir,
         api_token=TOKEN,
     )
@@ -195,14 +193,11 @@ def test_production_missing_built_assets_are_deterministic_json_errors(productio
 def test_missing_built_bundle_returns_deterministic_503(
     tmp_path: Path,
     data_dir: Path,
-    transcriber,
     static_dir,
 ):
     resolved_static = tmp_path / static_dir if static_dir is not None else None
     app = create_app(
         data_dir=data_dir,
-        transcriber=transcriber,
-        tempo_detector=lambda _wav_path: None,
         static_dir=resolved_static,
         api_token=TOKEN,
     )

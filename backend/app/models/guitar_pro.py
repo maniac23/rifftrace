@@ -16,7 +16,7 @@ from app.models.practice import (
     Rational,
     TempoMapEntry,
 )
-from app.models.project import TimeSignature, Tuning
+from app.models.shared import TimeSignature, Tuning
 
 GP_DRAFT_SCHEMA_VERSION = 1
 GP_SOURCE_FORMATS = frozenset({"gp3", "gp4", "gp5", "gp6", "gp7", "gp8"})

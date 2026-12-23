@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.project import TimeSignature, Tuning
+from app.models.shared import TimeSignature, Tuning
 
 PARSER_NAME = "rifftrace-midi"
 PARSER_VERSION = "1.0.0"

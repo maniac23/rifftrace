@@ -8,6 +8,5 @@ def test_health_reports_service_and_runtime_readiness(client):
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["ffmpeg"] is True
-    assert payload["transcriptionRuntime"] in {"coreml", "tensorflow", "tensorflow-lite", "onnx"}
     assert payload["version"] == "0.1.0"
-    assert set(payload) == {"status", "ffmpeg", "transcriptionRuntime", "version"}
+    assert set(payload) == {"status", "ffmpeg", "version"}

@@ -19,7 +19,7 @@ from app.models.practice import (
     PreviewNote,
     TrackSummary,
 )
-from app.models.project import Tuning
+from app.models.shared import Tuning
 from app.services.midi_import import ParsedMidi
 
 MAX_FRET = 24

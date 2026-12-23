@@ -18,7 +18,7 @@ from app.models.practice import (
     TempoMapEntry,
     TimeSignatureMapEntry,
 )
-from app.models.project import TimeSignature
+from app.models.shared import TimeSignature
 from app.services.practice_limits import PracticeLimits
 
 PERCUSSION_CHANNEL = 9

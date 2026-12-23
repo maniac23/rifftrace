@@ -12,8 +12,6 @@ ERROR_STATUS_CODES: dict[str, int] = {
     "AUDIO_TOO_LARGE": 413,
     "AUDIO_TOO_LONG": 413,
     "PROJECT_NOT_FOUND": 404,
-    "NOTE_NOT_FOUND": 404,
-    "DIAGNOSTICS_NOT_FOUND": 404,
     "VALIDATION_ERROR": 422,
     "IMPORT_PARSE_ERROR": 422,
     "IMPORT_LIMIT_EXCEEDED": 422,
@@ -33,7 +31,6 @@ ERROR_STATUS_CODES: dict[str, int] = {
     "ASSET_NOT_FOUND": 404,
     "FRONTEND_NOT_BUILT": 503,
     "STORAGE_ERROR": 500,
-    "ANALYSIS_FAILED": 500,
     "INTERNAL_ERROR": 500,
 }
 
@@ -42,9 +39,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "AUDIO_TOO_LARGE": "Audio files must be 25 MB or smaller.",
     "AUDIO_TOO_LONG": "Audio must be 60 seconds or shorter.",
     "PROJECT_NOT_FOUND": "Project not found.",
-    "NOTE_NOT_FOUND": "Note not found.",
-    "DIAGNOSTICS_NOT_FOUND": "Analysis diagnostics not found.",
-    "VALIDATION_ERROR": "Invalid project settings.",
+    "VALIDATION_ERROR": "Invalid request settings.",
     "IMPORT_PARSE_ERROR": "The import file could not be parsed.",
     "IMPORT_LIMIT_EXCEEDED": "The import exceeds the configured project limits.",
     "UNSUPPORTED_SCHEMA": "This project uses a newer schema version that this app cannot read.",
@@ -63,7 +58,6 @@ ERROR_MESSAGES: dict[str, str] = {
     "ASSET_NOT_FOUND": "The requested built asset was not found.",
     "FRONTEND_NOT_BUILT": "The built frontend bundle is not available.",
     "STORAGE_ERROR": "The project could not be written to local storage.",
-    "ANALYSIS_FAILED": "Audio analysis failed.",
     "INTERNAL_ERROR": "An unexpected server error occurred.",
 }
 

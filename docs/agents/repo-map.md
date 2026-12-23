@@ -13,7 +13,7 @@ Key code and test locations for implementation and review work.
 - Local browser delivery and Python backend → `docs/adr/0015-local-browser-delivery-and-python-backend.md`
 - Retirement of automatic transcription and legacy v1 projects → `docs/adr/0016-retire-auto-transcription-and-legacy-projects.md`
 - Live design tokens, accessibility, and active component inventory → `docs/design-system.md`
-- Legacy v1 reference docs (`docs/api.md`, `docs/data-model.md`, `docs/architecture.md`, `docs/product-spec.md`) are historical, not live contracts.
+- Live v2 contract docs → `docs/product-spec.md`, `docs/architecture.md`, `docs/data-model.md`, `docs/api.md`, `docs/design-system.md`.
 
 ## Backend
 
@@ -28,12 +28,14 @@ Key code and test locations for implementation and review work.
 - `backend/app/services/midi_mapping.py` — deterministic derived Positions, pitch-only preview, tuning/exclusion handling, commit validation.
 - `backend/app/services/guitar_pro_import.py` — Guitar Pro report validation, repeat/alternate-ending unrolling and fallback, expansion limits, exact rational timeline/tempo/meter maps, notation preservation, and active-track/tuning validation.
 - `backend/app/services/practice_limits.py` — configurable audio, request, measure/note, and JSON limits.
+- `backend/app/api/health_routes.py` — `GET /api/health` returning `{status, ffmpeg, version}` with no transcription runtime status.
+- `backend/app/models/shared.py` — retained shared strict models (`Tuning`, `TuningString`, `TimeSignature`, `Tempo`, `HealthResponse`).
 - `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, per-project locking around read/mutate/swap, staged bundle promotion for create and replace with `expectedAnchorRevision`/`updatedAt` re-check at promotion, rollback and orphaned-backup recovery, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
 - `backend/app/services/audio.py` — FFmpeg normalization/integrity checks and audio filename/MIME helpers.
 - `backend/app/services/tunings.py` — built-in six-string tunings and Tuning model conversion.
-- `backend/app/errors.py` — structured error envelope, status mapping, and v2 error codes.
-- `backend/app/services/tempo.py` — retained shared tempo helper; no automatic transcription runtime belongs in v2.
-- Legacy v1 modules (`api/routes.py`, `models/project.py`, `storage/projects.py`, analysis/transcription/quantization/export services, and related models) are retired under ADR-0016. Do not extend them; the v2 store must leave legacy project directories untouched and invisible.
+- `backend/app/errors.py` — structured error envelope, status mapping, and v2/local-serving error codes.
+- `backend/app/services/tempo.py`, `audio.py`, and `tunings.py` — retained generic tempo, FFmpeg/audio validation, and built-in tuning helpers.
+- Legacy v1 backend modules (`api/routes.py`, `models/project.py`, `models/diagnostics.py`, `storage/projects.py`, analysis/transcription/quantization/export services) and `backend/scripts/` were deleted under ADR-0016. Do not reintroduce Basic Pitch or legacy routes; the v2 store must leave legacy project directories untouched and invisible and removed API routes return 404 without touching bundles.
 
 ## Frontend
 
@@ -71,6 +73,9 @@ Key code and test locations for implementation and review work.
 - `backend/tests/test_practice_api.py` — v2 API/bundle contract tests: preview/mapping/tuning/exclusions, MIDI type 0/1 and rejection/loss rules, atomic lifecycle, manifest hashes, limits, audio validation, alignment validation/revision conflicts/round-trip, legacy preservation, newer-schema rejection, path safety, and storage failure.
 - `backend/tests/test_guitar_pro_import.py` — Guitar Pro draft/preview/commit/reopen contracts: unrolling, alternate endings/fallback, pickup/mid-measure tempo, active tracks, encoding overrides, notation/losses, limits, report binding, snapshot bytes, and failed commit leaving Library unchanged.
 - `backend/tests/test_practice_replace.py` — `/api/v2` Source Audio and Imported Tab replacement contracts: required `expectedAnchorRevision` and stale/interleaved-revision conflicts, confirmation/hash/report/tuning/exclusion/limits validation, preserved vs reset alignment, snapshot extension cleanup, staged-write/promotion/rollback atomicity and interrupted-backup recovery, legacy/newer-schema protection, and reopen.
+- `backend/tests/test_health.py` — exact health payload without transcription runtime fields.
+- `backend/tests/test_audio.py`, `test_tempo.py`, `test_tunings.py` — retained generic helper seams.
+- `backend/tests/test_fixtures.py` — four CC0 guitar WAV format and attribution checks, and absence of the retired accuracy manifest.
 - `backend/tests/conftest.py` — temp data-root/client fixtures and WAV builders.
 - `backend/tests/test_local_serving.py` — static bundle serving, bootstrap token injection/leak guards, deterministic auth/Host/Origin/asset error responses, and dev CORS opt-out.
 - `backend/tests/test_launcher.py` — launcher lock/URL validation, static build environment, real `scripts/rifftrace` startup, token health check, second-launch reuse, and interrupt/stale-lock cleanup.
@@ -97,7 +102,7 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/e2e/slice-one-acceptance.spec.ts` — full Slice 1 journey against the checked-in guitar pair (warnings/active track, anchor alignment, Pre-roll loop, live speed changes, Pocket EQ, save/reopen) plus responsive/theme/accessibility and deferred-surface audit.
 - `frontend/playwright.prod.config.ts` and `frontend/tests/e2e-prod/prod-smoke.spec.ts` — no-dev-server production smoke against the launcher's token-guarded same-origin app.
 - `scripts/check-prod` — static build plus launcher/Playwright production smoke; invoked after the dev E2E suite by `scripts/check-e2e` while `scripts/check` stays browser-free.
-- Legacy v1 e2e specs and fixture helpers were deleted under ADR-0016.
+- Legacy v1 backend tests and e2e specs were deleted under ADR-0016; `test_practice_api.py` covers removed-v1-route 404s leaving legacy bundles untouched.
 
 ## Change-area pointers
 

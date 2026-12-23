@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.models.project import Tuning, TuningString
+from app.models.shared import Tuning, TuningString
 
 _BUILTIN_DEFINITIONS: dict[str, tuple[str, list[int]]] = {
     "standard": ("Standard E", [40, 45, 50, 55, 59, 64]),

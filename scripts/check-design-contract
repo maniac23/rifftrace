@@ -115,10 +115,10 @@ def main() -> int:
                 "but its component file exists; move it to Implemented."
             )
     for name in sorted(retired):
-        if not component_exists(name):
+        if component_exists(name):
             errors.append(
                 f"{DESIGN_SYSTEM.relative_to(ROOT)} §7 lists `{name}` as retired, "
-                "but no matching component file exists."
+                "but its component file still exists; remove it or restore it to Implemented."
             )
     for name in sorted(implemented & retired):
         errors.append(

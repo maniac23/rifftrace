@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from typing import Protocol
 
-from app.models.project import Tempo
+from app.models.shared import Tempo
 
 DEFAULT_DETECTED_BPM = 120.0
 

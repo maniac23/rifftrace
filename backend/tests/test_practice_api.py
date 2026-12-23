@@ -338,6 +338,49 @@ def test_legacy_v1_preserved_and_newer_schema_rejected(client: TestClient, data_
     assert client.get("/api/v2/projects").json() == []
 
 
+def test_removed_v1_routes_are_not_found_and_preserve_legacy_bundle(
+    client: TestClient, data_dir: Path
+) -> None:
+    legacy_dir = data_dir / "projects" / "proj_legacy_v1"
+    legacy_dir.mkdir(parents=True)
+    (legacy_dir / "project.json").write_bytes(b'{"schemaVersion": 1, "title": "Old"}')
+    (legacy_dir / "analysis-diagnostics.json").write_bytes(b'{"diagnostics": []}')
+    legacy_notes = legacy_dir / "notes.bin"
+    legacy_notes.write_bytes(b"\x01\x02\x03")
+    before = {
+        path.relative_to(legacy_dir): path.read_bytes()
+        for path in legacy_dir.rglob("*")
+        if path.is_file()
+    }
+
+    routes = [
+        ("GET", "/api/projects"),
+        ("POST", "/api/projects"),
+        ("GET", "/api/projects/proj_legacy_v1"),
+        ("PUT", "/api/projects/proj_legacy_v1"),
+        ("DELETE", "/api/projects/proj_legacy_v1"),
+        ("GET", "/api/projects/proj_legacy_v1/audio"),
+        ("GET", "/api/projects/proj_legacy_v1/analysis-diagnostics"),
+        ("PATCH", "/api/projects/proj_legacy_v1/notes"),
+        ("POST", "/api/projects/proj_legacy_v1/quantize"),
+        ("GET", "/api/projects/proj_legacy_v1/export/musicxml"),
+        ("GET", "/api/projects/proj_legacy_v1/export/midi"),
+        ("GET", "/api/projects/proj_legacy_v1/export/tab"),
+    ]
+    for method, path in routes:
+        response = client.request(method, path)
+        assert response.status_code == 404, (method, path)
+        assert response.json()["error"]["code"] == "API_ROUTE_NOT_FOUND", (method, path)
+
+    after = {
+        path.relative_to(legacy_dir): path.read_bytes()
+        for path in legacy_dir.rglob("*")
+        if path.is_file()
+    }
+    assert after == before
+    assert client.get("/api/v2/projects").json() == []
+
+
 def test_manifest_hash_verification(client: TestClient) -> None:
     created = create_project(client, make_midi_bytes())
     project = created.json()
