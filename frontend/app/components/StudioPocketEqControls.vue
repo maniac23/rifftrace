@@ -56,7 +56,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
 
 <template>
   <div
-    class="flex flex-col gap-3 p-3 text-xs"
+    class="rt-eq flex flex-col gap-3 p-3 text-xs"
     data-testid="studio-eq-popover"
   >
     <div class="flex items-center justify-between gap-2">
@@ -128,3 +128,72 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.rt-eq {
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-display);
+}
+
+.rt-eq :deep(.text-text-secondary),
+.rt-eq :deep(.text-text-muted) {
+  color: var(--rt-text-on-hardware-muted);
+}
+
+.rt-eq :deep(.text-text-primary) {
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-eq :deep(.text-accent),
+.rt-eq :deep(svg.text-accent) {
+  color: var(--rt-accent-fill);
+}
+
+.rt-eq > div:first-child p {
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.rt-eq :deep(button) {
+  height: 30px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 4px;
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rt-eq :deep(button[aria-checked='false']) {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-accent-fill);
+}
+
+.rt-eq :deep(button:hover:not(:disabled)) {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-eq :deep(button:focus-visible) {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-eq :deep(input[type='range']) {
+  accent-color: var(--rt-accent-fill);
+}
+
+.rt-eq :deep(input[type='range']:focus-visible) {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-eq :deep(.border-border-subtle) {
+  border-color: var(--rt-border-hardware-subtle);
+}
+</style>

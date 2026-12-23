@@ -521,8 +521,8 @@ onBeforeUnmount(() => {
         <aside
           v-if="isWideViewport"
           id="studio-inspector"
-          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-subtle bg-surface-default transition-[width] duration-[var(--rt-motion-collapse)] ease-[var(--rt-ease-collapse)]"
-          :class="isInspectorOpen ? 'w-[360px]' : 'w-0 border-l-0'"
+          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-hardware-raised bg-surface-hardware transition-[width] duration-[var(--rt-motion-collapse)] ease-[var(--rt-ease-collapse)]"
+          :class="isInspectorOpen ? 'w-[340px]' : 'w-0 border-l-0'"
           :data-collapsed="isInspectorOpen ? 'false' : 'true'"
           :inert="!isInspectorOpen ? true : undefined"
           :aria-hidden="isInspectorOpen ? undefined : 'true'"
@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
         <aside
           id="studio-inspector"
           ref="drawerPanel"
-          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,100vw)] border-l border-border-default bg-surface-default shadow-2xl"
+          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(340px,100vw)] border-l border-border-hardware bg-surface-hardware text-on-hardware shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label="Studio Inspector"

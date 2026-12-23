@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import * as alphaTab from '@coderline/alphatab'
-import { FileMusic, ShieldCheck, Upload } from 'lucide-vue-next'
+import { FileMusic, ShieldCheck } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatTempo } from '~/lib/format'
 import {
@@ -793,149 +793,119 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-score-surface"
+    class="rt-score flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     aria-labelledby="studio-score-heading"
     data-testid="studio-score"
   >
-    <header class="shrink-0 border-b border-border-subtle bg-score-surface px-4 pb-3 pt-3 text-score-ink sm:px-6">
-      <div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
+    <header class="rt-score__head shrink-0">
+      <div class="rt-score__top">
         <div class="min-w-0 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <Icon :icon="FileMusic" :size="16" class="text-accent" />
-            <span
-              class="font-mono text-small font-semibold uppercase tracking-[0.08em] text-score-ink-muted"
-            >
-              Imported Tab
-            </span>
-            <span
-              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-accent/40 bg-accent/10 px-2 py-1 text-small font-medium text-accent"
-            >
+          <div class="rt-score__badge-row">
+            <Icon :icon="FileMusic" :size="16" class="rt-score__icon" />
+            <span class="rt-score__eyebrow">Imported Tab</span>
+            <span class="rt-score__badge">
               <Icon :icon="ShieldCheck" :size="16" />
               Authoritative
             </span>
           </div>
-          <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <div class="rt-score__title-row">
             <h2
               id="studio-score-heading"
-              class="min-w-0 truncate text-display font-bold leading-tight tracking-[-0.03em] text-score-ink"
+              class="rt-score__title min-w-0 truncate"
               data-testid="studio-score-title"
             >
               {{ view.title }}
             </h2>
-            <p class="text-small text-score-ink-muted">
+            <p class="rt-score__track">
               Active track:
-              <span class="font-semibold text-score-ink" data-testid="studio-active-track">
+              <strong data-testid="studio-active-track">
                 {{ view.trackName }}
-              </span>
+              </strong>
             </p>
           </div>
         </div>
 
-        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <span
-            class="rt-numeric rounded-[var(--rt-radius-sm)] border border-border-default bg-score-surface px-2 py-1 font-mono text-small font-medium text-score-ink"
-            data-testid="studio-score-selection"
-          >
+        <div class="rt-score__tools">
+          <span class="rt-score__pill rt-numeric" data-testid="studio-score-selection">
             {{ formatStudioSelection(selection) }}
           </span>
           <Button
             variant="secondary"
             size="sm"
+            class="rt-score__action"
             data-testid="studio-replace-tab"
             @click="emit('replace-tab')"
           >
-            <Icon :icon="Upload" :size="16" />
+            <Icon :icon="FileMusic" :size="16" />
             Replace tab
           </Button>
         </div>
       </div>
 
-      <dl
-        class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-2 text-small"
-        aria-label="Written score metadata"
-      >
-        <div class="min-w-0 border-l border-border-subtle pl-3 first:border-l-0 first:pl-0">
-          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
-            Tuning
-          </dt>
-          <dd class="mt-0.5 text-helper font-medium text-score-ink" data-testid="studio-score-tuning">
+      <dl class="rt-score__meta" aria-label="Written score metadata">
+        <div>
+          <dt>Tuning</dt>
+          <dd data-testid="studio-score-tuning">
             {{ view.tuningName }} · {{ view.tuningLabels.join(' ') }}
           </dd>
         </div>
-        <div class="border-l border-border-subtle pl-3">
-          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
-            Written tempo
-          </dt>
+        <div>
+          <dt>Written tempo</dt>
           <dd
-            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
+            class="rt-numeric"
             data-testid="studio-score-tempo"
             :title="view.tempoSummary"
           >
             <span data-testid="studio-score-tempo-value">{{ formatTempo(view.initialBpm) }}</span>
             <span
               v-if="view.tempoChanges.length > 1"
-              class="ml-1 text-small font-normal text-score-ink-muted"
+              class="rt-score__tempo-changes"
               data-testid="studio-score-tempo-changes"
             >
               · {{ view.tempoChanges.length }} changes
             </span>
           </dd>
         </div>
-        <div class="border-l border-border-subtle pl-3">
-          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
-            Meter
-          </dt>
-          <dd
-            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
-            data-testid="studio-score-meter"
-            :title="view.timeSignatureSummary"
-          >
+        <div>
+          <dt>Meter</dt>
+          <dd class="rt-numeric" data-testid="studio-score-meter" :title="view.timeSignatureSummary">
             {{ view.initialTimeSignature }}
           </dd>
         </div>
-        <div class="border-l border-border-subtle pl-3">
-          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
-            Measures
-          </dt>
-          <dd
-            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
-            data-testid="studio-score-measures"
-          >
+        <div>
+          <dt>Measures</dt>
+          <dd class="rt-numeric" data-testid="studio-score-measures">
             {{ view.measureCount }} unrolled
           </dd>
         </div>
       </dl>
-
-      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span
-          class="font-mono text-micro font-semibold uppercase tracking-[0.06em] text-score-ink-muted"
-        >
-          Unrolled measures
-        </span>
-        <nav aria-label="Score measures" class="flex flex-wrap items-center gap-1.5">
-          <Button
-            v-for="measure in measures"
-            :key="measure.index"
-            class="font-mono tabular-nums"
-            size="sm"
-            :variant="selection.measureIndex === measure.index ? 'accent-outline' : 'secondary'"
-            :pressed="selection.measureIndex === measure.index"
-            :aria-label="`Select measure ${measure.index + 1}`"
-            :data-testid="`studio-measure-${measure.index + 1}`"
-            @click="emit('select-measure', measure.index)"
-          >
-            M{{ measure.index + 1 }}
-          </Button>
-        </nav>
-      </div>
     </header>
 
+    <div class="rt-score__navrow">
+      <nav aria-label="Score measures" class="rt-score__measures">
+        <button
+          v-for="measure in measures"
+          :key="measure.index"
+          type="button"
+          class="rt-score__measure"
+          :class="{ 'is-selected': selection.measureIndex === measure.index }"
+          :aria-pressed="selection.measureIndex === measure.index"
+          :aria-label="`Select measure ${measure.index + 1}`"
+          :data-testid="`studio-measure-${measure.index + 1}`"
+          @click="emit('select-measure', measure.index)"
+        >
+          M{{ measure.index + 1 }}
+        </button>
+      </nav>
+      <span class="rt-score__keyhint" aria-hidden="true">←/→ beat · Shift+←/→ measure</span>
+    </div>
+
     <div
-      class="rt-scrollbar min-h-0 flex-1 overflow-auto px-1 pb-20 pt-0"
+      class="rt-score__scroll rt-scrollbar min-h-0 flex-1 overflow-auto"
       data-testid="studio-score-scroll"
     >
       <div
-        class="rt-score-surface relative min-h-[360px] w-full overflow-hidden border-y border-border-subtle"
+        class="rt-score-surface rt-score__card relative min-h-[360px] w-full overflow-hidden"
         data-testid="studio-score-card"
       >
         <div v-if="scoreError" class="p-4">
@@ -962,13 +932,12 @@ onBeforeUnmount(() => {
 
           <div
             v-if="overlay"
-            class="pointer-events-none absolute rounded-[var(--rt-radius-sm)]"
+            class="rt-score__selection pointer-events-none absolute"
             :style="{
               left: `${overlay.left}px`,
               top: `${overlay.top}px`,
               width: `${overlay.width}px`,
               height: `${overlay.height}px`,
-              backgroundColor: 'var(--rt-score-selection-bg)',
             }"
             aria-hidden="true"
             data-testid="studio-score-measure-highlight"
@@ -1015,7 +984,7 @@ onBeforeUnmount(() => {
               v-for="side in (['start', 'end'] as const)"
               :key="`score-loop-${side}`"
               type="button"
-              class="group absolute z-20 flex h-7 w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              class="rt-score__loop-handle group"
               :style="{
                 left: `${(side === 'start' ? loopOverlay.startHandle : loopOverlay.endHandle).x}px`,
                 top: `${(side === 'start' ? loopOverlay.startHandle : loopOverlay.endHandle).y}px`,
@@ -1028,13 +997,13 @@ onBeforeUnmount(() => {
               @keydown="handleScoreLoopHandleKeydown(side, $event)"
             >
               <span
-                class="h-5 w-1.5 rounded-[var(--rt-radius-pill)]"
-                :class="store.isLoopEnabled ? 'bg-accent-fill' : 'bg-text-muted'"
+                class="rt-score__loop-bar"
+                :class="store.isLoopEnabled ? 'is-enabled' : 'is-disabled'"
                 aria-hidden="true"
               />
               <span
-                class="pointer-events-none absolute -top-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
-                :class="store.selectedLoopMarker === side ? 'opacity-100' : 'opacity-0'"
+                class="rt-score__loop-label"
+                :class="store.selectedLoopMarker === side ? 'is-active' : ''"
                 :data-testid="`studio-score-loop-handle-label-${side}`"
               >
                 {{ scoreLoopHandleLabel(side) }}
@@ -1045,7 +1014,7 @@ onBeforeUnmount(() => {
 
         <div
           v-if="isScoreLoading && !scoreError"
-          class="pointer-events-none absolute right-3 top-3 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-raised px-2.5 py-1 text-small text-text-secondary shadow-sm"
+          class="rt-score__loading pointer-events-none absolute right-3 top-3"
           role="status"
           data-testid="studio-score-loading"
         >
@@ -1055,3 +1024,396 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.rt-score {
+  background: var(--rt-score-surface);
+  color: var(--rt-score-ink);
+}
+
+.rt-score__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 12px 22px 8px;
+  background: var(--rt-score-surface);
+}
+
+.rt-score__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.rt-score__badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rt-score__icon {
+  color: var(--rt-accent-fill);
+}
+
+.rt-score__eyebrow {
+  color: var(--rt-score-ink-muted);
+  font-family: var(--rt-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.065em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.rt-score__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--rt-score-cursor);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rt-score-cursor);
+  font-family: var(--rt-font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.rt-score__badge :deep(svg) {
+  width: 13px;
+  height: 13px;
+}
+
+.rt-score__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 4px;
+}
+
+.rt-score__title {
+  margin: 0;
+  color: var(--rt-score-ink);
+  font-family: var(--rt-font-display);
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+
+.rt-score__track {
+  margin: 0;
+  color: var(--rt-score-ink-muted);
+  font-family: var(--rt-font-display);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.rt-score__track strong {
+  color: var(--rt-score-ink);
+  font-weight: 600;
+}
+
+.rt-score__tools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.rt-score__pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: var(--rt-radius-sm);
+  background: transparent;
+  color: var(--rt-score-ink);
+  font-family: var(--rt-font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.rt-score__action {
+  height: 28px;
+  padding: 0 9px;
+  gap: 6px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: var(--rt-radius-sm);
+  background: transparent;
+  color: var(--rt-score-ink);
+  font-family: var(--rt-font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+
+.rt-score__action:hover,
+.rt-score__action:focus-visible {
+  border-color: var(--rt-score-cursor);
+  background: var(--rt-score-selection-bg);
+  color: var(--rt-score-ink);
+}
+
+.rt-score__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 8px 0 0;
+}
+
+.rt-score__meta > div {
+  min-width: 0;
+  padding: 0 12px;
+  border-left: 1px solid var(--rt-score-line-soft);
+}
+
+.rt-score__meta > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.rt-score__meta dt {
+  color: var(--rt-score-ink-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 8.5px;
+  font-weight: 550;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.rt-score__meta dd {
+  margin: 2px 0 0;
+  color: var(--rt-score-ink);
+  font-family: var(--rt-font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.rt-score__tempo-changes {
+  color: var(--rt-score-ink-muted);
+  font-weight: 400;
+}
+
+.rt-score__navrow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 22px 7px;
+}
+
+.rt-score__measures {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: -2px;
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rt-score__measures::-webkit-scrollbar {
+  display: none;
+}
+
+.rt-score__measure {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid var(--rt-score-line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rt-score-ink-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.rt-score__measure:hover {
+  border-color: var(--rt-score-cursor);
+  background: var(--rt-score-selection-bg);
+  color: var(--rt-score-ink);
+}
+
+.rt-score__measure:focus-visible {
+  outline: 2px solid var(--rt-score-cursor);
+  outline-offset: 2px;
+}
+
+.rt-score__measure.is-selected {
+  border-color: var(--rt-text-primary);
+  background: var(--rt-text-primary);
+  color: var(--rt-surface-canvas);
+}
+
+.rt-score__keyhint {
+  flex: none;
+  color: var(--rt-score-ink-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 9px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.rt-score__scroll {
+  padding: 0 0 78px;
+  overscroll-behavior: contain;
+}
+
+.rt-score__card {
+  border-top: 1px solid var(--rt-score-line-soft);
+  border-bottom: 1px solid var(--rt-score-line-soft);
+  border-radius: 0;
+  padding: 4px;
+}
+
+.rt-score__selection {
+  border: 1px solid var(--rt-score-cursor);
+  border-radius: 3px;
+  background-color: var(--rt-score-selection-bg);
+}
+
+.rt-score__loop-handle {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 28px;
+  margin-left: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rt-radius-sm);
+  background: transparent;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+}
+
+.rt-score__loop-handle:focus-visible {
+  outline: 2px solid var(--rt-score-cursor);
+  outline-offset: 2px;
+}
+
+.rt-score__loop-bar {
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--rt-score-cursor);
+  transition:
+    width 120ms ease,
+    background-color 120ms ease;
+}
+
+.rt-score__loop-bar.is-disabled {
+  background: var(--rt-text-muted);
+}
+
+.rt-score__loop-handle:hover .rt-score__loop-bar,
+.rt-score__loop-handle:focus-visible .rt-score__loop-bar {
+  width: 6px;
+  background: var(--rt-score-ink);
+}
+
+.rt-score__loop-label {
+  pointer-events: none;
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  z-index: 10;
+  padding: 3px 6px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: 3px;
+  background: var(--rt-surface-overlay);
+  color: var(--rt-text-primary);
+  font-family: var(--rt-font-mono);
+  font-size: 9px;
+  line-height: 1.2;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+}
+
+.rt-score__loop-handle:hover .rt-score__loop-label,
+.rt-score__loop-handle:focus-visible .rt-score__loop-label,
+.rt-score__loop-label.is-active {
+  opacity: 1;
+}
+
+.rt-score__loading {
+  padding: 4px 10px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-overlay);
+  color: var(--rt-text-primary);
+  font-family: var(--rt-font-mono);
+  font-size: 10px;
+  box-shadow: var(--rt-shadow-panel);
+}
+
+@media (max-width: 639px) {
+  .rt-score__head {
+    padding: 10px 16px 8px;
+  }
+
+  .rt-score__top {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .rt-score__title {
+    font-size: 21px;
+  }
+
+  .rt-score__title-row {
+    gap: 2px 10px;
+  }
+
+  .rt-score__meta > div {
+    padding: 0 8px;
+  }
+
+  .rt-score__meta dd {
+    white-space: normal;
+  }
+
+  .rt-score__navrow {
+    padding: 0 16px 6px;
+  }
+
+  .rt-score__keyhint {
+    display: none;
+  }
+}
+</style>

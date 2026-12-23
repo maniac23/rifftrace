@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link2, Moon, Sun, X } from 'lucide-vue-next'
+import { Moon, SlidersHorizontal, Sun, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { usePracticeStore } from '~/stores/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
@@ -23,15 +23,13 @@ const themeLabel = computed(() =>
 
 <template>
   <div
-    class="flex h-full min-h-0 min-w-0 flex-col bg-surface-default"
+    class="rt-inspector flex h-full min-h-0 min-w-0 flex-col"
     data-testid="studio-inspector"
   >
-    <header
-      class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4"
-    >
-      <div class="flex items-center gap-2">
-        <Icon :icon="Link2" :size="16" class="text-accent" />
-        <h2 class="text-ui font-semibold text-text-primary">Inspector</h2>
+    <header class="rt-inspector__head shrink-0">
+      <div class="rt-inspector__title">
+        <Icon :icon="SlidersHorizontal" :size="16" class="rt-inspector__icon" />
+        <h2>Inspector</h2>
       </div>
       <div class="flex items-center gap-1">
         <Tooltip :content="themeLabel" side="bottom">
@@ -39,19 +37,26 @@ const themeLabel = computed(() =>
             :label="themeLabel"
             size="sm"
             variant="ghost"
+            class="rt-inspector__btn"
             data-testid="studio-theme-toggle"
             @click="store.toggleTheme()"
           >
             <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
           </IconButton>
         </Tooltip>
-        <IconButton label="Close Inspector" size="sm" variant="ghost" @click="$emit('close')">
+        <IconButton
+          label="Close Inspector"
+          size="sm"
+          variant="ghost"
+          class="rt-inspector__btn"
+          @click="$emit('close')"
+        >
           <Icon :icon="X" :size="16" />
         </IconButton>
       </div>
     </header>
 
-    <div class="rt-scrollbar min-h-0 flex-1 overflow-auto p-4">
+    <div class="rt-inspector__body rt-scrollbar min-h-0 flex-1 overflow-auto">
       <StudioSyncControls
         :project="props.project"
         :selection="props.selection"
@@ -60,3 +65,68 @@ const themeLabel = computed(() =>
     </div>
   </div>
 </template>
+
+<style scoped>
+.rt-inspector {
+  background: var(--rt-surface-hardware);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-inspector__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--rt-border-hardware-subtle);
+  background: var(--rt-surface-hardware);
+}
+
+.rt-inspector__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.rt-inspector__title h2 {
+  margin: 0;
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.rt-inspector__icon {
+  color: var(--rt-accent-fill);
+}
+
+.rt-inspector__btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--rt-text-on-hardware-muted);
+}
+
+.rt-inspector__btn:hover,
+.rt-inspector__btn:focus-visible {
+  border-color: var(--rt-border-hardware-subtle);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-inspector__btn:focus-visible {
+  outline-color: var(--rt-focus-on-hardware);
+}
+
+.rt-inspector__body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px 28px;
+}
+</style>

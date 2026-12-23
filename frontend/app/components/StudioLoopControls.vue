@@ -142,7 +142,7 @@ function handleScorePick(side: LoopMarkerSide): void {
 
 <template>
   <div
-    class="flex flex-col gap-3 p-3 text-xs"
+    class="rt-loop flex flex-col gap-3 p-3 text-xs"
     data-testid="studio-loop-popover"
   >
     <div class="flex items-center justify-between gap-2">
@@ -378,3 +378,136 @@ function handleScorePick(side: LoopMarkerSide): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.rt-loop {
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-display);
+}
+
+.rt-loop :deep(.text-accent),
+.rt-loop :deep(.text-text-primary) {
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-loop :deep(.text-text-secondary) {
+  color: var(--rt-text-on-hardware-muted);
+}
+
+.rt-loop :deep(.text-text-muted) {
+  color: var(--rt-text-on-hardware-muted);
+}
+
+.rt-loop :deep(p),
+.rt-loop :deep(label) {
+  font-family: var(--rt-font-display);
+}
+
+.rt-loop > div:first-child p {
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.rt-loop > div:first-child :deep(svg) {
+  color: var(--rt-accent-fill);
+}
+
+.rt-loop :deep(button) {
+  height: 30px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 4px;
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.rt-loop :deep(button:hover:not(:disabled)) {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-loop :deep(button:focus-visible) {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-loop :deep(button[aria-checked='true']),
+.rt-loop :deep(button[aria-pressed='true']),
+.rt-loop :deep(button.border-accent) {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-accent-fill);
+}
+
+.rt-loop :deep(button:disabled) {
+  opacity: 0.42;
+}
+
+.rt-loop :deep(select),
+.rt-loop :deep(input) {
+  height: 32px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 4px;
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-mono);
+  font-size: 10px;
+}
+
+.rt-loop :deep(select:focus-visible),
+.rt-loop :deep(input:focus-visible) {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-loop :deep(.rt-field-label) {
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.rt-loop :deep(.bg-surface-sunken),
+.rt-loop :deep(.bg-surface-raised) {
+  border-color: var(--rt-border-hardware-subtle);
+  background: var(--rt-surface-hardware-raised);
+}
+
+.rt-loop :deep(.bg-surface-overlay) {
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-loop :deep(.border-border-subtle) {
+  border-color: var(--rt-border-hardware-subtle);
+}
+
+.rt-loop :deep(.border-border-default) {
+  border-color: var(--rt-border-hardware);
+}
+
+.rt-loop :deep([role='radiogroup']) {
+  border-color: var(--rt-border-hardware-subtle);
+  background: var(--rt-surface-hardware-raised);
+}
+
+.rt-loop :deep([role='radiogroup'] button) {
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--rt-text-on-hardware-muted);
+}
+
+.rt-loop :deep([role='radiogroup'] button[aria-checked='true']) {
+  background: var(--rt-surface-hardware-overlay);
+  color: var(--rt-text-on-hardware);
+}
+</style>

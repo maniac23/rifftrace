@@ -73,7 +73,7 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByRole('button', { name: /^(record|mute|solo)\b/i })).toHaveCount(0)
   const dockBox = await dock.boundingBox()
   expect(dockBox).not.toBeNull()
-  expect(Math.round(dockBox!.width)).toBe(360)
+  expect(Math.round(dockBox!.width)).toBe(340)
 
   const score = page.getByTestId('studio-score-surface')
   await score.focus()
