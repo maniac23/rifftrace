@@ -19,6 +19,7 @@ import {
   writtenTimeAtBeat,
 } from '~/lib/studio-timeline'
 
+const MAX_MANUAL_SYNC_ANCHORS = 1
 const EPSILON = 1e-9
 const DEFAULT_BPM = 120
 const MIN_PERFORMED_BPM = 20
@@ -228,7 +229,7 @@ export function validateAlignmentCandidate(
   if (!Number.isFinite(scale) || scale <= 0) {
     return 'Tempo Scale must be a finite positive value.'
   }
-  if (alignment.anchors.length > 1) {
+  if (alignment.anchors.length > MAX_MANUAL_SYNC_ANCHORS) {
     return 'Slice 1 supports at most one manual Sync anchor.'
   }
   if (alignment.anchors.length === 0 && compareRationals(alignment.tempoScale, rational(1)) !== 0) {

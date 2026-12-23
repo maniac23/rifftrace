@@ -20,13 +20,17 @@ export interface StudioTimelineRange {
 
 const DEFAULT_BPM = 120
 const EPSILON = 1e-9
+const SECONDS_PER_MINUTE = 60
+const SEGMENT_START_INDEX_OFFSET = 2
+const CLOCK_DECIMAL_PLACES = 2
+const SECONDS_FIELD_WIDTH = 5
 
 function tempoPoints(tempoMap: PracticeTempoMapEntry[]): Array<{ beat: number; bps: number }> {
   const source = tempoMap.length > 0 ? tempoMap : [{ beat: { numerator: 0, denominator: 1 }, bpm: { numerator: DEFAULT_BPM, denominator: 1 } }]
   return source
     .map((entry) => ({
       beat: rationalToNumber(entry.beat),
-      bps: rationalToNumber(entry.bpm) / 60,
+      bps: rationalToNumber(entry.bpm) / SECONDS_PER_MINUTE,
     }))
     .filter((entry) => Number.isFinite(entry.beat) && Number.isFinite(entry.bps) && entry.bps > 0)
     .sort((left, right) => left.beat - right.beat)
@@ -129,7 +133,7 @@ export function sourceTimeAtScoreBeat(project: PracticeProject, beat: number): n
 }
 
 function segmentIndexForValues(values: number[], value: number): number {
-  if (value >= values[values.length - 1]!) return values.length - 2
+  if (value >= values[values.length - 1]!) return values.length - SEGMENT_START_INDEX_OFFSET
   if (value > values[0]!) {
     for (let index = 0; index < values.length - 1; index += 1) {
       if (value <= values[index + 1]!) return index
@@ -258,14 +262,14 @@ export function resolveStudioSelectionAtMeasure(
 
 export function formatStudioTime(seconds: number): string {
   const finite = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
-  return `${finite.toFixed(2)}s`
+  return `${finite.toFixed(CLOCK_DECIMAL_PLACES)}s`
 }
 
 export function formatStudioSourceClock(seconds: number): string {
   const finite = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
-  const minutes = Math.floor(finite / 60)
-  const remainder = finite - minutes * 60
-  return `${minutes}:${remainder.toFixed(2).padStart(5, '0')}`
+  const minutes = Math.floor(finite / SECONDS_PER_MINUTE)
+  const remainder = finite - minutes * SECONDS_PER_MINUTE
+  return `${minutes}:${remainder.toFixed(CLOCK_DECIMAL_PLACES).padStart(SECONDS_FIELD_WIDTH, '0')}`
 }
 
 export function formatStudioSelection(selection: StudioSelection): string {

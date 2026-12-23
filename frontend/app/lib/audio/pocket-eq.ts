@@ -27,6 +27,7 @@ export const POCKET_EQ_FILTER_Q = {
 export const POCKET_EQ_MID_FOCUS_FREQUENCY_HZ = 1000
 const STEP_TOLERANCE = 1e-9
 const HERTZ_PER_KILOHERTZ = 1000
+const KILOHERTZ_DECIMAL_PLACES = 3
 
 function validateRangeValue(name: string, value: number, range: {
   min: number
@@ -87,7 +88,7 @@ export function formatPocketEqMidGain(value: number): string {
 }
 
 export function formatPocketEqHighCut(value: number): string {
-  const kilohertz = Number((value / HERTZ_PER_KILOHERTZ).toFixed(3))
+  const kilohertz = Number((value / HERTZ_PER_KILOHERTZ).toFixed(KILOHERTZ_DECIMAL_PLACES))
   return `${kilohertz} kHz`
 }
 

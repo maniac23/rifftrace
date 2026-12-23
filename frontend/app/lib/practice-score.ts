@@ -14,6 +14,17 @@ const TICKS_PER_BEAT = 960
 const TICKS_PER_WHOLE = TICKS_PER_BEAT * 4
 const QUANTUM_TICKS = 20
 const EPSILON = 1e-6
+const DURATION_VALUES = [1, 2, 4, 8, 16, 32, 64, 128] as const
+const MAX_DOTTED_DURATION_VALUE = 32
+const DOTTED_MULTIPLIER = 1.5
+const TUPLET_NUMERATOR = 2
+const TUPLET_DENOMINATOR = 3
+const MAX_BEND_OFFSET = 60
+const MIN_BEND_VALUE = -48
+const MAX_BEND_VALUE = 48
+const DEFAULT_TEMPO_BPM = 120
+const DEFAULT_TIME_SIGNATURE_NUMERATOR = 4
+const DEFAULT_TIME_SIGNATURE_DENOMINATOR = 4
 
 export interface StudioTempoChange {
   measureIndex: number
@@ -45,15 +56,14 @@ interface DurationStep {
 }
 
 function createDurationSteps(): DurationStep[] {
-  const values = [1, 2, 4, 8, 16, 32, 64, 128]
   const steps: DurationStep[] = []
-  for (const value of values) {
+  for (const value of DURATION_VALUES) {
     const base = TICKS_PER_WHOLE / value
     steps.push({ units: base, value, dots: 0, isTuplet: false })
-    if (value <= 32) {
-      steps.push({ units: base * 1.5, value, dots: 1, isTuplet: false })
+    if (value <= MAX_DOTTED_DURATION_VALUE) {
+      steps.push({ units: base * DOTTED_MULTIPLIER, value, dots: 1, isTuplet: false })
     }
-    const tripleUnits = (base * 2) / 3
+    const tripleUnits = (base * TUPLET_NUMERATOR) / TUPLET_DENOMINATOR
     if (Number.isInteger(tripleUnits)) {
       steps.push({ units: tripleUnits, value, dots: 0, isTuplet: true })
     }
@@ -92,7 +102,7 @@ function measureTicks(measure: PracticeMeasure): { start: number; end: number; d
 
 function capacityTicks(measure: PracticeMeasure): number {
   return Math.round(
-    (measure.timeSignature.numerator * 4 * TICKS_PER_BEAT) / measure.timeSignature.denominator,
+    (measure.timeSignature.numerator * TICKS_PER_WHOLE) / measure.timeSignature.denominator,
   )
 }
 
@@ -203,8 +213,8 @@ function bendEffect(notation: PracticeNoteNotation | null | undefined): string {
   const bendType = supportedTypes.has(type) ? type : 'custom'
   const pairs: string[] = []
   for (const point of notation.bendPoints) {
-    const offset = Math.max(0, Math.min(60, Math.round(point.offset)))
-    const value = Math.max(-48, Math.min(48, Math.round(point.value)))
+    const offset = Math.max(0, Math.min(MAX_BEND_OFFSET, Math.round(point.offset)))
+    const value = Math.max(MIN_BEND_VALUE, Math.min(MAX_BEND_VALUE, Math.round(point.value)))
     pairs.push(`${offset} ${value}`)
   }
   return `be ${bendType} (${pairs.join(' ')})`
@@ -383,7 +393,8 @@ function studioTempoChanges(tab: PracticeImportedTab, initialBpm: number): Studi
     if (!measure) continue
     const start = rationalToNumber(measure.startBeat)
     const capacityBeats =
-      (measure.timeSignature.numerator * 4) / measure.timeSignature.denominator
+      (measure.timeSignature.numerator * DEFAULT_TIME_SIGNATURE_NUMERATOR)
+      / measure.timeSignature.denominator
     if (capacityBeats <= 0) continue
     const ratioPosition = Math.min(1, Math.max(0, (beat - start) / capacityBeats))
     changes.push({
@@ -416,12 +427,14 @@ export function buildStudioScore(project: PracticeProject): StudioScoreView {
   const lastMeasure = measures[measures.length - 1]
   const lastTick = lastMeasure ? measureTicks(lastMeasure).end : 0
   const spans = buildSpans(tab, track, firstTick, lastTick)
-  const initialBpm = rationalToNumber(tab.writtenTempoMap[0]?.bpm ?? { numerator: 120, denominator: 1 })
+  const initialBpm = rationalToNumber(
+    tab.writtenTempoMap[0]?.bpm ?? { numerator: DEFAULT_TEMPO_BPM, denominator: 1 },
+  )
   const initialTs = timeSignatureText(firstMeasure)
   const lines = [
     `\\title "${escapeAlphaTexString(tab.title || project.name)}"`,
     `\\tempo ${formatDecimal(initialBpm)}`,
-    `\\ts (${firstMeasure?.timeSignature.numerator ?? 4} ${firstMeasure?.timeSignature.denominator ?? 4})`,
+    `\\ts (${firstMeasure?.timeSignature.numerator ?? DEFAULT_TIME_SIGNATURE_NUMERATOR} ${firstMeasure?.timeSignature.denominator ?? DEFAULT_TIME_SIGNATURE_DENOMINATOR})`,
     `\\track "${escapeAlphaTexString(track?.name ?? 'Guitar')}"`,
     '\\staff {tabs}',
     tuningLabels.length > 0 ? `\\tuning (${tuningLabels.join(' ')})` : '\\tuning (E4 B3 G3 D3 A2 E2)',

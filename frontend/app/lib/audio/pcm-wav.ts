@@ -20,6 +20,15 @@ export interface WaveformPeaks {
 
 const WAV_HEADER_BYTES = 12
 const CHUNK_HEADER_BYTES = 8
+const FOURCC_BYTES = 4
+const CHUNK_SIZE_OFFSET_BYTES = 4
+const WAVE_ID_OFFSET_BYTES = 8
+const FMT_MIN_BYTES = 16
+const FMT_CHANNELS_OFFSET_BYTES = 2
+const FMT_SAMPLE_RATE_OFFSET_BYTES = 4
+const FMT_BIT_DEPTH_OFFSET_BYTES = 14
+const WORD_ALIGNMENT_BYTES = 2
+const PCM16_FRAME_BYTES = 2
 const PCM_FORMAT = 1
 const MONO_CHANNELS = 1
 const SIXTEEN_BIT_DEPTH = 16
@@ -39,7 +48,7 @@ export function decodeNormalizedMonoWav(buffer: ArrayBuffer): DecodedMonoPcm16 {
 
   const view = new DataView(buffer)
   const riff = readFourCc(view, 0)
-  const wave = readFourCc(view, 8)
+  const wave = readFourCc(view, WAVE_ID_OFFSET_BYTES)
   if (riff !== 'RIFF' || wave !== 'WAVE') {
     throw new WavFormatError('The source file is not a RIFF/WAVE audio file.')
   }
@@ -54,24 +63,24 @@ export function decodeNormalizedMonoWav(buffer: ArrayBuffer): DecodedMonoPcm16 {
 
   while (offset + CHUNK_HEADER_BYTES <= buffer.byteLength) {
     const chunkId = readFourCc(view, offset)
-    const chunkSize = view.getUint32(offset + 4, true)
+    const chunkSize = view.getUint32(offset + CHUNK_SIZE_OFFSET_BYTES, true)
     const bodyStart = offset + CHUNK_HEADER_BYTES
     const bodyEnd = Math.min(bodyStart + chunkSize, buffer.byteLength)
 
     if (chunkId === 'fmt ') {
-      if (chunkSize < 16 || bodyStart + 16 > buffer.byteLength) {
+      if (chunkSize < FMT_MIN_BYTES || bodyStart + FMT_MIN_BYTES > buffer.byteLength) {
         throw new WavFormatError('The source WAV format chunk is invalid.')
       }
       audioFormat = view.getUint16(bodyStart, true)
-      channels = view.getUint16(bodyStart + 2, true)
-      sampleRate = view.getUint32(bodyStart + 4, true)
-      bitDepth = view.getUint16(bodyStart + 14, true)
+      channels = view.getUint16(bodyStart + FMT_CHANNELS_OFFSET_BYTES, true)
+      sampleRate = view.getUint32(bodyStart + FMT_SAMPLE_RATE_OFFSET_BYTES, true)
+      bitDepth = view.getUint16(bodyStart + FMT_BIT_DEPTH_OFFSET_BYTES, true)
     } else if (chunkId === 'data') {
       dataOffset = bodyStart
       dataLength = bodyEnd - bodyStart
     }
 
-    offset = bodyStart + chunkSize + (chunkSize % 2)
+    offset = bodyStart + chunkSize + (chunkSize % WORD_ALIGNMENT_BYTES)
   }
 
   if (audioFormat !== PCM_FORMAT) {
@@ -90,10 +99,10 @@ export function decodeNormalizedMonoWav(buffer: ArrayBuffer): DecodedMonoPcm16 {
     throw new WavFormatError('The source WAV has no audio data chunk.')
   }
 
-  const frameCount = Math.floor(dataLength / 2)
+  const frameCount = Math.floor(dataLength / PCM16_FRAME_BYTES)
   const samples = new Float32Array(frameCount)
   for (let index = 0; index < frameCount; index += 1) {
-    const sample = view.getInt16(dataOffset + index * 2, true)
+    const sample = view.getInt16(dataOffset + index * PCM16_FRAME_BYTES, true)
     samples[index] = sample < 0 ? sample / -INT16_MIN : sample / INT16_MAX
   }
 
@@ -119,10 +128,9 @@ export function computeWaveformPeaks(
 }
 
 function readFourCc(view: DataView, offset: number): string {
-  return String.fromCharCode(
-    view.getUint8(offset),
-    view.getUint8(offset + 1),
-    view.getUint8(offset + 2),
-    view.getUint8(offset + 3),
-  )
+  let text = ''
+  for (let index = 0; index < FOURCC_BYTES; index += 1) {
+    text += String.fromCharCode(view.getUint8(offset + index))
+  }
+  return text
 }

@@ -484,9 +484,40 @@ export default withNuxt(
       'app/components/**/*.vue',
       'app/composables/**/*.ts',
       'app/stores/**/*.ts',
+      'app/lib/practice-transport.ts',
+      'app/lib/practice-loop.ts',
+      'app/lib/loop-source-time.ts',
+      'app/lib/practice-score.ts',
+      'app/lib/studio-timeline.ts',
+      'app/lib/sync-alignment.ts',
+      'app/lib/audio/**/*.ts',
     ],
     rules: {
       'local/no-magic-numbers': 'error',
+    },
+  },
+  {
+    files: ['tests/e2e/**/*.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name='poll'] CallExpression[callee.name='scoreMarkup']",
+          message:
+            'Use expectScoreRefreshed or expectScoreUnchanged from tests/e2e/support.ts instead of polling scoreMarkup directly.',
+        },
+        {
+          selector: "Literal[value='.at-surface']",
+          message:
+            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
+        },
+        {
+          selector: "TemplateElement[value.raw='.at-surface']",
+          message:
+            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
+        },
+      ],
     },
   },
   {
