@@ -38,11 +38,11 @@ RiffTrace presents itself as a **Field Desk studio instrument panel, not a SaaS 
 - Use **tabular numerals** for BPM, exact beats, Source Time, string/fret, counts, and numeric fields.
 - Notation: alphaTab's bundled music font.
 - No new webfont dependency; the prototype stacks rely on locally available fonts and their fallbacks.
-- Define font-family and type-scale tokens so the display/UI and mono faces can be swapped later without touching components. `local/no-arbitrary-type-size` rejects arbitrary `text-[<length>]` utilities in favor of the type-scale classes (`text-micro`, `text-small`, `text-helper`, `text-ui`, `text-body`, `text-title`, `text-display`).
+- Define font-family and type-scale tokens so the display/UI and mono faces can be swapped later without touching components. `local/no-arbitrary-type-size` rejects arbitrary `text-[<length>]` utilities in favor of the type-scale classes (`text-micro`, `text-small`, `text-helper`, `text-ui`, `text-body`, `text-title`, `text-display`). Studio Desk prototype micro/macro labels and readouts use the additional semantic `--rt-text-*` tokens in scoped component CSS: `nano` (8.5px), `tiny` (9px), `compact` (9.5px), `meta` (10.5px), `label` (11.5px), `subtitle` (15px), `readout` (23px), `metric` (25px), and `score-title` (27px), alongside the base scale. These are explicit, theme-independent prototype sizes and must not be replaced with raw `font-size` literals.
 
 ## 4. Spacing and density
 
-- **4px base grid**.
+- **4px base grid** for general layout rhythm; Studio Desk reproduces the prototype's compact control interiors and label gaps with scoped component CSS (including half-step values such as 3, 5, 7, 9, 14, and 22px margins/padding), while layout-level toolbar, panel, and page spacing stays on the 4px rhythm.
 - Spacing scale: `4, 8, 12, 16, 24, 32, 48`.
 - Compact desktop density:
   - controls: `28–32px`
@@ -195,6 +195,8 @@ Warm bone paper, black ink, signal orange, and dark hardware. The prototype pale
 | `border.hardware-subtle` | `#2B2722` | `#322C26` | Hardware dividers |
 | `text.on-hardware` | `#F2EEE5` | `#F1ECE2` | Primary text on hardware |
 | `text.on-hardware-muted` | `#ADA598` | `#ABA295` | Secondary text on hardware |
+| `text.on-hardware-accent` | `#FFB48F` | `#FFB694` | Accessible accent labels and active states on hardware |
+| `text.on-hardware-error` | `#F08A84` | `#F08A84` | Error text on hardware |
 
 ### Flag tokens
 
@@ -218,6 +220,8 @@ Dedicated tokens for the theme-bound Score Surface (alphaTab notation); semantic
 | `score.ink` | `#171614` | `#F1ECE2` | Fret numbers and glyphs |
 | `score.ink-muted` | `#5F5A50` | `#ABA295` | Measure numbers, secondary notation |
 | `score.line` | `#8F8779` | `#4A443B` | Staff lines, stems, barlines |
+| `score.line-soft` | `#D2CABD` | `#38322B` | Score dividers and tablature edge rules |
+| `score.accent` | `#C23D12` | `#FF6B2F` | Score accent labels, active measure outlines, and hover emphasis |
 | `score.cursor` | `#C23D12` | `#FF6B2F` | Playback cursor and beat highlight |
 | `score.selection-bg` | `rgba(240, 90, 36, 0.14)` | `rgba(255, 107, 47, 0.16)` | Selected note/measure background |
 | `score.loop-bg` | `rgba(240, 90, 36, 0.12)` | `rgba(255, 107, 47, 0.12)` | Loop Region range highlight |

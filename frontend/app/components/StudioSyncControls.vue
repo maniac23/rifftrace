@@ -425,7 +425,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__title {
   margin: 0;
   color: var(--rt-text-on-hardware);
-  font-size: 15px;
+  font-size: var(--rt-text-subtitle);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
@@ -451,7 +451,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   background: transparent;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 8.5px;
+  font-size: var(--rt-text-nano);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1;
@@ -471,7 +471,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__desc {
   margin: 6px 0 0;
   color: var(--rt-text-on-hardware-muted);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   line-height: 1.5;
 }
 
@@ -508,7 +508,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 
 .rt-sync__mode strong {
   font-family: var(--rt-font-display);
-  font-size: 11.5px;
+  font-size: var(--rt-text-label);
   font-weight: 650;
   line-height: 1.3;
 }
@@ -546,12 +546,12 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__note {
   margin: 6px 0 0;
   color: var(--rt-text-on-hardware-muted);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   line-height: 1.45;
 }
 
 .rt-sync__mode-note {
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
 }
 
 .rt-sync__readout {
@@ -570,7 +570,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 
 .rt-sync__readout dt {
   color: var(--rt-text-on-hardware-muted);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-weight: 500;
   line-height: 1.4;
 }
@@ -578,7 +578,9 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__readout dd {
   margin: 0;
   color: var(--rt-text-on-hardware);
-  font-size: 10px;
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  font-variant-numeric: tabular-nums;
   font-weight: 550;
   line-height: 1.4;
   text-align: right;
@@ -601,7 +603,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   margin: 0;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 8.5px;
+  font-size: var(--rt-text-nano);
   font-weight: 600;
   letter-spacing: 0.05em;
   line-height: 1.3;
@@ -612,7 +614,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   margin: 4px 0 0;
   color: var(--rt-accent-fill);
   font-family: var(--rt-font-mono);
-  font-size: 25px;
+  font-size: var(--rt-text-metric);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.03em;
@@ -623,7 +625,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   margin: 4px 0 0;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   line-height: 1.35;
 }
 
@@ -642,7 +644,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   background: var(--rt-surface-hardware-raised);
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-display);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-weight: 600;
   box-shadow: none;
 }
@@ -684,7 +686,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   margin: 0;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-weight: 600;
   letter-spacing: 0.055em;
   line-height: 1.3;
@@ -694,7 +696,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__section-head span {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
 }
 
 .rt-sync__grid {
@@ -707,7 +709,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__grid .rt-sync__btn {
   padding: 0 4px;
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
 }
 
 .rt-sync__heading {
@@ -727,7 +729,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   list-style: none;
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   font-weight: 500;
   line-height: 1.5;
 }
@@ -750,7 +752,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 .rt-sync__empty {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9.5px;
+  font-size: var(--rt-text-compact);
 }
 
 .rt-sync__warning {
@@ -766,7 +768,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-weight: 600;
 }
 
@@ -774,7 +776,7 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
   margin: 4px 0 0;
   padding-left: 16px;
   color: var(--rt-text-on-hardware-muted);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   line-height: 1.45;
 }
 
@@ -800,6 +802,6 @@ function nudgeScale(factor: { numerator: number; denominator: number }): void {
 }
 
 .rt-sync :deep([role='alert']) {
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
 }
 </style>

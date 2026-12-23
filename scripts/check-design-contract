@@ -36,7 +36,12 @@ TEXT_CONTRAST_PAIRS = [
     ),
     *(
         (role, surface)
-        for role in ("text.on-hardware", "text.on-hardware-muted")
+        for role in (
+            "text.on-hardware",
+            "text.on-hardware-muted",
+            "text.on-hardware-accent",
+            "text.on-hardware-error",
+        )
         for surface in HARDWARE_SURFACES
     ),
     ("on-accent", "accent.fill"),
@@ -46,6 +51,7 @@ TEXT_CONTRAST_PAIRS = [
     ("danger.text", "danger.surface"),
     ("score.ink", "score.surface"),
     ("score.ink-muted", "score.surface"),
+    ("score.accent", "score.surface"),
     ("flag.low.text", "flag.low.subtle"),
     ("flag.out.text", "flag.out.subtle"),
     ("flag.overlap.text", "flag.overlap.subtle"),

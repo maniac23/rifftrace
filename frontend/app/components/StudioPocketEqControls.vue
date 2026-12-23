@@ -152,7 +152,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
 .rt-eq > div:first-child p {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   letter-spacing: 0.06em;
 }
 
@@ -163,14 +163,14 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
   background: var(--rt-surface-hardware-raised);
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-display);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-weight: 600;
 }
 
 .rt-eq :deep(button[aria-checked='false']) {
   border-color: var(--rt-accent-fill);
   background: var(--rt-surface-hardware-overlay);
-  color: var(--rt-accent-fill);
+  color: var(--rt-text-on-hardware-accent);
 }
 
 .rt-eq :deep(button:hover:not(:disabled)) {

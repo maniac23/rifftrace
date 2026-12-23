@@ -91,14 +91,23 @@
   --rt-font-display: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --rt-font-ui: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --rt-font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+  --rt-text-nano: 8.5px;
+  --rt-text-tiny: 9px;
+  --rt-text-compact: 9.5px;
   --rt-text-micro: 10px;
+  --rt-text-meta: 10.5px;
   --rt-text-small: 11px;
+  --rt-text-label: 11.5px;
   --rt-text-helper: 12px;
   --rt-leading-helper: 1.55;
   --rt-text-ui: 13px;
   --rt-text-body: 14px;
+  --rt-text-subtitle: 15px;
   --rt-text-title: 17px;
   --rt-text-display: 21px;
+  --rt-text-readout: 23px;
+  --rt-text-metric: 25px;
+  --rt-text-score-title: 27px;
 
   /* Shape and motion — tight Field Desk radii and restrained timings */
   --rt-radius-xs: 2px;
@@ -153,6 +162,8 @@
   --rt-border-hardware-subtle: var(--rt-p-char-825);
   --rt-text-on-hardware: var(--rt-p-bone-50);
   --rt-text-on-hardware-muted: var(--rt-p-bone-300);
+  --rt-text-on-hardware-accent: var(--rt-p-orange-200);
+  --rt-text-on-hardware-error: var(--rt-p-red-400);
 
   /* Semantic — danger */
   --rt-danger: var(--rt-p-danger-700);
@@ -178,6 +189,7 @@
   --rt-score-ink-muted: var(--rt-p-ink-700);
   --rt-score-line: var(--rt-p-ink-450);
   --rt-score-line-soft: var(--rt-p-paper-300);
+  --rt-score-accent: var(--rt-p-orange-700);
   --rt-score-cursor: var(--rt-p-orange-700);
   --rt-score-selection-bg: rgba(240, 90, 36, 0.14);
   --rt-score-loop-bg: rgba(240, 90, 36, 0.12);
@@ -221,6 +233,8 @@
   --rt-border-hardware-subtle: var(--rt-p-char-325);
   --rt-text-on-hardware: var(--rt-p-bone-100);
   --rt-text-on-hardware-muted: var(--rt-p-bone-400);
+  --rt-text-on-hardware-accent: var(--rt-p-orange-100);
+  --rt-text-on-hardware-error: var(--rt-p-red-400);
 
   --rt-danger: var(--rt-p-danger-400);
   --rt-danger-hover: var(--rt-p-danger-300);
@@ -243,6 +257,7 @@
   --rt-score-ink-muted: var(--rt-p-bone-400);
   --rt-score-line: var(--rt-p-char-350);
   --rt-score-line-soft: var(--rt-p-char-600);
+  --rt-score-accent: var(--rt-p-orange-450);
   --rt-score-cursor: var(--rt-p-orange-450);
   --rt-score-selection-bg: rgba(255, 107, 47, 0.16);
   --rt-score-loop-bg: rgba(255, 107, 47, 0.12);
@@ -287,6 +302,8 @@
   --color-text-disabled: var(--rt-text-disabled);
   --color-text-on-hardware: var(--rt-text-on-hardware);
   --color-text-on-hardware-muted: var(--rt-text-on-hardware-muted);
+  --color-text-on-hardware-accent: var(--rt-text-on-hardware-accent);
+  --color-text-on-hardware-error: var(--rt-text-on-hardware-error);
   --color-accent: var(--rt-accent);
   --color-accent-fill: var(--rt-accent-fill);
   --color-accent-fill-hover: var(--rt-accent-fill-hover);
@@ -311,6 +328,8 @@
   --color-score-ink: var(--rt-score-ink);
   --color-score-ink-muted: var(--rt-score-ink-muted);
   --color-score-line: var(--rt-score-line);
+  --color-score-line-soft: var(--rt-score-line-soft);
+  --color-score-accent: var(--rt-score-accent);
   --color-score-cursor: var(--rt-score-cursor);
   --color-score-selection-bg: var(--rt-score-selection-bg);
   --color-score-loop-bg: var(--rt-score-loop-bg);

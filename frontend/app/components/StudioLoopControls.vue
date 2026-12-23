@@ -406,7 +406,7 @@ function handleScorePick(side: LoopMarkerSide): void {
 .rt-loop > div:first-child p {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   letter-spacing: 0.06em;
 }
 
@@ -421,7 +421,7 @@ function handleScorePick(side: LoopMarkerSide): void {
   background: var(--rt-surface-hardware-raised);
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-display);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-weight: 600;
   box-shadow: none;
 }
@@ -442,7 +442,7 @@ function handleScorePick(side: LoopMarkerSide): void {
 .rt-loop :deep(button.border-accent) {
   border-color: var(--rt-accent-fill);
   background: var(--rt-surface-hardware-overlay);
-  color: var(--rt-accent-fill);
+  color: var(--rt-text-on-hardware-accent);
 }
 
 .rt-loop :deep(button:disabled) {
@@ -457,7 +457,7 @@ function handleScorePick(side: LoopMarkerSide): void {
   background: var(--rt-surface-hardware-raised);
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
 }
 
 .rt-loop :deep(select:focus-visible),
@@ -469,7 +469,7 @@ function handleScorePick(side: LoopMarkerSide): void {
 .rt-loop :deep(.rt-field-label) {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;

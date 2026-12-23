@@ -13,6 +13,9 @@ import {
 
 let backend: TestBackend
 
+/** Prototype `.tab-surface` uses 4px horizontal padding on each side of the alphaTab surface. */
+const SCORE_TAB_HORIZONTAL_INSET_PX = 8
+
 test.beforeAll(async () => {
   backend = await startTestBackend()
 })
@@ -131,6 +134,8 @@ async function readStudioDeskGeometry(page: Page) {
     const cursor = queryOptional('[data-testid="studio-score-cursor"]')
     const cursorCap = queryOptional('[data-testid="studio-score-cursor-cap"]')
     const sourceStyle = getComputedStyle(source)
+    const inspector = queryOptional('[data-testid="studio-inspector"]')
+    const transportBar = query('[data-testid="studio-transport-bar"]')
     const cursorStyle = cursor ? getComputedStyle(cursor) : null
     const capStyle = cursorCap ? getComputedStyle(cursorCap) : null
     const dockBox = dock?.getBoundingClientRect()
@@ -161,6 +166,10 @@ async function readStudioDeskGeometry(page: Page) {
       capHeight: cursorCap?.getBoundingClientRect().height ?? 0,
       capBackground: capStyle?.backgroundColor ?? '',
       capRadius: capStyle?.borderRadius ?? '',
+      inspectorBackground: inspector ? getComputedStyle(inspector).backgroundColor : '',
+      inspectorColor: inspector ? getComputedStyle(inspector).color : '',
+      transportBackground: getComputedStyle(transportBar).backgroundColor,
+      transportColor: getComputedStyle(transportBar).color,
     }
   })
 }
@@ -557,6 +566,8 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   const lightSourceAccent = cssHexToRgb(lightTokens.accentFill)
   const lightScoreSurface = cssHexToRgb(lightTokens.scoreSurface)
   const lightScoreCursor = cssHexToRgb(lightTokens.scoreCursor)
+  const lightHardware = cssHexToRgb(lightTokens.hardware)
+  const lightOnHardware = cssHexToRgb(lightTokens.textOnHardware)
   const wideLayout = await readStudioDeskGeometry(page)
   expect(wideLayout.bar.height).toBe(58)
   expect(wideLayout.sourceBackground).toBe(lightSourceBackground)
@@ -568,6 +579,10 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   expect(wideLayout.dock).not.toBeNull()
   expect(Math.round(wideLayout.dock?.width ?? 0)).toBe(340)
   expect(wideLayout.score.right).toBeLessThanOrEqual((wideLayout.dock?.left ?? 0) + 1)
+  expect(wideLayout.inspectorBackground).toBe(lightHardware)
+  expect(wideLayout.inspectorColor).toBe(lightOnHardware)
+  expect(wideLayout.transportBackground).toBe(lightHardware)
+  expect(wideLayout.transportColor).toBe(lightOnHardware)
   expect(wideLayout.scoreBackground).toBe(lightScoreSurface)
   expect(wideLayout.scoreHeaderBackground).toBe(lightScoreSurface)
   expect(wideLayout.scoreCardBackground).toBe(lightScoreSurface)
@@ -575,7 +590,7 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   expect(wideLayout.scrollOverflowY).toBe('auto')
   expect(wideLayout.card.width).toBeGreaterThanOrEqual(wideLayout.scroll.width * 0.98)
   const wideSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
-  expect(wideSurfaceWidth).toBeGreaterThanOrEqual(wideLayout.card.width - 8)
+  expect(wideSurfaceWidth).toBeGreaterThanOrEqual(wideLayout.card.width - SCORE_TAB_HORIZONTAL_INSET_PX)
   expect(wideLayout.scrollHeight).toBeGreaterThan(wideLayout.scrollClientHeight)
   expect(wideLayout.cursorBackground).toBe(lightScoreCursor)
   expect(Math.round(wideLayout.cursorWidth)).toBe(2)
@@ -603,12 +618,18 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   const darkTokens = await readFieldDeskTokens(page)
   const darkScoreSurface = cssHexToRgb(darkTokens.scoreSurface)
   const darkScoreCursor = cssHexToRgb(darkTokens.scoreCursor)
+  const darkHardware = cssHexToRgb(darkTokens.hardware)
+  const darkOnHardware = cssHexToRgb(darkTokens.textOnHardware)
   const darkStudio = await readStudioDeskGeometry(page)
   expect(darkStudio.scoreBackground).toBe(darkScoreSurface)
   expect(darkStudio.scoreHeaderBackground).toBe(darkScoreSurface)
   expect(darkStudio.scoreCardBackground).toBe(darkScoreSurface)
   expect(darkStudio.cursorBackground).toBe(darkScoreCursor)
   expect(darkStudio.capBackground).toBe(darkScoreCursor)
+  expect(darkStudio.inspectorBackground).toBe(darkHardware)
+  expect(darkStudio.inspectorColor).toBe(darkOnHardware)
+  expect(darkStudio.transportBackground).toBe(darkHardware)
+  expect(darkStudio.transportColor).toBe(darkOnHardware)
   await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
 
   await page.getByRole('button', { name: 'Close Inspector' }).click()
@@ -623,7 +644,9 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   expect(narrowLayout.source.right).toBeLessThanOrEqual(375)
   expect(narrowLayout.scroll.right).toBeLessThanOrEqual(375)
   expect(narrowLayout.card.width).toBeGreaterThanOrEqual(narrowLayout.scroll.width * 0.95)
-  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(narrowLayout.card.width - 8)
+  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(
+    narrowLayout.card.width - SCORE_TAB_HORIZONTAL_INSET_PX,
+  )
 
   await page.setViewportSize({ width: 320, height: 720 })
   await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(320)

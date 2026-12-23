@@ -94,7 +94,7 @@ const themeLabel = computed(() =>
   margin: 0;
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-display);
-  font-size: 11.5px;
+  font-size: var(--rt-text-label);
   font-weight: 700;
   letter-spacing: 0.05em;
   line-height: 1;

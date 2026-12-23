@@ -46,7 +46,7 @@ const TARGET_BAR_PITCH_PIXELS = 8
 const BAR_GAP_PIXELS = 2
 const MIN_BAR_WIDTH_PIXELS = 1
 const MIN_BAR_HEIGHT_PIXELS = 3
-const WAVEFORM_HEIGHT_PIXELS = 52
+const WAVEFORM_HEIGHT_PIXELS = 54
 const MAX_DEVICE_PIXEL_RATIO = 2
 const HALF_FACTOR = 2
 const WAVEFORM_VERTICAL_PADDING_PIXELS = 6
@@ -91,9 +91,9 @@ const waveformValueText = computed(
     `${formatStudioSourceClock(props.selection.sourceSeconds)} Source Time · ${formatStudioSelection(props.selection)}`,
 )
 const FIRST_TICK_POSITION = 0
-const SECOND_TICK_POSITION = 1 / 3
-const THIRD_TICK_POSITION = 2 / 3
 const LAST_TICK_POSITION = 1
+const TICK_COUNT = 3
+const SECOND_STEP_MULTIPLIER = 2
 const SECONDS_PER_MINUTE = 60
 const SECONDS_PAD_LENGTH = 2
 
@@ -106,13 +106,13 @@ function formatTickClock(seconds: number): string {
 
 const timeTicks = computed(() => {
   if (duration.value <= 0) return []
-  return [FIRST_TICK_POSITION, SECOND_TICK_POSITION, THIRD_TICK_POSITION, LAST_TICK_POSITION].map(
-    (ratio) => ({
-      ratio,
-      leftPercent: ratio * MAX_PERCENT,
-      label: formatTickClock(duration.value * ratio),
-    }),
-  )
+  const stepSeconds = Math.max(1, Math.floor(duration.value / TICK_COUNT))
+  const offsets = [FIRST_TICK_POSITION, stepSeconds, stepSeconds * SECOND_STEP_MULTIPLIER]
+  return [...offsets, LAST_TICK_POSITION * duration.value].map((seconds) => ({
+    ratio: seconds / duration.value,
+    leftPercent: (seconds / duration.value) * MAX_PERCENT,
+    label: formatTickClock(seconds),
+  }))
 })
 const anchorMarkers = computed(() => {
   if (duration.value <= 0) return []
@@ -484,7 +484,7 @@ onBeforeUnmount(() => {
       <div class="rt-source__tools">
         <span
           v-if="store.isSyncMode"
-          class="rt-source__tool rt-source__status"
+          class="rt-source__status"
           data-testid="studio-sync-mode-indicator"
         >
           Sync mode
@@ -492,13 +492,14 @@ onBeforeUnmount(() => {
         <Popover
           :is-open="isSyncPopoverOpen"
           label="Sync Map controls"
-          content-class="rt-hardware-popover w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-0"
+          content-class="rt-hardware-popover w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-3"
           @update:open="isSyncPopoverOpen = $event"
         >
           <template #trigger>
             <button
               type="button"
               class="rt-source__tool"
+              :class="{ 'is-active': isSyncPopoverOpen }"
               :aria-label="`Sync Map controls: ${anchorSummary}, revision ${project.alignment.anchorRevision}`"
               :aria-expanded="isSyncPopoverOpen"
               data-testid="studio-sync-popover-trigger"
@@ -555,8 +556,8 @@ onBeforeUnmount(() => {
         <div class="rt-source__wave-wrap">
           <div class="rt-source__ticks" aria-hidden="true">
             <span
-              v-for="tick in timeTicks"
-              :key="tick.label"
+              v-for="(tick, tickIndex) in timeTicks"
+              :key="`${tickIndex}-${tick.label}`"
               :class="tick.ratio === 0 ? 'is-first' : tick.ratio === 1 ? 'is-last' : ''"
               :style="{ left: `${tick.leftPercent}%` }"
             >
@@ -699,7 +700,7 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--rt-text-primary);
   font-family: var(--rt-font-display);
-  font-size: 13px;
+  font-size: var(--rt-text-ui);
   font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1.2;
@@ -712,7 +713,7 @@ onBeforeUnmount(() => {
   margin: 3px 0 0;
   color: var(--rt-text-muted);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   font-weight: 500;
   line-height: 1.3;
 }
@@ -738,7 +739,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--rt-text-primary);
   font-family: var(--rt-font-mono);
-  font-size: 9.5px;
+  font-size: var(--rt-text-compact);
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1;
@@ -767,8 +768,20 @@ onBeforeUnmount(() => {
 }
 
 .rt-source__status {
-  border-color: var(--rt-accent-fill);
-  color: var(--rt-accent-fill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--rt-accent);
+  border-radius: var(--rt-radius-sm);
+  background: transparent;
+  color: var(--rt-accent);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-compact);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .rt-source__summary {
@@ -783,6 +796,16 @@ onBeforeUnmount(() => {
 
 .rt-source__chevron {
   color: var(--rt-text-muted);
+}
+
+.rt-source__tool.is-active {
+  border-color: var(--rt-accent-fill);
+  color: var(--rt-accent-fill);
+}
+
+.rt-source__tool.is-active .rt-source__chevron {
+  color: var(--rt-accent-fill);
+  transform: rotate(180deg);
 }
 
 .rt-source__timeline {
@@ -804,7 +827,7 @@ onBeforeUnmount(() => {
 .rt-source__clock-label {
   color: var(--rt-text-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-weight: 600;
   letter-spacing: 0.07em;
   line-height: 1.2;
@@ -814,7 +837,7 @@ onBeforeUnmount(() => {
 .rt-source__clock-value {
   color: var(--rt-text-primary);
   font-family: var(--rt-font-mono);
-  font-size: 23px;
+  font-size: var(--rt-text-readout);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.04em;
@@ -832,7 +855,7 @@ onBeforeUnmount(() => {
   height: 13px;
   color: var(--rt-text-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 1;
@@ -899,8 +922,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 14px;
-  margin-left: -7px;
+  width: 24px;
+  margin-left: -12px;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -943,8 +966,7 @@ onBeforeUnmount(() => {
 
 .rt-source__anchor:hover .rt-source__anchor-pin,
 .rt-source__anchor:focus .rt-source__anchor-pin,
-.rt-source__anchor:focus-visible .rt-source__anchor-pin,
-.rt-source__anchor.is-selected .rt-source__anchor-pin {
+.rt-source__anchor:focus-visible .rt-source__anchor-pin {
   background: currentColor;
   transform: translate(-50%, -2px) rotate(45deg) scale(1.1);
 }
@@ -952,15 +974,16 @@ onBeforeUnmount(() => {
 .rt-source__anchor-tag {
   pointer-events: none;
   position: absolute;
-  top: 14px;
+  bottom: calc(100% + 7px);
   left: 50%;
   transform: translateX(-50%);
-  padding: 3px 6px;
-  border-radius: 3px;
+  padding: 4px 6px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: var(--rt-radius-sm);
   background: var(--rt-text-primary);
   color: var(--rt-surface-canvas);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
@@ -984,8 +1007,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 14px;
-  margin-left: -7px;
+  width: 24px;
+  margin-left: -12px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1034,7 +1057,7 @@ onBeforeUnmount(() => {
   background: var(--rt-surface-overlay);
   color: var(--rt-text-primary);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   line-height: 1.2;
   white-space: nowrap;
   opacity: 0;
@@ -1076,7 +1099,7 @@ onBeforeUnmount(() => {
   gap: 6px 16px;
   margin-top: 7px;
   color: var(--rt-text-muted);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   line-height: 1.4;
 }
 
@@ -1084,7 +1107,7 @@ onBeforeUnmount(() => {
   flex: none;
   color: var(--rt-text-primary);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   font-variant-numeric: tabular-nums;
   font-weight: 550;
 }

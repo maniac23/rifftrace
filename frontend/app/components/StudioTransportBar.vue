@@ -244,7 +244,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
             label="Loop Region"
             side="top"
             align="center"
-            content-class="rt-hardware-popover w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-0"
+            content-class="rt-hardware-popover w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-3"
             @update:open="handleLoopPopoverOpen"
           >
             <template #trigger>
@@ -268,7 +268,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
             :is-open="isSpeedPopoverOpen"
             label="Playback Speed"
             side="top"
-            content-class="rt-hardware-popover w-44 p-1.5"
+            content-class="rt-hardware-popover w-[188px] p-1.5"
             @update:open="handleSpeedPopoverOpen"
           >
             <template #trigger>
@@ -418,10 +418,14 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   background: var(--rt-accent-fill);
   color: var(--rt-on-accent);
   font-family: var(--rt-font-display);
-  font-size: 12px;
+  font-size: var(--rt-text-helper);
   font-weight: 700;
   line-height: 1;
   box-shadow: none;
+}
+
+.rt-transport__play :deep(svg) {
+  fill: currentColor;
 }
 
 .rt-transport__play:hover:not(:disabled),
@@ -483,7 +487,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 .rt-transport__label {
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 8.5px;
+  font-size: var(--rt-text-nano);
   font-weight: 600;
   letter-spacing: 0.055em;
   line-height: 1.2;
@@ -497,7 +501,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   gap: 4px;
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-mono);
-  font-size: 10.5px;
+  font-size: var(--rt-text-meta);
   font-variant-numeric: tabular-nums;
   font-weight: 550;
   line-height: 1.25;
@@ -505,21 +509,21 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 }
 
 .rt-transport__strong {
-  font-size: 14px;
+  font-size: var(--rt-text-body);
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
 .rt-transport__small {
   color: var(--rt-text-on-hardware-muted);
-  font-size: 9.5px;
+  font-size: var(--rt-text-compact);
   font-weight: 500;
 }
 
 .rt-transport__score-value {
-  font-family: var(--rt-font-display);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-meta);
+  font-weight: 550;
 }
 
 .rt-transport__controls {
@@ -541,7 +545,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   background: transparent;
   color: var(--rt-text-on-hardware);
   font-family: var(--rt-font-mono);
-  font-size: 9.5px;
+  font-size: var(--rt-text-compact);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -577,7 +581,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 .rt-transport__speed-value {
   color: var(--rt-accent-fill);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   font-weight: 650;
 }
 
@@ -590,7 +594,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   background: transparent;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 8.5px;
+  font-size: var(--rt-text-nano);
   line-height: 1;
 }
 
@@ -599,7 +603,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   padding: 4px 8px 6px;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 9px;
+  font-size: var(--rt-text-tiny);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -614,7 +618,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 .rt-transport__speed-option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   padding: 6px 8px;
   border: 1px solid transparent;
@@ -622,10 +626,19 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   background: transparent;
   color: var(--rt-text-on-hardware-muted);
   font-family: var(--rt-font-mono);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+}
+
+.rt-transport__speed-option::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 999px;
 }
 
 .rt-transport__speed-option:hover {
@@ -635,8 +648,14 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 }
 
 .rt-transport__speed-option.is-selected {
+  border-color: var(--rt-accent-fill);
   background: var(--rt-surface-hardware-raised);
   color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__speed-option.is-selected::before {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-accent-fill);
 }
 
 .rt-transport__speed-option:focus-visible {
@@ -645,6 +664,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 }
 
 .rt-transport__speed-check {
+  margin-left: auto;
   color: var(--rt-accent-fill);
 }
 
@@ -655,12 +675,12 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
   margin: 0;
   padding: 0 2px;
   color: var(--rt-text-on-hardware-muted);
-  font-size: 10px;
+  font-size: var(--rt-text-micro);
   line-height: 1.4;
 }
 
 .rt-transport__status--error {
-  color: var(--rt-flag-out-text);
+  color: var(--rt-text-on-hardware-error);
 }
 
 @media (max-width: 639px) {

@@ -27,7 +27,8 @@ const activeSummary = computed(() => {
     data-testid="command-bar"
   >
     <div
-      class="mx-auto flex h-full w-full max-w-[1440px] min-w-0 items-center justify-between gap-3 px-4 sm:px-[22px]"
+      class="mx-auto flex h-full w-full max-w-[1440px] min-w-0 items-center justify-between gap-3 px-4"
+      :class="store.view === VIEWS.PROJECT ? 'sm:px-[22px]' : 'sm:px-6'"
     >
       <div class="flex min-w-0 items-center" :class="store.view === VIEWS.PROJECT ? 'gap-2.5' : 'gap-2 sm:gap-3'">
         <button
