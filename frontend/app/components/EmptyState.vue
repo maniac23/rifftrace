@@ -19,7 +19,7 @@ const props = withDefaults(
   >
     <div
       v-if="props.icon"
-      class="mb-3 flex items-center justify-center rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken text-text-muted"
+      class="mb-3 flex items-center justify-center rounded-[var(--rt-radius-lg)] border border-border-subtle bg-surface-sunken text-text-muted"
       :class="props.compact ? 'h-8 w-8' : 'h-11 w-11'"
     >
       <Icon :icon="props.icon" :size="props.compact ? 16 : 20" />

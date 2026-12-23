@@ -443,17 +443,17 @@ async function commit(): Promise<void> {
 <template>
   <DialogRoot :open="true" @update:open="handleDialogOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden outline-none"
         data-testid="replace-dialog"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border-subtle p-4">
+        <div class="rt-dialog-header flex items-start justify-between gap-3 px-5 py-4">
           <div class="min-w-0">
-            <DialogTitle class="text-sm font-semibold text-text-primary">
+            <DialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
               {{ dialogTitle }}
             </DialogTitle>
-            <DialogDescription class="mt-1 text-helper text-text-muted">
+            <DialogDescription class="mt-1.5 text-helper text-text-muted">
               {{ dialogDescription }}
             </DialogDescription>
           </div>
@@ -471,10 +471,10 @@ async function commit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
           <div v-if="isAudioReplacement" class="grid gap-3">
             <label
-              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileAudio" :size="16" class="text-accent" />
@@ -498,7 +498,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="audioFile && store.activeProject"
-              class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 text-xs text-text-secondary"
+              class="min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 text-xs text-text-secondary"
               aria-label="Source Audio replacement review"
               data-testid="replace-audio-review"
             >
@@ -524,13 +524,13 @@ async function commit(): Promise<void> {
           <template v-else>
             <div class="grid gap-3 sm:grid-cols-2">
               <div v-if="!isGuitarPro" class="min-w-0">
-                <label class="block text-xs font-medium text-text-secondary" for="replace-tuning-select">
+                <label class="rt-field-label block text-text-secondary" for="replace-tuning-select">
                   Tuning
                 </label>
                 <select
                   id="replace-tuning-select"
                   v-model="tuningId"
-                  class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors focus:border-accent"
+                  class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-tuning-select"
                   :disabled="isPreviewing"
                   @change="handleTuningChange"
@@ -543,7 +543,7 @@ async function commit(): Promise<void> {
               </div>
 
               <label
-                class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+                class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
               >
                 <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                   <Icon :icon="FileMusic" :size="16" class="text-accent" />
@@ -569,11 +569,11 @@ async function commit(): Promise<void> {
               v-if="isGuitarPro && isLegacyGp"
               class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
             >
-              <label for="replace-encoding-select" class="font-medium">Legacy text encoding</label>
+              <label for="replace-encoding-select" class="rt-field-label text-text-secondary">Legacy text encoding</label>
               <select
                 id="replace-encoding-select"
                 v-model="gpEncoding"
-                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                 data-testid="replace-encoding-select"
                 :disabled="isPreviewing"
                 @change="handleEncodingChange"
@@ -604,7 +604,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="gpPreview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+              class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
               aria-labelledby="replace-gp-preview-heading"
               data-testid="replace-gp-preview"
             >
@@ -658,11 +658,11 @@ async function commit(): Promise<void> {
               />
 
               <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                <label for="replace-active-track-select" class="font-medium">Active track</label>
+                <label for="replace-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
                 <select
                   id="replace-active-track-select"
                   v-model="activeTrackId"
-                  class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                  class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-active-track-select"
                   :disabled="isPreviewing"
                   @change="handleActiveTrackChange"
@@ -723,7 +723,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="preview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+              class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
               aria-labelledby="replace-preview-heading"
               data-testid="replace-preview"
             >
@@ -770,11 +770,11 @@ async function commit(): Promise<void> {
                 v-if="preview.tracks.length > 1"
                 class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
               >
-                <label for="replace-midi-active-track-select" class="font-medium">Active track</label>
+                <label for="replace-midi-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
                 <select
                   id="replace-midi-active-track-select"
                   v-model="activeTrackId"
-                  class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                  class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-active-track-select"
                   :disabled="isPreviewing"
                   @change="handleActiveTrackChange"
@@ -900,7 +900,7 @@ async function commit(): Promise<void> {
 
           <div
             v-if="isAudioReplacement || candidateTab"
-            class="mt-4 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 text-xs"
+            class="mt-4 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 text-xs"
             :data-alignment-mode="isAlignmentResetRequired ? 'reset' : 'preserve'"
             data-testid="replace-alignment-notice"
           >
@@ -912,7 +912,7 @@ async function commit(): Promise<void> {
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-4">
+        <div class="rt-dialog-footer flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
           <span class="text-xs text-text-muted">{{ footerHint }}</span>
           <div class="flex items-center gap-2">
             <Button

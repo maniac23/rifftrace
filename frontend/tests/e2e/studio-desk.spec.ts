@@ -130,14 +130,14 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByTestId('studio-score-selection')).toContainText('Measure 6')
 
   const scoreCard = page.getByTestId('studio-score-card')
-  const darkBackground = await scoreCard.evaluate((element) => getComputedStyle(element).backgroundColor)
-  await page.getByTestId('studio-theme-toggle').click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   const lightBackground = await scoreCard.evaluate((element) => getComputedStyle(element).backgroundColor)
-  expect(lightBackground).not.toBe(darkBackground)
+  await page.getByTestId('studio-theme-toggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const darkBackground = await scoreCard.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(darkBackground).not.toBe(lightBackground)
   await expect(page.getByTestId('studio-theme-toggle')).toHaveAttribute(
     'aria-label',
-    'Switch to dark theme',
+    'Switch to light theme',
   )
 
   await page.getByRole('button', { name: 'Close Inspector' }).click()
@@ -151,7 +151,7 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
   await expect(page.getByTestId('studio-inspector-dock')).toHaveAttribute('aria-hidden', 'true')
 
   await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()

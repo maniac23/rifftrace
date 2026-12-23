@@ -54,19 +54,21 @@ function cancel(): void {
 <template>
   <AlertDialogRoot :open="props.isOpen" @update:open="handleOpenChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden outline-none"
         :data-testid="props.testId"
       >
-        <AlertDialogTitle class="text-sm font-semibold text-text-primary">
-          {{ props.title }}
-        </AlertDialogTitle>
-        <AlertDialogDescription class="mt-1 text-helper text-text-muted">
-          {{ props.description }}
-        </AlertDialogDescription>
+        <div class="rt-dialog-header px-5 py-4">
+          <AlertDialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+            {{ props.title }}
+          </AlertDialogTitle>
+          <AlertDialogDescription class="mt-1.5 text-helper text-text-muted">
+            {{ props.description }}
+          </AlertDialogDescription>
+        </div>
 
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <div class="rt-dialog-footer flex flex-wrap justify-end gap-2 px-5 py-3.5">
           <Button
             variant="secondary"
             size="md"

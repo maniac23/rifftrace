@@ -133,7 +133,11 @@ export const usePracticeStore = defineStore('practice', () => {
   const apiBase = (useRuntimeConfig().public.apiBase as string).replace(/\/$/, '')
 
   const view = ref<PracticeView>(VIEWS.LIBRARY)
-  const theme = ref<Theme>(THEMES.DARK)
+  const theme = ref<Theme>(
+    typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === THEMES.DARK
+      ? THEMES.DARK
+      : THEMES.LIGHT,
+  )
   const isStudioInspectorOpen = ref<boolean | null>(null)
   const projects = ref<PracticeProjectSummary[]>([])
   const libraryStatus = ref<LibraryStatus>(LIBRARY_STATUS.LOADING)
@@ -445,7 +449,7 @@ export const usePracticeStore = defineStore('practice', () => {
   function initTheme(): void {
     if (typeof window === 'undefined') return
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
-    applyTheme(stored === THEMES.LIGHT ? THEMES.LIGHT : THEMES.DARK)
+    applyTheme(stored === THEMES.DARK ? THEMES.DARK : THEMES.LIGHT)
   }
 
   function toggleTheme(): void {

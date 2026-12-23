@@ -372,17 +372,17 @@ async function commit(): Promise<void> {
 <template>
   <DialogRoot :open="props.isOpen" @update:open="(open) => (open ? emit('update:open', true) : close())">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden outline-none"
         data-testid="import-dialog"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border-subtle p-4">
+        <div class="rt-dialog-header flex items-start justify-between gap-3 px-5 py-4">
           <div class="min-w-0">
-            <DialogTitle class="text-sm font-semibold text-text-primary">
+            <DialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
               Create Practice Project
             </DialogTitle>
-            <DialogDescription class="mt-1 text-helper text-text-muted">
+            <DialogDescription class="mt-1.5 text-helper text-text-muted">
               Choose normalized audio and a Standard MIDI or Guitar Pro 3–8 tab, then review the mapping or import report.
             </DialogDescription>
           </div>
@@ -399,10 +399,10 @@ async function commit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="min-w-0">
-              <label class="block text-xs font-medium text-text-secondary" for="import-name-input">
+              <label class="rt-field-label block text-text-secondary" for="import-name-input">
                 Project name
               </label>
               <input
@@ -410,19 +410,19 @@ async function commit(): Promise<void> {
                 v-model="name"
                 type="text"
                 :maxlength="PROJECT_TITLE_MAX_LENGTH"
-                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-muted focus:border-accent"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
                 placeholder="My riff"
                 data-testid="import-name-input"
               >
             </div>
             <div v-if="!isGuitarPro" class="min-w-0">
-              <label class="block text-xs font-medium text-text-secondary" for="import-tuning-select">
+              <label class="rt-field-label block text-text-secondary" for="import-tuning-select">
                 Tuning
               </label>
               <select
                 id="import-tuning-select"
                 v-model="tuningId"
-                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors focus:border-accent"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors focus:border-accent"
                 data-testid="import-tuning-select"
                 @change="handleTuningChange"
               >
@@ -436,7 +436,7 @@ async function commit(): Promise<void> {
 
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <label
-              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileAudio" :size="16" class="text-accent" />
@@ -459,7 +459,7 @@ async function commit(): Promise<void> {
             </label>
 
             <label
-              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileMusic" :size="16" class="text-accent" />
@@ -485,11 +485,11 @@ async function commit(): Promise<void> {
             v-if="isGuitarPro && isLegacyGp"
             class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
           >
-            <label for="import-encoding-select" class="font-medium">Legacy text encoding</label>
+            <label for="import-encoding-select" class="rt-field-label text-text-secondary">Legacy text encoding</label>
             <select
               id="import-encoding-select"
               v-model="gpEncoding"
-              class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+              class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
               data-testid="import-encoding-select"
               :disabled="isPreviewing"
               @change="handleEncodingChange"
@@ -530,7 +530,7 @@ async function commit(): Promise<void> {
 
           <section
             v-if="gpPreview"
-            class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+            class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
             aria-labelledby="import-gp-preview-heading"
             data-testid="import-gp-preview"
           >
@@ -578,7 +578,7 @@ async function commit(): Promise<void> {
 
             <div
               v-if="gpPreview.repeatFallback"
-              class="mt-3 rounded-[var(--rt-radius-sm)] border border-flag-out-base bg-flag-out-subtle p-2 text-xs text-flag-out-text"
+              class="mt-3 rounded-[var(--rt-radius-lg)] border border-danger bg-danger-surface p-2 text-xs text-danger-text"
               role="alert"
               data-testid="import-repeat-fallback"
             >
@@ -587,11 +587,11 @@ async function commit(): Promise<void> {
             </div>
 
             <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-              <label for="import-active-track-select" class="font-medium">Active track</label>
+              <label for="import-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
               <select
                 id="import-active-track-select"
                 v-model="activeTrackId"
-                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                 data-testid="import-active-track-select"
                 :disabled="isPreviewing"
                 @change="handleActiveTrackChange"
@@ -654,7 +654,7 @@ async function commit(): Promise<void> {
 
           <section
             v-if="preview"
-            class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+            class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
             aria-labelledby="import-preview-heading"
             data-testid="import-preview"
           >
@@ -705,11 +705,11 @@ async function commit(): Promise<void> {
               v-if="preview.tracks.length > 1"
               class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
             >
-              <label for="import-active-track-select" class="font-medium">Active track</label>
+              <label for="import-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
               <select
                 id="import-active-track-select"
                 v-model="activeTrackId"
-                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                 data-testid="import-active-track-select"
                 :disabled="isPreviewing"
                 @change="handleActiveTrackChange"
@@ -751,7 +751,7 @@ async function commit(): Promise<void> {
 
             <div
               v-if="hasBlockingUnmapped"
-              class="mt-3 rounded-[var(--rt-radius-sm)] border border-flag-out-base bg-flag-out-subtle p-2 text-xs text-flag-out-text"
+              class="mt-3 rounded-[var(--rt-radius-lg)] border border-danger bg-danger-surface p-2 text-xs text-danger-text"
               role="alert"
               data-testid="import-unmapped-warning"
             >
@@ -836,7 +836,7 @@ async function commit(): Promise<void> {
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-4">
+        <div class="rt-dialog-footer flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
           <span v-if="preview && !nameValidation.ok" class="text-xs text-flag-out-text">
             {{ nameValidation.message }}
           </span>

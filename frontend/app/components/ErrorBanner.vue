@@ -23,14 +23,14 @@ const icon = computed(() => {
 const toneClasses = computed(() => {
   if (props.tone === 'warning') return 'border-flag-low-base bg-flag-low-subtle text-flag-low-text'
   if (props.tone === 'info') return 'border-border-default bg-surface-sunken text-text-primary'
-  return 'border-flag-out-base bg-flag-out-subtle text-flag-out-text'
+  return 'border-danger bg-danger-surface text-danger-text'
 })
 </script>
 
 <template>
   <div
     role="alert"
-    class="flex min-w-0 items-start gap-2.5 rounded-[var(--rt-radius-md)] border px-3 py-2.5"
+    class="flex min-w-0 items-start gap-3 rounded-[var(--rt-radius-lg)] border px-3 py-2.5"
     :class="toneClasses"
   >
     <Icon :icon="icon" :size="16" class="mt-0.5" />

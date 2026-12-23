@@ -27,8 +27,9 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   ghost: 'text-text-secondary hover:bg-surface-raised hover:text-text-primary',
   secondary:
     'bg-surface-raised text-text-secondary border border-border-default hover:border-border-strong hover:text-text-primary',
-  primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active',
-  danger: 'text-flag-out-text hover:bg-flag-out-subtle',
+  primary:
+    'border border-accent-fill bg-accent-fill text-on-accent hover:border-accent-fill-hover hover:bg-accent-fill-hover',
+  danger: 'text-danger-text hover:bg-danger-surface',
 }
 
 const isActive = computed(() => (props.pressed === undefined ? props.active : props.pressed))

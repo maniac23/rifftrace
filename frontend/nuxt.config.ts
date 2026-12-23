@@ -1,7 +1,7 @@
 import tailwindcss from '@tailwindcss/vite'
 import { THEME_STORAGE_KEY, THEMES } from './app/lib/constants'
 
-const themeBootScript = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t===${JSON.stringify(THEMES.LIGHT)}||t===${JSON.stringify(THEMES.DARK)}){document.documentElement.setAttribute('data-theme',t)}}catch(e){}})()`
+const themeBootScript = `(function(){var t=${JSON.stringify(THEMES.LIGHT)};try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(s===${JSON.stringify(THEMES.LIGHT)}||s===${JSON.stringify(THEMES.DARK)}){t=s}}catch(e){}document.documentElement.setAttribute('data-theme',t)})()`
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-16',
@@ -27,7 +27,7 @@ export default defineNuxtConfig({
       ],
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        { name: 'color-scheme', content: 'dark light' },
+        { name: 'color-scheme', content: 'light dark' },
       ],
     },
   },
