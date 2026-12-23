@@ -9,6 +9,7 @@ import {
 } from '~/lib/practice-transport'
 import { PLAYBACK_SPEED_OPTIONS } from '~/lib/practice-speed'
 import { LOOP_PLAYBACK_PHASE, wrapSourceTime } from '~/lib/practice-loop'
+import type { PocketEqSettings } from '~/lib/audio/pocket-eq'
 
 class FakeEngine implements PracticeTransportEngine {
   readonly waveformPeaks = [0.1, 0.8, 0.3]
@@ -40,6 +41,10 @@ class FakeEngine implements PracticeTransportEngine {
   })
   readonly setPlaybackSpeed = vi.fn(async (rate: number) => {
     this.rate = rate
+  })
+  pocketEq: PocketEqSettings | null = null
+  readonly setPocketEq = vi.fn(async (settings: PocketEqSettings) => {
+    this.pocketEq = settings
   })
   readonly getSourceTime = vi.fn(() => this.position)
 
@@ -391,6 +396,48 @@ describe('PracticeTransport', () => {
     await transport.setPlaybackSpeed(0.8)
     engine.advance(1)
     expect(transport.tick()).toBeCloseTo(3.3, 6)
+  })
+
+  it('applies Pocket EQ defaults and live session changes to the engine and preserves them across failover', async () => {
+    const compatibilityEngine = new FakeEngine(
+      0,
+      'compatibility',
+      'Compatibility mode: using browser pitch-preserved media playback.',
+    )
+    const { engine, transport } = setup({ compatibilityEngine })
+    const defaults: PocketEqSettings = {
+      lowCutHz: 90,
+      midGainDb: 2.5,
+      highCutHz: 6500,
+      isBypassed: false,
+    }
+    const custom: PocketEqSettings = {
+      lowCutHz: 0,
+      midGainDb: -6,
+      highCutHz: 12000,
+      isBypassed: true,
+    }
+
+    await transport.initialize()
+    expect(engine.setPocketEq).toHaveBeenCalledWith(defaults)
+    await expect(transport.setPocketEq({ ...custom, lowCutHz: 92 })).rejects.toThrow(/steps of 5/)
+
+    await transport.play()
+    engine.advance(1)
+    transport.tick()
+    await transport.setPocketEq(custom)
+    expect(engine.setPocketEq).toHaveBeenLastCalledWith(custom)
+    expect(transport.view.playback).toBe('playing')
+    expect(transport.view.sourceSeconds).toBeCloseTo(1, 6)
+    expect(engine.start).toHaveBeenCalledOnce()
+    expect(engine.seek).not.toHaveBeenCalled()
+
+    engine.errorHandler?.(new Error('The audio context was closed.'))
+    await transport.waitUntilReady()
+    expect(transport.view.engineMode).toBe('compatibility')
+    expect(compatibilityEngine.setPocketEq).toHaveBeenCalledWith(custom)
+    expect(compatibilityEngine.start).toHaveBeenCalledWith(expect.closeTo(1, 5))
+    expect(transport.view.playback).toBe('playing')
   })
 
   it('reports unavailable with both errors when neither engine can start', async () => {

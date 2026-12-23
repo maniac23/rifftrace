@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { PracticeAlignment, PracticeProject } from '~/lib/practice-schemas'
 import { rational, rationalToNumber } from '~/lib/practice-rational'
 import { LOOP_MODES } from '~/lib/practice-loop'
+import { POCKET_EQ_DEFAULTS } from '~/lib/audio/pocket-eq'
 import { createProvisionalAlignment } from '~/lib/sync-alignment'
 import { usePracticeStore, VIEWS } from '~/stores/practice'
 
@@ -146,7 +147,7 @@ describe('practice store Loop Region session', () => {
     expect(store.selectedLoopMarker).toBeNull()
   })
 
-  it('enforces a single open transport popover across loop, speed, and sync', () => {
+  it('enforces a single open transport popover across loop, speed, sync, and eq', () => {
     const store = usePracticeStore()
     store.setActiveTransportPopover('loop')
     expect(store.activeTransportPopover).toBe('loop')
@@ -154,8 +155,59 @@ describe('practice store Loop Region session', () => {
     expect(store.activeTransportPopover).toBe('speed')
     store.setActiveTransportPopover('sync')
     expect(store.activeTransportPopover).toBe('sync')
+    store.setActiveTransportPopover('eq')
+    expect(store.activeTransportPopover).toBe('eq')
     store.setActiveTransportPopover(null)
     expect(store.activeTransportPopover).toBeNull()
+  })
+
+  it('keeps Pocket EQ defaults, bypass, reset, and validation session-only and absent from stored project state', () => {
+    const project = makeProject()
+    const store = usePracticeStore()
+    loadProject(store, project)
+
+    expect(store.pocketEq).toEqual(POCKET_EQ_DEFAULTS)
+    const storedProjectBefore = store.activeProject
+    store.setPocketEqLowCut(0)
+    store.setPocketEqMidGain(-6)
+    store.setPocketEqHighCut(12000)
+    store.setPocketEqBypassed(true)
+
+    expect(store.pocketEq).toEqual({
+      lowCutHz: 0,
+      midGainDb: -6,
+      highCutHz: 12000,
+      isBypassed: true,
+    })
+    expect(store.isAlignmentDirty).toBe(false)
+    expect(store.activeProject).toBe(storedProjectBefore)
+    expect(store.displayedProject).not.toHaveProperty('pocketEq')
+    expect(JSON.stringify(store.displayedProject)).not.toMatch(/pocketEq|lowCutHz|midGainDb|highCutHz/)
+    expect(apiMocks.updatePracticeAlignment).not.toHaveBeenCalled()
+    expect(apiMocks.fetchPracticeProject).not.toHaveBeenCalled()
+
+    expect(() => store.setPocketEqLowCut(92)).toThrow(/steps of 5/)
+    expect(() => store.setPocketEqMidGain(1.25)).toThrow(/steps of 0.5/)
+    expect(() => store.setPocketEqHighCut(6501)).toThrow(/steps of 250/)
+    expect(store.pocketEq).toEqual({
+      lowCutHz: 0,
+      midGainDb: -6,
+      highCutHz: 12000,
+      isBypassed: true,
+    })
+
+    // Bypass preserves values; Reset restores defaults and active state.
+    store.setPocketEqBypassed(true)
+    expect(store.pocketEq.lowCutHz).toBe(0)
+    store.resetPocketEq()
+    expect(store.pocketEq).toEqual(POCKET_EQ_DEFAULTS)
+    expect(store.pocketEq.isBypassed).toBe(false)
+
+    // Reopening/reinitializing resets to the default active curve.
+    store.setPocketEqLowCut(150)
+    store.setPocketEqBypassed(true)
+    store.initializeAlignmentSession(project)
+    expect(store.pocketEq).toEqual(POCKET_EQ_DEFAULTS)
   })
 
   it('preserves disabled loop state on bound and mode edits of an existing region', () => {

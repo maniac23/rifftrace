@@ -178,6 +178,7 @@ watch(
     transport = controller
     transportView.value = controller.view
     previousLoopPhase = null
+    void controller.setPocketEq({ ...store.pocketEq })
     void controller.setLoopPlayback(store.loopPlaybackConfig)
     void controller.initialize()
   },
@@ -198,6 +199,14 @@ watch(
   () => store.loopPlaybackConfig,
   (config) => {
     void transport?.setLoopPlayback(config)
+  },
+  { deep: true },
+)
+
+watch(
+  () => store.pocketEq,
+  (settings) => {
+    void transport?.setPocketEq({ ...settings })
   },
   { deep: true },
 )

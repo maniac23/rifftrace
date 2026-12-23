@@ -2,6 +2,5 @@ export const SOURCE_GAIN = 0.85
 export const LIMITER_CEILING = 0.98
 export const LIMITER_LOOKAHEAD_MS = 5
 export const LIMITER_RELEASE_MS = 20
-export const POST_STRETCH_INSERT_GAIN = 1
 export const AUDIO_CONTEXT_SAMPLE_RATE = 44100
 export const MILLISECONDS_PER_SECOND = 1000

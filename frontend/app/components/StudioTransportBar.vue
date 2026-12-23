@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { AlertTriangle, Check, Gauge, Info, Pause, Play, Repeat, Square } from 'lucide-vue-next'
+import { AlertTriangle, Check, Gauge, Info, Pause, Play, Repeat, SlidersHorizontal, Square } from 'lucide-vue-next'
 import { computed, nextTick } from 'vue'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import { LOOP_PLAYBACK_PHASE, type LoopPlaybackPhase } from '~/lib/practice-loop'
 import { TRANSPORT_POPOVERS, usePracticeStore } from '~/stores/practice'
 import StudioLoopControls from './StudioLoopControls.vue'
+import StudioPocketEqControls from './StudioPocketEqControls.vue'
+import {
+  formatPocketEqHighCut,
+  formatPocketEqLowCut,
+  formatPocketEqMidGain,
+} from '~/lib/audio/pocket-eq'
 import type {
   PracticeTransportEngineMode,
   PracticeTransportPlayback,
@@ -76,6 +82,19 @@ const isLoopPopoverOpen = computed({
     }
   },
 })
+const isEqPopoverOpen = computed({
+  get: () => store.activeTransportPopover === TRANSPORT_POPOVERS.EQ,
+  set: (isOpen: boolean) => {
+    if (isOpen) store.setActiveTransportPopover(TRANSPORT_POPOVERS.EQ)
+    else if (store.activeTransportPopover === TRANSPORT_POPOVERS.EQ) {
+      store.setActiveTransportPopover(null)
+    }
+  },
+})
+const eqTriggerLabel = computed(() => {
+  const status = store.pocketEq.isBypassed ? 'bypassed' : 'active'
+  return `Pocket EQ: ${status}, low-cut ${formatPocketEqLowCut(store.pocketEq.lowCutHz)}, mid focus ${formatPocketEqMidGain(store.pocketEq.midGainDb)}, high-cut ${formatPocketEqHighCut(store.pocketEq.highCutHz)}`
+})
 const loopTriggerLabel = computed(() => {
   if (!store.isLoopEnabled) return 'Loop Region: off'
   if (props.loopPhase === LOOP_PLAYBACK_PHASE.PRE_ROLL) return 'Loop Region: on, playing Pre-roll'
@@ -97,6 +116,10 @@ function handleSpeedPopoverOpen(isOpen: boolean): void {
 
 function handleLoopPopoverOpen(isOpen: boolean): void {
   isLoopPopoverOpen.value = isOpen
+}
+
+function handleEqPopoverOpen(isOpen: boolean): void {
+  isEqPopoverOpen.value = isOpen
 }
 
 function selectSpeed(speed: PlaybackSpeed): void {
@@ -136,6 +159,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
     :data-loop-enabled="store.isLoopEnabled"
     :data-loop-phase="loopPhase ?? ''"
     :data-loop-wrap-count="loopWrapCount ?? 0"
+    :data-eq-bypassed="store.pocketEq.isBypassed"
   >
     <div
       class="flex flex-col gap-1.5 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-raised/95 p-2 shadow-[var(--rt-shadow-panel)] backdrop-blur"
@@ -194,6 +218,33 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
             </span>
           </div>
         </div>
+
+        <Popover
+          :is-open="isEqPopoverOpen"
+          label="Pocket EQ"
+          side="top"
+          align="center"
+          content-class="w-[min(280px,calc(100vw-2rem))] p-0"
+          @update:open="handleEqPopoverOpen"
+        >
+          <template #trigger>
+            <button
+              type="button"
+              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border px-2 text-xs transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
+              :class="store.pocketEq.isBypassed
+                ? 'border-border-default bg-surface-raised text-text-secondary hover:border-border-strong hover:bg-surface-overlay'
+                : 'border-accent bg-accent/10 text-accent hover:border-border-strong'"
+              :disabled="isUnavailable"
+              :aria-label="eqTriggerLabel"
+              :aria-expanded="isEqPopoverOpen"
+              data-testid="studio-eq-trigger"
+            >
+              <Icon :icon="SlidersHorizontal" :size="16" />
+              <span>EQ</span>
+            </button>
+          </template>
+          <StudioPocketEqControls />
+        </Popover>
 
         <Popover
           :is-open="isLoopPopoverOpen"

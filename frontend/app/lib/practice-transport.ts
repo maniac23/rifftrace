@@ -17,6 +17,12 @@ import {
   type LoopPlaybackState,
 } from './practice-loop'
 import { formatAudioError } from './audio/audio-engine-helpers'
+import {
+  POCKET_EQ_DEFAULTS,
+  copyPocketEqSettings,
+  validatePocketEqSettings,
+  type PocketEqSettings,
+} from './audio/pocket-eq'
 
 export type PracticeTransportStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
 export type PracticeTransportPlayback = 'stopped' | 'playing' | 'paused'
@@ -52,6 +58,7 @@ export interface PracticeTransportEngine {
   stop(positionSeconds: number): Promise<void>
   seek(positionSeconds: number): Promise<void>
   setPlaybackSpeed(rate: number): Promise<void>
+  setPocketEq(settings: PocketEqSettings): Promise<void>
   setLoopRegion?(region: EngineLoopRegion | null): Promise<void>
   getSourceTime(): number
   setErrorHandler?(handler: (error: unknown) => void): void
@@ -121,6 +128,7 @@ export class PracticeTransport {
   private status: PracticeTransportStatus = 'idle'
   private playback: PracticeTransportPlayback = 'stopped'
   private playbackSpeed: PlaybackSpeed = DEFAULT_PLAYBACK_SPEED
+  private pocketEqSettings: PocketEqSettings = copyPocketEqSettings(POCKET_EQ_DEFAULTS)
   private engineMode: PracticeTransportEngineMode | null = null
   private compatibilityNotice: string | null = null
   private sourceSeconds: number
@@ -233,6 +241,19 @@ export class PracticeTransport {
     this.emit()
     if (this.disposed || this.status !== 'ready' || !this.engine) return Promise.resolve()
     return this.runOperation(() => this.setPlaybackSpeedOperation(nextSpeed))
+  }
+
+  setPocketEq(settings: PocketEqSettings): Promise<void> {
+    let nextSettings: PocketEqSettings
+    try {
+      nextSettings = validatePocketEqSettings(settings)
+    } catch (error) {
+      return Promise.reject(error)
+    }
+    if (samePocketEqSettings(this.pocketEqSettings, nextSettings)) return Promise.resolve()
+    this.pocketEqSettings = nextSettings
+    if (this.disposed || this.status !== 'ready' || !this.engine) return Promise.resolve()
+    return this.runOperation(() => this.setPocketEqOperation())
   }
 
   setLoopPlayback(config: LoopPlaybackConfig | null): Promise<void> {
@@ -384,6 +405,7 @@ export class PracticeTransport {
       if (this.playbackSpeed !== DEFAULT_PLAYBACK_SPEED) {
         await engine.setPlaybackSpeed(this.playbackSpeed)
       }
+      await engine.setPocketEq(copyPocketEqSettings(this.pocketEqSettings))
       if (this.disposed || generation !== this.generation) {
         safeDispose(engine)
         return false
@@ -640,6 +662,13 @@ export class PracticeTransport {
     this.emit()
   }
 
+  private async setPocketEqOperation(): Promise<void> {
+    const engine = this.engine
+    if (this.status !== 'ready' || !engine) return
+    await engine.setPocketEq(copyPocketEqSettings(this.pocketEqSettings))
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
+  }
+
   private async syncEngineLoopRegion(): Promise<void> {
     const engine = this.engine
     if (!engine || this.status !== 'ready' || !engine.setLoopRegion) {
@@ -837,4 +866,11 @@ function safeDispose(engine: PracticeTransportEngine): void {
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value))
+}
+
+function samePocketEqSettings(first: PocketEqSettings, second: PocketEqSettings): boolean {
+  return first.lowCutHz === second.lowCutHz
+    && first.midGainDb === second.midGainDb
+    && first.highCutHz === second.highCutHz
+    && first.isBypassed === second.isBypassed
 }

@@ -50,6 +50,14 @@ import {
   type LoopResolution,
 } from '~/lib/practice-loop'
 import {
+  POCKET_EQ_DEFAULTS,
+  copyPocketEqSettings,
+  validatePocketEqHighCut,
+  validatePocketEqLowCut,
+  validatePocketEqMidGain,
+  type PocketEqSettings,
+} from '~/lib/audio/pocket-eq'
+import {
   alignmentsEqual,
   cloneAlignment,
   createProvisionalAlignment,
@@ -98,6 +106,7 @@ export const TRANSPORT_POPOVERS = {
   LOOP: 'loop',
   SPEED: 'speed',
   SYNC: 'sync',
+  EQ: 'eq',
 } as const
 
 export type TransportPopover = (typeof TRANSPORT_POPOVERS)[keyof typeof TRANSPORT_POPOVERS]
@@ -154,6 +163,8 @@ export const usePracticeStore = defineStore('practice', () => {
   const selectedLoopMarker = ref<LoopMarkerSide | null>(null)
   const loopScorePickTarget = ref<LoopMarkerSide | null>(null)
   const activeTransportPopover = ref<TransportPopover | null>(null)
+  // Pocket EQ values are session-only and never part of Project persistence.
+  const pocketEq = ref<PocketEqSettings>(copyPocketEqSettings(POCKET_EQ_DEFAULTS))
 
   const isAlignmentDirty = computed(() => {
     const saved = activeProject.value?.alignment
@@ -389,6 +400,26 @@ export const usePracticeStore = defineStore('practice', () => {
     selectedLoopMarker.value = marker
   }
 
+  function setPocketEqLowCut(value: number): void {
+    pocketEq.value = { ...pocketEq.value, lowCutHz: validatePocketEqLowCut(value) }
+  }
+
+  function setPocketEqMidGain(value: number): void {
+    pocketEq.value = { ...pocketEq.value, midGainDb: validatePocketEqMidGain(value) }
+  }
+
+  function setPocketEqHighCut(value: number): void {
+    pocketEq.value = { ...pocketEq.value, highCutHz: validatePocketEqHighCut(value) }
+  }
+
+  function setPocketEqBypassed(isBypassed: boolean): void {
+    pocketEq.value = { ...pocketEq.value, isBypassed }
+  }
+
+  function resetPocketEq(): void {
+    pocketEq.value = copyPocketEqSettings(POCKET_EQ_DEFAULTS)
+  }
+
   function resetLoopSession(): void {
     loopRegion.value = null
     isLoopEnabled.value = false
@@ -397,6 +428,7 @@ export const usePracticeStore = defineStore('practice', () => {
     selectedLoopMarker.value = null
     loopScorePickTarget.value = null
     activeTransportPopover.value = null
+    resetPocketEq()
   }
 
   function applyTheme(nextTheme: Theme): void {
@@ -822,6 +854,7 @@ export const usePracticeStore = defineStore('practice', () => {
     loopNotice,
     selectedLoopMarker,
     activeTransportPopover,
+    pocketEq,
     resolvedLoop,
     measureLoopRange,
     loopPlaybackConfig,
@@ -840,6 +873,11 @@ export const usePracticeStore = defineStore('practice', () => {
     clearLoop,
     setPreRollEnabled,
     setSelectedLoopMarker,
+    setPocketEqLowCut,
+    setPocketEqMidGain,
+    setPocketEqHighCut,
+    setPocketEqBypassed,
+    resetPocketEq,
     resetLoopSession,
     initTheme,
     toggleTheme,

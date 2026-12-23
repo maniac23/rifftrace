@@ -26,9 +26,9 @@ import {
   LIMITER_LOOKAHEAD_MS,
   LIMITER_RELEASE_MS,
   MILLISECONDS_PER_SECOND,
-  POST_STRETCH_INSERT_GAIN,
   SOURCE_GAIN,
 } from './audio-output-constants'
+import { createPocketEqChain, type PocketEqSettings } from './pocket-eq'
 
 export {
   LIMITER_CEILING,
@@ -69,15 +69,16 @@ export async function createSignalsmithEngine(
 
   let stretchNode: SignalsmithStretchNode | null = null
   let limiterNode: AudioWorkletNode | null = null
-  let postStretchInsert: GainNode | null = null
+  let pocketEq: ReturnType<typeof createPocketEqChain> | null = null
   let sourceGain: GainNode | null = null
 
   const contextLatencySeconds = (): number => readContextOutputLatencySeconds(context)
 
   const disconnectGraph = (): void => {
-    for (const node of [stretchNode, postStretchInsert, sourceGain, limiterNode]) {
+    for (const node of [stretchNode, sourceGain, limiterNode]) {
       disconnectAudioNode(node)
     }
+    pocketEq?.disconnect()
   }
 
   let tracker: StretchTimeTracker | null = null
@@ -95,15 +96,11 @@ export async function createSignalsmithEngine(
       channelCount: 1,
       channelCountMode: 'explicit',
     })
-    postStretchInsert = context.createGain()
-    postStretchInsert.gain.value = POST_STRETCH_INSERT_GAIN
     sourceGain = context.createGain()
     sourceGain.gain.value = SOURCE_GAIN
-
-    // Post-stretch insert point for a future Pocket EQ chain. It stays
-    // downstream of stretch and upstream of source gain and the limiter.
-    stretchNode.connect(postStretchInsert)
-    postStretchInsert.connect(sourceGain)
+    pocketEq = createPocketEqChain(context)
+    pocketEq.setOutput(sourceGain)
+    pocketEq.setInput(stretchNode)
     sourceGain.connect(limiterNode)
     limiterNode.connect(context.destination)
 
@@ -141,9 +138,9 @@ export async function createSignalsmithEngine(
 
   const target = stretchNode
   const limiter = limiterNode
-  const insert = postStretchInsert
+  const eq = pocketEq
   const gain = sourceGain
-  if (!target || !limiter || !insert || !gain || !tracker) {
+  if (!target || !limiter || !eq || !gain || !tracker) {
     disconnectGraph()
     await closeAudioContextSafely(context)
     throw new Error('Audio processing could not start.')
@@ -303,6 +300,10 @@ export async function createSignalsmithEngine(
       if (isDisposed) return
       activeState = state
       tracker.setSegment(state)
+    },
+    async setPocketEq(settings: PocketEqSettings): Promise<void> {
+      if (isDisposed) throw new Error('The transport has been disposed.')
+      eq.apply(settings)
     },
     async setLoopRegion(region: { startSeconds: number; endSeconds: number } | null): Promise<void> {
       if (isDisposed) return

@@ -3,10 +3,7 @@ import {
   SOUNDTOUCH_COMPATIBILITY_NOTICE,
   createSoundTouchEngine,
 } from '~/lib/audio/soundtouch-engine'
-import {
-  POST_STRETCH_INSERT_GAIN,
-  SOURCE_GAIN,
-} from '~/lib/audio/audio-output-constants'
+import { SOURCE_GAIN } from '~/lib/audio/audio-output-constants'
 
 interface MockSoundTouchNode {
   pitch: { value: number }
@@ -63,7 +60,9 @@ class FakeAudioParam {
 
 class FakeNode {
   connections: unknown[] = []
-  disconnect = vi.fn()
+  disconnect = vi.fn(() => {
+    this.connections = []
+  })
 
   connect(target: unknown): unknown {
     this.connections.push(target)
@@ -72,6 +71,13 @@ class FakeNode {
 }
 
 class FakeGainNode extends FakeNode {
+  gain = new FakeAudioParam()
+}
+
+class FakeBiquadFilterNode extends FakeNode {
+  type = 'allpass'
+  frequency = new FakeAudioParam()
+  Q = new FakeAudioParam()
   gain = new FakeAudioParam()
 }
 
@@ -119,6 +125,7 @@ class FakeAudioContext {
   destination = { name: 'destination' }
   audioWorklet = { addModule: vi.fn(async () => undefined) }
   gainNodes: FakeGainNode[] = []
+  biquadNodes: FakeBiquadFilterNode[] = []
   sources: FakeBufferSource[] = []
   listeners = new Map<string, Set<() => void>>()
   resume = vi.fn(async () => {
@@ -130,6 +137,11 @@ class FakeAudioContext {
   createGain = vi.fn(() => {
     const node = new FakeGainNode()
     this.gainNodes.push(node)
+    return node
+  })
+  createBiquadFilter = vi.fn(() => {
+    const node = new FakeBiquadFilterNode()
+    this.biquadNodes.push(node)
     return node
   })
   createBufferSource = vi.fn(() => {
@@ -221,13 +233,13 @@ describe('createSoundTouchEngine', () => {
     expect(mocks.register).toHaveBeenCalledWith(context, '/soundtouch-processor.js')
     expect(context.audioWorklet.addModule).toHaveBeenCalledWith(baseOptions.limiterWorkletUrl)
     expect(context.options).toMatchObject({ sampleRate: 44100, latencyHint: 'interactive' })
-    expect(context.gainNodes.map((node) => node.gain.value)).toEqual([
-      POST_STRETCH_INSERT_GAIN,
-      SOURCE_GAIN,
-    ])
-    const [insert, sourceGain] = context.gainNodes
+    expect(context.gainNodes.map((node) => node.gain.value)).toEqual([SOURCE_GAIN])
+    const [lowCut, midFocus, highCut] = context.biquadNodes
+    const [sourceGain] = context.gainNodes
     const limiter = limiterInstances[0]
-    expect(insert?.connections).toEqual([sourceGain])
+    expect(lowCut?.connections).toEqual([midFocus])
+    expect(midFocus?.connections).toEqual([highCut])
+    expect(highCut?.connections).toEqual([sourceGain])
     expect(sourceGain?.connections).toEqual([limiter])
     expect(limiter?.connections).toEqual([context.destination])
 
@@ -239,7 +251,7 @@ describe('createSoundTouchEngine', () => {
     expect(node.pitch.value).toBe(1)
     expect(node.playbackRate.value).toBe(1)
     expect(source.connections).toEqual([node])
-    expect(node.connections).toEqual([insert])
+    expect(node.connections).toEqual([lowCut])
     expect(source.start).toHaveBeenCalledWith(0, 1)
     engine.dispose()
     expect(context.close).toHaveBeenCalledOnce()

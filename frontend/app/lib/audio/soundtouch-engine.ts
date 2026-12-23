@@ -10,11 +10,9 @@ import {
   formatAudioError,
   readContextOutputLatencySeconds,
 } from './audio-engine-helpers'
-import {
-  POST_STRETCH_INSERT_GAIN,
-  SOURCE_GAIN,
-} from './audio-output-constants'
+import { SOURCE_GAIN } from './audio-output-constants'
 import { computeWaveformPeaks, decodeNormalizedMonoWav } from './pcm-wav'
+import { createPocketEqChain, type PocketEqSettings } from './pocket-eq'
 
 export const SOUNDTOUCH_COMPATIBILITY_NOTICE =
   'Compatibility mode: using the SoundTouchJS audio worklet.'
@@ -47,7 +45,7 @@ export async function createSoundTouchEngine(
 
   let sourceNode: AudioBufferSourceNode | null = null
   let soundTouchNode: SoundTouchNode | null = null
-  let postStretchInsert: GainNode | null = null
+  let pocketEq: ReturnType<typeof createPocketEqChain> | null = null
   let sourceGain: GainNode | null = null
   let limiterNode: AudioWorkletNode | null = null
   let buffer: AudioBuffer
@@ -64,7 +62,7 @@ export async function createSoundTouchEngine(
   const disconnectGraph = (): void => {
     disconnectAudioNode(sourceNode)
     disconnectAudioNode(soundTouchNode)
-    disconnectAudioNode(postStretchInsert)
+    pocketEq?.disconnect()
     disconnectAudioNode(sourceGain)
     disconnectAudioNode(limiterNode)
   }
@@ -104,11 +102,10 @@ export async function createSoundTouchEngine(
     } catch {
       limiterNode = null
     }
-    postStretchInsert = context.createGain()
-    postStretchInsert.gain.value = POST_STRETCH_INSERT_GAIN
     sourceGain = context.createGain()
     sourceGain.gain.value = SOURCE_GAIN
-    postStretchInsert.connect(sourceGain)
+    pocketEq = createPocketEqChain(context)
+    pocketEq.setOutput(sourceGain)
     if (limiterNode) {
       sourceGain.connect(limiterNode)
       limiterNode.connect(context.destination)
@@ -123,10 +120,10 @@ export async function createSoundTouchEngine(
     throw new Error(`Compatibility audio could not start. ${formatAudioError(error)}`, { cause: error })
   }
 
-  const insert = postStretchInsert
+  const eq = pocketEq
   const gain = sourceGain
   const audioBuffer = buffer
-  if (!insert || !gain || !audioBuffer) {
+  if (!eq || !gain || !audioBuffer) {
     disconnectGraph()
     await closeAudioContextSafely(context)
     throw new Error('Compatibility audio could not start.')
@@ -141,7 +138,7 @@ export async function createSoundTouchEngine(
     const next = new SoundTouchNode({ context, outputChannelCount: 1 })
     next.pitch.value = 1
     next.playbackRate.value = playbackRate
-    next.connect(insert)
+    eq.setInput(next)
     next.addEventListener('processorerror', () => {
       if (next === soundTouchNode) reportError(new Error('The SoundTouch audio worklet failed.'))
     })
@@ -242,6 +239,10 @@ export async function createSoundTouchEngine(
         audibleGraphStart: nowAudibleGraph + SOUNDTOUCH_INITIAL_LATENCY_SECONDS,
         rate,
       }
+    },
+    async setPocketEq(settings: PocketEqSettings): Promise<void> {
+      if (isDisposed) throw new Error('The transport has been disposed.')
+      eq.apply(settings)
     },
     getSourceTime(): number {
       if (isDisposed || !isPlaying) return frozenPosition

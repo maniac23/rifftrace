@@ -3,10 +3,7 @@ import {
   MEDIA_COMPATIBILITY_NOTICE,
   createMediaElementEngine,
 } from '~/lib/audio/media-element-engine'
-import {
-  POST_STRETCH_INSERT_GAIN,
-  SOURCE_GAIN,
-} from '~/lib/audio/audio-output-constants'
+import { SOURCE_GAIN } from '~/lib/audio/audio-output-constants'
 
 class FakeAudioParam {
   value = 0
@@ -14,7 +11,9 @@ class FakeAudioParam {
 
 class FakeNode {
   connections: unknown[] = []
-  disconnect = vi.fn()
+  disconnect = vi.fn(() => {
+    this.connections = []
+  })
 
   connect(target: unknown): unknown {
     this.connections.push(target)
@@ -23,6 +22,13 @@ class FakeNode {
 }
 
 class FakeGainNode extends FakeNode {
+  gain = new FakeAudioParam()
+}
+
+class FakeBiquadFilterNode extends FakeNode {
+  type = 'allpass'
+  frequency = new FakeAudioParam()
+  Q = new FakeAudioParam()
   gain = new FakeAudioParam()
 }
 
@@ -36,6 +42,7 @@ class FakeAudioContext {
   outputLatency = 0
   destination = { name: 'destination' }
   gainNodes: FakeGainNode[] = []
+  biquadNodes: FakeBiquadFilterNode[] = []
   mediaSource: FakeNode | null = null
   listeners = new Map<string, Set<() => void>>()
   resume = vi.fn(async () => {
@@ -47,6 +54,11 @@ class FakeAudioContext {
   createGain = vi.fn(() => {
     const node = new FakeGainNode()
     this.gainNodes.push(node)
+    return node
+  })
+  createBiquadFilter = vi.fn(() => {
+    const node = new FakeBiquadFilterNode()
+    this.biquadNodes.push(node)
     return node
   })
   createMediaElementSource = vi.fn(() => {
@@ -189,15 +201,18 @@ describe('createMediaElementEngine', () => {
     expect(audio.crossOrigin).toBe('anonymous')
     expect(audio.src).toBe(baseOptions.audioUrl)
     expect(audio.preload).toBe('auto')
-    expect(context.gainNodes.map((node) => node.gain.value)).toEqual([
-      POST_STRETCH_INSERT_GAIN,
-      SOURCE_GAIN,
-    ])
-    const [insert, sourceGain] = context.gainNodes
-    expect(context.mediaSource?.connections).toEqual([insert])
-    expect(insert?.connections).toEqual([sourceGain])
+    expect(context.gainNodes.map((node) => node.gain.value)).toEqual([SOURCE_GAIN])
+    const [lowCut, midFocus, highCut] = context.biquadNodes
+    const [sourceGain] = context.gainNodes
+    expect(context.mediaSource?.connections).toEqual([lowCut])
+    expect(lowCut?.connections).toEqual([midFocus])
+    expect(midFocus?.connections).toEqual([highCut])
+    expect(highCut?.connections).toEqual([sourceGain])
     expect(sourceGain?.connections).toEqual([context.destination])
     engine.dispose()
+    expect(lowCut?.connections).toEqual([])
+    expect(midFocus?.connections).toEqual([])
+    expect(highCut?.connections).toEqual([])
   })
 
   it('changes speed while playing without losing pitch or Source Time coherence', async () => {

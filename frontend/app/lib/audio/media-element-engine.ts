@@ -8,11 +8,9 @@ import {
   formatAudioError,
   readContextOutputLatencySeconds,
 } from './audio-engine-helpers'
-import {
-  POST_STRETCH_INSERT_GAIN,
-  SOURCE_GAIN,
-} from './audio-output-constants'
+import { SOURCE_GAIN } from './audio-output-constants'
 import { computeWaveformPeaks, decodeNormalizedMonoWav } from './pcm-wav'
+import { createPocketEqChain, type PocketEqSettings } from './pocket-eq'
 
 export const MEDIA_COMPATIBILITY_NOTICE =
   'Compatibility mode: using browser pitch-preserved media playback.'
@@ -51,7 +49,7 @@ export async function createMediaElementEngine(
   const context = createInteractiveAudioContext()
 
   let mediaSource: MediaElementAudioSourceNode | null = null
-  let postStretchInsert: GainNode | null = null
+  let pocketEq: ReturnType<typeof createPocketEqChain> | null = null
   let sourceGain: GainNode | null = null
   let limiterNode: AudioWorkletNode | null = null
   let errorHandler: ((error: unknown) => void) | null = null
@@ -67,7 +65,7 @@ export async function createMediaElementEngine(
 
   const disconnectGraph = (): void => {
     disconnectAudioNode(mediaSource)
-    disconnectAudioNode(postStretchInsert)
+    pocketEq?.disconnect()
     disconnectAudioNode(sourceGain)
     disconnectAudioNode(limiterNode)
   }
@@ -90,10 +88,11 @@ export async function createMediaElementEngine(
   try {
     await waitForMediaMetadata(audio)
     mediaSource = context.createMediaElementSource(audio)
-    postStretchInsert = context.createGain()
-    postStretchInsert.gain.value = POST_STRETCH_INSERT_GAIN
     sourceGain = context.createGain()
     sourceGain.gain.value = SOURCE_GAIN
+    pocketEq = createPocketEqChain(context)
+    pocketEq.setOutput(sourceGain)
+    pocketEq.setInput(mediaSource)
     if (typeof AudioWorkletNode !== 'undefined' && context.audioWorklet) {
       try {
         await context.audioWorklet.addModule(options.limiterWorkletUrl)
@@ -108,8 +107,6 @@ export async function createMediaElementEngine(
         limiterNode = null
       }
     }
-    mediaSource.connect(postStretchInsert)
-    postStretchInsert.connect(sourceGain)
     if (limiterNode) {
       sourceGain.connect(limiterNode)
       limiterNode.connect(context.destination)
@@ -242,6 +239,11 @@ export async function createMediaElementEngine(
       playbackRate = rate
       audio.playbackRate = rate
       if (isPlaying) resetAnchor(current)
+    },
+    async setPocketEq(settings: PocketEqSettings): Promise<void> {
+      if (isDisposed) throw new Error('The transport has been disposed.')
+      if (!pocketEq) throw new Error('Compatibility audio could not start.')
+      pocketEq.apply(settings)
     },
     getSourceTime(): number {
       return getCurrentSourceTime()

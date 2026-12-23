@@ -4,7 +4,6 @@ import {
   LIMITER_CEILING,
   LIMITER_LOOKAHEAD_MS,
   LIMITER_RELEASE_MS,
-  POST_STRETCH_INSERT_GAIN,
 } from '~/lib/audio/audio-output-constants'
 import {
   SOURCE_GAIN,
@@ -27,7 +26,9 @@ class FakeAudioParam {
 
 class FakeNode {
   connections: unknown[] = []
-  disconnect = vi.fn()
+  disconnect = vi.fn(() => {
+    this.connections = []
+  })
 
   connect(target: unknown): unknown {
     this.connections.push(target)
@@ -36,6 +37,13 @@ class FakeNode {
 }
 
 class FakeGainNode extends FakeNode {
+  gain = new FakeAudioParam()
+}
+
+class FakeBiquadFilterNode extends FakeNode {
+  type = 'allpass'
+  frequency = new FakeAudioParam()
+  Q = new FakeAudioParam()
   gain = new FakeAudioParam()
 }
 
@@ -84,10 +92,16 @@ class FakeAudioContext {
   audioWorklet = { addModule: vi.fn(async () => undefined) }
   listeners = new Map<string, Set<() => void>>()
   gainNodes: FakeGainNode[] = []
+  biquadNodes: FakeBiquadFilterNode[] = []
   createGain = vi.fn(() => {
     const gain = new FakeGainNode()
     this.gainNodes.push(gain)
     return gain
+  })
+  createBiquadFilter = vi.fn(() => {
+    const node = new FakeBiquadFilterNode()
+    this.biquadNodes.push(node)
+    return node
   })
   resume = vi.fn(async () => {
     this.state = 'running'
@@ -197,14 +211,25 @@ describe('createSignalsmithEngine', () => {
       numberOfOutputs: 1,
       outputChannelCount: [1],
     })
-    const insert = context.gainNodes[0]!
-    const gain = context.gainNodes[1]!
+    const gain = context.gainNodes[0]!
+    const [lowCut, midFocus, highCut] = context.biquadNodes
     const limiter = FakeLimiterNode.instances[0]!
-    expect(insert.gain.value).toBe(POST_STRETCH_INSERT_GAIN)
     expect(gain.gain.value).toBe(SOURCE_GAIN)
     expect(limiter.name).toBe('rifftrace-safety-limiter')
-    expect(node.connections[0]).toBe(insert)
-    expect(insert.connections[0]).toBe(gain)
+    expect(lowCut?.type).toBe('highpass')
+    expect(lowCut?.frequency.value).toBe(90)
+    expect(lowCut?.Q.value).toBe(0.707)
+    expect(midFocus?.type).toBe('peaking')
+    expect(midFocus?.frequency.value).toBe(1000)
+    expect(midFocus?.Q.value).toBe(1)
+    expect(midFocus?.gain.value).toBe(2.5)
+    expect(highCut?.type).toBe('lowpass')
+    expect(highCut?.frequency.value).toBe(6500)
+    expect(highCut?.Q.value).toBe(0.707)
+    expect(node.connections[0]).toBe(lowCut)
+    expect(lowCut?.connections[0]).toBe(midFocus)
+    expect(midFocus?.connections[0]).toBe(highCut)
+    expect(highCut?.connections[0]).toBe(gain)
     expect(gain.connections[0]).toBe(limiter)
     expect(limiter.connections[0]).toBe(context.destination)
     expect(SOURCE_GAIN).toBe(0.85)
@@ -234,7 +259,9 @@ describe('createSignalsmithEngine', () => {
     engine.dispose()
     expect(clearIntervalMock).toHaveBeenCalledWith(1)
     expect(node.disconnect).toHaveBeenCalled()
-    expect(insert.disconnect).toHaveBeenCalled()
+    expect(lowCut?.disconnect).toHaveBeenCalled()
+    expect(midFocus?.disconnect).toHaveBeenCalled()
+    expect(highCut?.disconnect).toHaveBeenCalled()
     expect(gain.disconnect).toHaveBeenCalled()
     expect(limiter.disconnect).toHaveBeenCalled()
     expect(context.close).toHaveBeenCalledOnce()
@@ -280,11 +307,10 @@ describe('createSignalsmithEngine', () => {
     ).rejects.toThrow(/Audio processing could not start.*latency unavailable/)
 
     const context = FakeAudioContext.instances[0]!
-    const insert = context.gainNodes[0]!
-    const gain = context.gainNodes[1]!
+    const gain = context.gainNodes[0]!
     const limiter = FakeLimiterNode.instances[0]!
     expect(node.disconnect).toHaveBeenCalled()
-    expect(insert.disconnect).toHaveBeenCalled()
+    expect(context.biquadNodes.every((eqNode) => eqNode.disconnect.mock.calls.length > 0)).toBe(true)
     expect(gain.disconnect).toHaveBeenCalled()
     expect(limiter.disconnect).toHaveBeenCalled()
     expect(context.close).toHaveBeenCalledOnce()
@@ -345,6 +371,44 @@ describe('createSignalsmithEngine', () => {
     expect(workletSource).toMatch(new RegExp(`const LOOKAHEAD_MS = ${LIMITER_LOOKAHEAD_MS}\\b`))
     expect(workletSource).toMatch(new RegExp(`const RELEASE_MS = ${LIMITER_RELEASE_MS}\\b`))
     expect(workletSource).toContain("registerProcessor('rifftrace-safety-limiter'")
+  })
+
+  it('applies Pocket EQ stage changes and bypass live without moving Source Time', async () => {
+    const engine = await createSignalsmithEngine({
+      audioUrl: 'http://localhost/audio',
+      projectId: 'p1',
+      limiterWorkletUrl: 'http://localhost/limiter.js',
+    })
+    const context = FakeAudioContext.instances[0]!
+    const [lowCut, midFocus, highCut] = context.biquadNodes
+    const gain = context.gainNodes[0]!
+    await engine.start(2)
+    context.currentTime = 0.5
+    const before = engine.getSourceTime()
+
+    await engine.setPocketEq({
+      lowCutHz: 0,
+      midGainDb: -6,
+      highCutHz: 12000,
+      isBypassed: false,
+    })
+    expect(engine.getSourceTime()).toBeCloseTo(before, 6)
+    expect(node.connections).toEqual([midFocus])
+    expect(lowCut?.connections).toEqual([])
+    expect(midFocus?.gain.value).toBe(-6)
+    expect(highCut?.frequency.value).toBe(12000)
+
+    await engine.setPocketEq({
+      lowCutHz: 0,
+      midGainDb: -6,
+      highCutHz: 12000,
+      isBypassed: true,
+    })
+    expect(node.connections).toEqual([gain])
+    expect(midFocus?.gain.value).toBe(-6)
+    expect(highCut?.frequency.value).toBe(12000)
+    expect(engine.getSourceTime()).toBeCloseTo(before, 6)
+    engine.dispose()
   })
 
   it('notifies the runtime error handler when the audio context closes unexpectedly', async () => {
