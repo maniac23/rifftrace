@@ -3,6 +3,7 @@ import { THEME_STORAGE_KEY } from '../../app/lib/constants'
 import {
   expectFieldDeskChromeAbsent,
   importAndOpenStudioProject,
+  importGuitarProProject,
   readFieldDeskTokens,
   startTestBackend,
   stopTestBackend,
@@ -243,6 +244,193 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(html).toHaveAttribute('data-boot-theme', 'light')
+})
+
+function parseCssTimeToMs(value: string): number {
+  const trimmed = value.trim()
+  if (trimmed.endsWith('ms')) return Number.parseFloat(trimmed)
+  if (trimmed.endsWith('s')) return Number.parseFloat(trimmed) * 1000
+  return 0
+}
+
+async function readAmbientMotion(page: Page): Promise<{
+  riffHead: { duration: string; iterations: string; name: string }
+  riffNote: { duration: string; iterations: string; name: string }
+  meter: { duration: string; iterations: string; name: string }
+  rowTransition: string[]
+}> {
+  return page.evaluate(() => {
+    const readAnimation = (element: Element | null) => {
+      if (!element) return { duration: '', iterations: '', name: '' }
+      const style = getComputedStyle(element)
+      return {
+        duration: style.animationDuration,
+        iterations: style.animationIterationCount,
+        name: style.animationName,
+      }
+    }
+    return {
+      riffHead: readAnimation(document.querySelector('.rt-lib-riff__head')),
+      riffNote: readAnimation(document.querySelector('.rt-lib-riff__notes span')),
+      meter: readAnimation(document.querySelector('.rt-lib-eq span')),
+      rowTransition: Array.from(
+        getComputedStyle(document.querySelector('.rt-project-row') ?? document.body).transitionDuration.split(
+          ',',
+        ),
+      ).map((value) => value.trim()),
+    }
+  })
+}
+
+test('renders Field Desk Library hero, hardware import panel, channel rows, and responsive motion', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByTestId('library-hero')).toBeVisible()
+  await expect(page.getByTestId('library-saved-count')).toHaveText('00')
+
+  const libraryTitleStyle = await page
+    .getByRole('heading', { name: 'Library' })
+    .evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { fontSize: style.fontSize, fontFamily: style.fontFamily }
+    })
+  expect(Number.parseFloat(libraryTitleStyle.fontSize)).toBeGreaterThanOrEqual(52)
+  expect(libraryTitleStyle.fontFamily).toContain('Helvetica Neue')
+
+  const grid = page.getByTestId('library-grid')
+  const gridColumns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns)
+  expect(gridColumns.trim().split(/\s+/)).toHaveLength(2)
+
+  const importModule = page.getByTestId('library-import-module')
+  await expect(importModule).toHaveClass(/rt-on-hardware/)
+  await expect(importModule.getByRole('heading', { name: 'Audio + MIDI import' })).toBeVisible()
+  await expect(importModule.getByTestId('new-project-secondary-button')).toHaveText(
+    'Create Practice Project',
+  )
+  const importStyle = await importModule.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      color: style.color,
+      position: style.position,
+    }
+  })
+  expect(importStyle.backgroundColor).toBe('rgb(23, 22, 20)')
+  expect(importStyle.color).toBe('rgb(242, 238, 229)')
+  expect(importStyle.position).toBe('sticky')
+
+  const riffMotif = page.getByTestId('library-riff-motif')
+  await expect(riffMotif).toHaveAttribute('aria-hidden', 'true')
+  const ambient = await readAmbientMotion(page)
+  expect(ambient.riffHead.name).toContain('rt-lib-riff-play')
+  expect(ambient.riffNote.name).toContain('rt-lib-note-pulse')
+  expect(ambient.meter.name).toContain('rt-lib-eq-bounce')
+
+  const projectName = 'Library Field Desk Row'
+  await importGuitarProProject(page, projectName, 'standard-gp7.gp')
+  await expect(page.getByTestId('library-saved-count')).toHaveText('01')
+
+  const row = page.getByTestId('project-row').filter({ hasText: projectName }).first()
+  await expect(row).toBeVisible()
+  await expect(row.locator('.rt-project-row__idx')).toHaveText('01')
+  const rowTools = row.locator('.rt-project-row__tools')
+  await expect(rowTools).toHaveCSS('opacity', '0')
+  await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+
+  await row.hover()
+  await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
+  await expect(row).toHaveCSS('color', 'rgb(236, 232, 223)')
+  await expect(rowTools).toHaveCSS('opacity', '1')
+
+  await page.mouse.move(1, 1)
+  await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const openButton = row.locator('[data-project-id]')
+  await openButton.focus()
+  await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
+  await expect.poll(() => openButton.evaluate((element) => getComputedStyle(element).outlineColor)).toBe(
+    'rgb(236, 232, 223)',
+  )
+  await page.keyboard.press('Tab')
+  const renameButton = row.getByTestId(`rename-project-${await openButton.getAttribute('data-project-id')}`)
+  await expect(renameButton).toBeFocused()
+  await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
+  await expect(rowTools).toHaveCSS('opacity', '1')
+
+  await page.getByTestId('command-bar-theme-toggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await row.hover()
+  await expect(row).toHaveCSS('background-color', 'rgb(241, 236, 226)')
+  await expect(row).toHaveCSS('color', 'rgb(20, 19, 17)')
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'off'
+  })
+  const motionOff = await readAmbientMotion(page)
+  for (const animation of [motionOff.riffHead, motionOff.riffNote, motionOff.meter]) {
+    expect(parseCssTimeToMs(animation.duration)).toBeLessThanOrEqual(0.01)
+    expect(animation.iterations).toBe('1')
+  }
+  for (const transition of motionOff.rowTransition) {
+    expect(parseCssTimeToMs(transition)).toBeLessThanOrEqual(0.01)
+  }
+
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.motion
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const reducedMotion = await readAmbientMotion(page)
+  for (const animation of [reducedMotion.riffHead, reducedMotion.riffNote, reducedMotion.meter]) {
+    expect(parseCssTimeToMs(animation.duration)).toBeLessThanOrEqual(0.01)
+    expect(animation.iterations).toBe('1')
+  }
+  for (const transition of reducedMotion.rowTransition) {
+    expect(parseCssTimeToMs(transition)).toBeLessThanOrEqual(0.01)
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.getByTestId('library-import-module')).toBeVisible()
+  const narrowMetrics = await page.evaluate(() => {
+    const view = document.querySelector('[data-testid="library-view"]') as HTMLElement
+    const gridElement = document.querySelector('[data-testid="library-grid"]') as HTMLElement
+    const importElement = document.querySelector('[data-testid="library-import-module"]') as HTMLElement
+    const projectsElement = document.querySelector('.rt-lib-projects') as HTMLElement
+    const searchElement = document.querySelector('.rt-lib-search') as HTMLElement
+    return {
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      viewOverflow: view.scrollWidth - view.clientWidth,
+      gridColumns: getComputedStyle(gridElement).gridTemplateColumns,
+      importRight: importElement.getBoundingClientRect().right,
+      importTop: importElement.getBoundingClientRect().top,
+      projectsBottom: projectsElement.getBoundingClientRect().bottom,
+      searchWidth: searchElement.getBoundingClientRect().width,
+      projectsWidth: projectsElement.getBoundingClientRect().width,
+    }
+  })
+  expect(narrowMetrics.documentOverflow).toBeLessThanOrEqual(1)
+  expect(narrowMetrics.viewOverflow).toBeLessThanOrEqual(1)
+  expect(narrowMetrics.gridColumns.trim().split(/\s+/)).toHaveLength(1)
+  expect(narrowMetrics.importRight).toBeLessThanOrEqual(375)
+  expect(narrowMetrics.importTop).toBeGreaterThanOrEqual(narrowMetrics.projectsBottom)
+  expect(Math.abs(narrowMetrics.searchWidth - narrowMetrics.projectsWidth)).toBeLessThanOrEqual(2)
+  await expect(rowTools).toHaveCSS('opacity', '1')
+
+  await page.setViewportSize({ width: 320, height: 720 })
+  const tinyMetrics = await page.evaluate(() => {
+    const view = document.querySelector('[data-testid="library-view"]') as HTMLElement
+    const importElement = document.querySelector('[data-testid="library-import-module"]') as HTMLElement
+    return {
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      viewOverflow: view.scrollWidth - view.clientWidth,
+      importRight: importElement.getBoundingClientRect().right,
+    }
+  })
+  expect(tinyMetrics.documentOverflow).toBeLessThanOrEqual(1)
+  expect(tinyMetrics.viewOverflow).toBeLessThanOrEqual(1)
+  expect(tinyMetrics.importRight).toBeLessThanOrEqual(320)
+  await expectFieldDeskChromeAbsent(page)
 })
 
 test('renders Field Desk shared chrome, numeric typography, and no preview-only state in Studio Desk', async ({
