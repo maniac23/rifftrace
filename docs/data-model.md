@@ -85,12 +85,18 @@ It must match the Imported Tab provenance, active track, tuning, and measure cou
 Persisted `alignment`:
 
 - `anchorRevision`: non-negative integer, incremented whenever alignment is replaced/reset; used for optimistic concurrency.
-- `tempoScale`: finite positive rational; must equal `1` when no manual anchor exists.
+- `tempoScale`: finite positive rational used by the single-anchor affine form; must equal `1` when no manual anchor exists. For multi-anchor maps, scalar Tempo Scale is not authoritative per ADR-0013.
 - `anchors`: strictly ordered by `scoreBeat` and `sourceSeconds`; each `{ scoreBeat, sourceSeconds, id? }` must lie inside the tab timeline and Source Audio duration.
 
-Current Slice 1 validation allows at most one manual anchor. New/reset alignment is provisional: revision, anchors `[]`, tempoScale `1`. A later schema extension may support multiple anchors without changing the stored shape.
+Shipped Slice 1 validation allows at most one manual anchor. Planned Slice 2 extends the same stored shape and `schemaVersion` to multiple manual anchors per ADR-0013: unique sorted `scoreBeat` values, strictly increasing Source Time, valid in-bounds anchors, and positive segment slopes. Adding a second anchor drops the scalar Tempo Scale; multi-anchor interpolation uses written score time and derived segment slopes; collapsing back to one anchor derives Tempo Scale from the removed pair's slope. New/reset alignment remains provisional: revision, anchors `[]`, tempoScale `1`. Persisted alignment still stores only authoritative anchors.
 
-Practice session state — Loop Region, Pre-roll, Playback Speed, Pocket EQ, open popovers, Inspector state, selection — is **not persisted** in `project.json`.
+## Anchor Proposals (session-only, planned Slice 2)
+
+**Anchor Proposals** are candidate Sync Anchors produced by automatic BPM, beat-grid/tap-phase, or coarse chroma+onset DTW analysis. They are never stored in `project.json`, the manifest, or `PracticeProject`. A proposal set is tagged with the current `anchorRevision`; each candidate carries heuristic `low | medium | high` confidence (never a probability). The planned response shape is `{ anchorRevision, method: "bpm" | "beat-grid" | "dtw", proposals: [{ id, scoreBeat, sourceSeconds, confidence }], warnings: [{ code, message }] }`.
+
+Proposals are session-only and never affect playback or persisted alignment. Accepting individual proposals merges only those anchors into the client's manual candidate map and saves through the normal revision-checked alignment update; replacing the whole manual alignment requires explicit confirmation. Manual anchors are never overwritten silently. Reloading the project, saving a newer Sync Map revision, or replacing Source Audio/tab discards unaccepted proposals.
+
+Practice session state — Loop Region, Pre-roll, Playback Speed, Pocket EQ, open popovers, Inspector state, selection, and Anchor Proposals — is **not persisted** in `project.json`.
 
 ## Manifest and bundle
 

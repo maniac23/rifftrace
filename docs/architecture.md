@@ -55,6 +55,15 @@ There are no Basic Pitch, Viterbi, quantization, note-editing, analysis-diagnost
 
 Each v2 project lives under `${RIFFTRACE_DATA_DIR}/projects/<id>/` with `project.json`, normalized `source.wav`, and `tab-source.<ext>`. Writes stage to a temporary directory, verify manifest hashes, lock per project, and promote/rollback safely. Unknown newer schema versions are rejected with `UNSUPPORTED_SCHEMA`. Legacy v1 directories are ignored and never mutated. Details: [data-model.md](data-model.md).
 
+## Slice 2 planned architecture (not implemented)
+
+These boundaries are planned and must not appear as shipped routes, controls, or modules until Slice 2 implementation.
+
+- **Multi-anchor Sync Map**: extend the frontend Sync Map candidate/validation to place, move, nudge, and remove multiple manual anchors against exact score Beats and written score time; backend alignment validation lifts the Slice 1 single-anchor limit while keeping the same `Alignment` shape, strict ordering/bounds/positive-segment checks, revision conflict handling, and collapse-to-one Tempo Scale derivation per ADR-0013. No `schemaVersion` bump is required.
+- **Automatic Anchor Proposals**: add the stateless `POST /api/v2/projects/{id}/alignment/proposals` route for user-triggered `bpm`, `beat-grid`, and coarse/windowed `dtw` analysis against original `source.wav`, the active Imported Tab, and the current Sync Map. Service code reuses backend tempo/onset feature helpers; DTW runs at coarse hop or windowed scope off the UI interaction path and never on drags. Responses are revision-tagged, session-only **Anchor Proposals** with heuristic confidence and warnings; nothing is written to the bundle. Frontend proposal state lives in the session store, is discarded on reload/alignment change/audio or tab replacement, and acceptance merges only chosen proposals into the manual candidate before the normal revision-checked alignment Save. Manual anchors remain authoritative and whole-map replacement requires explicit confirmation.
+- **Planned UI**: `StudioSyncControls` gains multi-anchor editing, and `StudioSyncProposals` (planned) reviews suggested anchors and lets the user accept individuals, discard, or explicitly confirm replacing the manual map. Proposal and multi-anchor state never changes Source Time, playback, or verification semantics until saved.
+- **Other Slice 2 work**: Tab Synth live follower and A/B Listening per ADR-0012, verification findings/acknowledgements per ADR-0014, and Practice Annotations per ADR-0011.
+
 ## Local serving and security
 
 - Bind loopback only; validate loopback `Host` and same-origin `Origin`.
@@ -76,5 +85,5 @@ Each v2 project lives under `${RIFFTRACE_DATA_DIR}/projects/<id>/` with `project
 
 - Backend tests cover v2 API/bundle contracts, MIDI/GP import, replacement/conflict behavior, legacy preservation/omission, unsupported schema, helper seams, security/static serving, and production launcher.
 - Frontend unit tests cover rational/sync/loop/speed/EQ/audio timing/import helpers and stores.
-- Playwright E2E covers Library, Studio Desk, Sync, Loop, Pocket EQ, replacement, and the full Slice 1 acceptance journey including accessibility, responsive/theme, and absence checks.
+- Playwright E2E covers Library, Studio Desk, Sync, Loop, Pocket EQ, replacement, and the full Slice 1 acceptance journey including accessibility, responsive/theme, and absence checks. Planned Slice 2 coverage adds multi-anchor Sync Map editing, Anchor Proposal accept/discard/no-persistence/never-auto-apply checks, A/B Listening, verification findings, annotations, and their accessibility/responsive absence checks.
 - Checks: `./scripts/check` (design/e2e-helper contracts, backend lint/format/vulture/pytest, frontend lint/typecheck/unit), `./scripts/check-e2e` (dev E2E then production smoke), `./scripts/check-prod` (static build + launcher + production Playwright smoke).

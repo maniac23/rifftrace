@@ -10,7 +10,7 @@ The app runs entirely on the local machine. FastAPI serves the built Nuxt SPA an
 
 Terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
 
-## Current scope
+## Current scope (Slice 1 implemented)
 
 ### Library
 
@@ -36,7 +36,15 @@ Terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
 - **Replacement**: Source Audio replacement requires confirmation and resets alignment; Imported Tab replacement preserves alignment only when the measure grid/Written Tempo Map remain compatible and the anchor stays valid, otherwise it requires confirmation and resets alignment.
 - **Responsive behavior**: docked Inspector on wide viewports; modal overlay drawer below the desktop breakpoint. Keyboard operation, visible focus, screen-reader labels, and reduced-motion support are required.
 
-The app intentionally contains no automatic transcription, pitch-authoritative note editing, quantization, analysis diagnostics, legacy exports, prototype chrome, or mock content. Verification findings, annotations, tab-synth A/B listening, and other later-slice features are not part of Slice 1; their contracts live in accepted ADRs and must not appear as shipped controls.
+The app intentionally contains no automatic transcription, pitch-authoritative note editing, quantization, analysis diagnostics, legacy exports, prototype chrome, or mock content. Verification findings, acknowledgements, annotations, tab-synth A/B listening, multi-anchor Sync Map editing, and automatic anchor proposals are Slice 2 planned features; their contracts live in accepted ADRs and must not appear as shipped controls until implemented.
+
+### Planned Slice 2 scope (not yet implemented)
+
+- **A/B Listening and Tab Synth**: Audio, Tab Synth, and Mix gain routing in the shared practice transport graph with per-track mute/solo, using the documented live alphaTab synth follower per ADR-0012; session-only.
+- **Verification Findings and Acknowledgements**: advisory measure-level Drift, Missing Attack, and Extra Attack findings with neutral copy, evidence, acknowledgement persistence, and asynchronous recompute per ADR-0014.
+- **Practice Annotations and Tags**: persisted per-measure/beat notes with built-in or custom Practice Tags.
+- **Multi-anchor Sync Map editing**: users can add, move, nudge, and remove multiple manual Sync Anchors on the piecewise Sync Map per ADR-0013, with exact Beat snapping, per-segment local tempo display, validation, non-blocking warnings, revision-protected Save/Reset, and unchanged replacement compatibility rules. Manual anchors remain authoritative.
+- **Automatic anchor proposals (BPM, beat-grid/tap-phase, and DTW alignment suggestions)**: user-triggered analysis may produce candidate anchors as **Anchor Proposals** marked `auto_suggested` with heuristic `low | medium | high` confidence. Proposals are session-only: they never affect playback, the authoritative Sync Map, or `project.json` until the user explicitly accepts them. Accepting individual proposals promotes only those anchors; replacing the whole manual alignment requires explicit confirmation; manual anchors are never silently overwritten. DTW uses coarse or windowed chroma+onset analysis, does not block editing or playback, and never runs synchronously on drags. Unaccepted proposals are discarded on reload, on audio/tab replacement, or whenever the persisted Sync Map revision changes. **Alignment Suggestions** from verification residuals remain a distinct non-finding advisory per ADR-0014.
 
 ## Domain rules
 
@@ -44,7 +52,7 @@ The app intentionally contains no automatic transcription, pitch-authoritative n
 - **Imported Tab** is fret-authoritative: `(string, fret)`, rational start/duration, velocity, and preserved notation are stored; sounding pitch is derived from the tuning.
 - All score timing is exact reduced rational quarter-note **Beats**; source alignment uses seconds on original **Source Audio**.
 - **Source Audio** is normalized once and never time-stretched server-side.
-- **Alignment** is a manual Sync Map. Slice 1 permits a provisional map or one manual anchor plus positive Tempo Scale and revision protection.
+- **Alignment** is a manual Sync Map. Slice 1 permits a provisional map or one manual anchor plus positive Tempo Scale and revision protection. Slice 2 adds multi-anchor editing and session-only automatic Anchor Proposals under the same never-auto-apply authority rules (ADR-0013).
 - **Legacy v1 projects** are abandoned in place. They are never migrated, listed, modified, exported, or deleted by v2 operations.
 
 ## Data safety
@@ -56,4 +64,4 @@ The app intentionally contains no automatic transcription, pitch-authoritative n
 
 ## Non-goals
 
-No transcription, migration/read-only mode/export/deletion of v1 projects, automatic alignment proposals as authority, score editing, desktop packaging in this slice, cloud accounts/sync, or out-of-scope Slice 2+ verification UI.
+No transcription, migration/read-only mode/export/deletion of v1 projects, score editing, cloud accounts/sync, desktop packaging in this slice, automatic alignment as authority or silently applied, calibrated probability labels for proposals, or features outside the planned Slice 2 scope.

@@ -34,6 +34,10 @@ _Avoid_: sync marker, alignment marker
 The monotonic mapping from score **Beats** to **Source Time** seconds defined by ordered **Sync Anchors**, used to translate the synced cursor, **Loop Region** bounds, and playback timing.
 _Avoid_: alignment curve, time warp
 
+**Anchor Proposal**:
+A session-only candidate **Sync Anchor** produced by automatic BPM, beat-grid/tap-phase, or DTW analysis and marked with heuristic confidence; it never enters the authoritative **Sync Map**, playback, or persisted project until the user explicitly accepts it, and accepting individual proposals promotes only those anchors.
+_Avoid_: auto sync, auto correction, automatic alignment
+
 **Written Tempo Map**:
 The ordered tempo changes of an **Imported Tab** in **Beats**, including mid-Beat changes, that determine its written timing.
 _Avoid_: tempo track, BPM automation
@@ -149,7 +153,7 @@ The persisted user response to the **Verification Findings** on a **Measure** â€
 _Avoid_: checked bar, review flag, accepted warning
 
 **Alignment Suggestion**:
-An advisory recommendation to adjust the **Sync Map** when timing residuals trend consistently across **Measures**; distinct from a **Verification Finding** and never applied automatically.
+An advisory recommendation to adjust the **Sync Map** when timing residuals trend consistently across **Measures**; distinct from a **Verification Finding** and an **Anchor Proposal**, and never applied automatically.
 _Avoid_: alignment hint, drift warning, auto correction
 
 ### Interface

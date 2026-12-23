@@ -110,7 +110,40 @@ JSON body:
 }
 ```
 
-Returns the updated `PracticeProject`. If `expectedAnchorRevision` does not match stored `anchorRevision`, fails with `ALIGNMENT_CONFLICT` and makes no change. Validation enforces positive finite tempo scale, ordered anchors, bounds, and at most one manual anchor in Slice 1.
+Returns the updated `PracticeProject`. If `expectedAnchorRevision` does not match stored `anchorRevision`, fails with `ALIGNMENT_CONFLICT` and makes no change. Shipped Slice 1 validation enforces positive finite tempo scale, ordered anchors, bounds, and at most one manual anchor. Planned Slice 2 accepts multiple manual anchors in the same schema per ADR-0013 (unique sorted `scoreBeat`, strictly increasing Source Time, in-bounds anchors, positive segment slopes) with the revision contract unchanged and collapse-to-one Tempo Scale derivation.
+
+### `POST /api/v2/projects/{id}/alignment/proposals` (planned Slice 2, not implemented)
+
+Stateless, read-only computation of session-only **Anchor Proposals**. It never writes `project.json`, never changes alignment, and never affects playback.
+
+JSON body:
+
+```json
+{
+  "expectedAnchorRevision": 1,
+  "method": "dtw"
+}
+```
+
+`method` is `bpm`, `beat-grid`, or `dtw`. `bpm` and `beat-grid` use coarse beat/phase analysis; `dtw` uses coarse or windowed chroma+onset alignment. The endpoint returns:
+
+```json
+{
+  "anchorRevision": 1,
+  "method": "dtw",
+  "proposals": [
+    {
+      "id": "proposal-1",
+      "scoreBeat": { "numerator": 8, "denominator": 1 },
+      "sourceSeconds": 4.18,
+      "confidence": "medium"
+    }
+  ],
+  "warnings": []
+}
+```
+
+`confidence` is heuristic `low | medium | high`, never a probability; `warnings` entries are `{ code, message }`. Stale `expectedAnchorRevision` fails with `ALIGNMENT_CONFLICT`; missing/legacy projects return `PROJECT_NOT_FOUND`; invalid methods or payloads return `VALIDATION_ERROR`. Proposals are never persisted: the client may accept individual proposals into its manual alignment candidate and then commit with `PUT`/`PATCH .../alignment` and the same `expectedAnchorRevision`. Replacing the whole manual alignment requires explicit user confirmation.
 
 ### `GET /api/v2/projects/{id}/audio`
 

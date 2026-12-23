@@ -5,8 +5,9 @@ RiffTrace is a local, desktop-first guitar practice instrument: import a recordi
 ## Status
 
 - **Practice-only app (Slice 1 implemented):** the Library and Studio Desk operate on versioned v2 Practice Projects with imported-tab authority, manual Sync Map alignment, Source Audio playback, Loop/Pre-roll, Speed, and Pocket EQ.
+- **Planned for Slice 2 (not yet implemented):** A/B Listening with Tab Synth and track mute/solo; Verification Findings, Acknowledgements, and Alignment Suggestions; Practice Annotations and Tags; multi-anchor Sync Map editing; and session-only automatic Anchor Proposals from BPM, beat-grid/tap-phase, and coarse DTW analysis.
 - **Legacy transcription retired:** [ADR-0016](docs/adr/0016-retire-auto-transcription-and-legacy-projects.md) removes automatic transcription, Basic Pitch, the legacy v1 backend routes/editor/exports, and legacy tests/scripts. Legacy v1 project directories and diagnostics are abandoned in place, skipped by v2 listing, and left byte-for-byte untouched.
-- **Not in Slice 1:** verification findings, annotations, tab-synth A/B listening, score editing, desktop packaging, and any v1 migration/read-only/export/deletion flow.
+- **Not in Slice 1:** verification findings, annotations, tab-synth A/B listening, multi-anchor editing, automatic anchor proposals, score editing, desktop packaging, and any v1 migration/read-only/export/deletion flow.
 
 ## Frontend
 
