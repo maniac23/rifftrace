@@ -4,14 +4,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatRational } from '~/lib/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import { rationalToNumber } from '~/lib/practice-rational'
+import { LOOP_MODES, LOOP_UI_TICKS_PER_BEAT } from '~/lib/practice-loop'
 import {
   formatStudioSelection,
   formatStudioSourceClock,
   formatStudioTime,
+  sourceTimeAtScoreBeat,
   type StudioSelection,
 } from '~/lib/studio-timeline'
 import { observeThemeChange, readCssToken } from '~/lib/theme'
-import { usePracticeStore } from '~/stores/practice'
+import {
+  TRANSPORT_POPOVERS,
+  usePracticeStore,
+  type LoopMarkerSide,
+} from '~/stores/practice'
 import StudioSyncControls from './StudioSyncControls.vue'
 
 const props = defineProps<{
@@ -40,13 +46,16 @@ const EMPTY_WAVEFORM_ALPHA = 0.45
 const FLAT_LINE_HEIGHT_PIXELS = 2
 const BAR_CENTER_OFFSET = 0.5
 const BEAT_MATCH_EPSILON = 0.001
+const FREE_LOOP_KEY_NUDGE_BEATS = 1 / 16
+const KEY_DIRECTION_BACK = -1
+const KEY_DIRECTION_FORWARD = 1
 
 const store = usePracticeStore()
 const waveHost = ref<HTMLElement | null>(null)
 const waveCanvas = ref<HTMLCanvasElement | null>(null)
 const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
 const waveformError = ref('')
-const isSyncPopoverOpen = ref(false)
+let dragPointerId: number | null = null
 
 let stopThemeObserver: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -92,6 +101,175 @@ const anchorMarkers = computed(() => {
     selected: Math.abs(marker.beat - props.selection.scoreBeat) <= BEAT_MATCH_EPSILON,
   }))
 })
+
+const isSyncPopoverOpen = computed({
+  get: () => store.activeTransportPopover === TRANSPORT_POPOVERS.SYNC,
+  set: (isOpen: boolean) => {
+    if (isOpen) store.setActiveTransportPopover(TRANSPORT_POPOVERS.SYNC)
+    else if (store.activeTransportPopover === TRANSPORT_POPOVERS.SYNC) {
+      store.setActiveTransportPopover(null)
+    }
+  },
+})
+
+const measureSourceStarts = computed(() => {
+  const starts = props.project.importedTab.measures.map((measure) => ({
+    index: measure.index,
+    sourceSeconds: Math.min(
+      duration.value,
+      Math.max(0, sourceTimeAtScoreBeat(props.project, rationalToNumber(measure.startBeat))),
+    ),
+  }))
+  return starts
+})
+
+function nearestMeasureIndex(sourceSeconds: number): number {
+  let bestIndex = measureSourceStarts.value[0]?.index ?? 0
+  let bestDistance = Infinity
+  for (const item of measureSourceStarts.value) {
+    const distance = Math.abs(item.sourceSeconds - sourceSeconds)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      bestIndex = item.index
+    }
+  }
+  return bestIndex
+}
+
+const loopSpan = computed(() => {
+  const region = store.loopRegion
+  if (!region || duration.value <= 0) return null
+  const startRaw = sourceTimeAtScoreBeat(props.project, rationalToNumber(region.startBeat))
+  const endRaw = sourceTimeAtScoreBeat(props.project, rationalToNumber(region.endBeat))
+  const startSeconds = Math.min(duration.value, Math.max(0, startRaw))
+  const endSeconds = Math.min(duration.value, Math.max(0, endRaw))
+  const leftPercent = Math.min(MAX_PERCENT, Math.max(0, (startSeconds / duration.value) * MAX_PERCENT))
+  const rightPercent = Math.min(MAX_PERCENT, Math.max(0, (endSeconds / duration.value) * MAX_PERCENT))
+  return {
+    leftPercent,
+    rightPercent,
+    widthPercent: Math.max(0, rightPercent - leftPercent),
+  }
+})
+
+const loopPreRollSpan = computed(() => {
+  const resolution = store.resolvedLoop
+  if (!resolution || !resolution.isValid || !store.isPreRollEnabled || duration.value <= 0) return null
+  const { bounds } = resolution
+  if (!bounds.hasPreRollContext) return null
+  const leftPercent = (bounds.preRollStartSeconds / duration.value) * MAX_PERCENT
+  const rightPercent = (bounds.startSeconds / duration.value) * MAX_PERCENT
+  return { leftPercent, widthPercent: Math.max(0, rightPercent - leftPercent) }
+})
+
+function isLoopSideSelected(side: LoopMarkerSide): boolean {
+  return store.selectedLoopMarker === side
+}
+
+function loopHandleLabel(side: LoopMarkerSide): string {
+  const region = store.loopRegion
+  if (!region) return ''
+  const name = side === 'start' ? 'Loop start' : 'Loop end'
+  if (region.mode === LOOP_MODES.MEASURE && store.measureLoopRange) {
+    const measureNumber = side === 'start'
+      ? store.measureLoopRange.startMeasureIndex + 1
+      : store.measureLoopRange.endMeasureIndex + 1
+    return `${name} · Measure ${measureNumber}`
+  }
+  const beat = side === 'start' ? region.startBeat : region.endBeat
+  return `${name} · Beat ${formatRational(beat)}`
+}
+
+function loopHandleAriaLabel(side: LoopMarkerSide): string {
+  const base = loopHandleLabel(side)
+  return `${base}. Drag or use Left and Right arrows to adjust the Loop Region ${side}.`
+}
+
+function sourceSecondsAtClientX(clientX: number): number | null {
+  const host = waveHost.value
+  if (!host || duration.value <= 0) return null
+  const rect = host.getBoundingClientRect()
+  if (rect.width <= 0) return null
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+  return ratio * duration.value
+}
+
+function applyHandleSourcePosition(side: LoopMarkerSide, sourceSeconds: number): void {
+  if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
+    store.setMeasureLoopBound(side, nearestMeasureIndex(sourceSeconds))
+    return
+  }
+  store.setFreeLoopBoundFromSource(side, sourceSeconds)
+}
+
+function stopLoopHandleDrag(): void {
+  dragPointerId = null
+  if (typeof window === 'undefined') return
+  window.removeEventListener('pointermove', handleLoopDragMove)
+  window.removeEventListener('pointerup', handleLoopDragEnd)
+  window.removeEventListener('pointercancel', handleLoopDragEnd)
+}
+
+function handleLoopDragMove(event: PointerEvent): void {
+  if (dragPointerId === null || event.pointerId !== dragPointerId) return
+  const side = store.selectedLoopMarker
+  if (!side) return
+  const sourceSeconds = sourceSecondsAtClientX(event.clientX)
+  if (sourceSeconds === null) return
+  applyHandleSourcePosition(side, sourceSeconds)
+}
+
+function handleLoopDragEnd(event: PointerEvent): void {
+  if (dragPointerId !== null && event.pointerId !== dragPointerId) return
+  stopLoopHandleDrag()
+}
+
+function handleLoopPointerDown(side: LoopMarkerSide, event: PointerEvent): void {
+  if (event.button !== 0) return
+  event.stopPropagation()
+  stopLoopHandleDrag()
+  store.setSelectedLoopMarker(side)
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+  dragPointerId = event.pointerId
+  window.addEventListener('pointermove', handleLoopDragMove)
+  window.addEventListener('pointerup', handleLoopDragEnd)
+  window.addEventListener('pointercancel', handleLoopDragEnd)
+}
+
+function nudgeLoopHandleByKeyboard(side: LoopMarkerSide, direction: number, event: KeyboardEvent): void {
+  if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
+    const range = store.measureLoopRange
+    if (!range) return
+    const currentIndex = side === 'start' ? range.startMeasureIndex : range.endMeasureIndex
+    const position = measuresPositionForIndex(currentIndex)
+    const nextPosition = Math.min(
+      props.project.importedTab.measures.length - 1,
+      Math.max(0, position + direction),
+    )
+    const target = props.project.importedTab.measures[nextPosition]
+    if (target) store.setMeasureLoopBound(side, target.index)
+    return
+  }
+  const step = event.altKey
+    ? 1 / LOOP_UI_TICKS_PER_BEAT
+    : event.shiftKey
+      ? 1
+      : FREE_LOOP_KEY_NUDGE_BEATS
+  store.nudgeFreeLoopBound(side, direction * step)
+}
+
+function measuresPositionForIndex(measureIndex: number): number {
+  const found = props.project.importedTab.measures.findIndex((item) => item.index === measureIndex)
+  return found >= 0 ? found : 0
+}
+
+function handleLoopHandleKeydown(side: LoopMarkerSide, event: KeyboardEvent): void {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  const direction = event.key === 'ArrowRight' ? KEY_DIRECTION_FORWARD : KEY_DIRECTION_BACK
+  nudgeLoopHandleByKeyboard(side, direction, event)
+}
 
 function scheduleDraw(): void {
   if (typeof requestAnimationFrame === 'undefined') return
@@ -274,6 +452,7 @@ onBeforeUnmount(() => {
   resizeObserver = null
   if (drawFrame !== null) cancelAnimationFrame(drawFrame)
   drawFrame = null
+  stopLoopHandleDrag()
 })
 </script>
 
@@ -385,20 +564,24 @@ onBeforeUnmount(() => {
           <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
             <canvas ref="waveCanvas" class="block h-full w-full" />
           </div>
-
-          <span
-            class="pointer-events-none absolute inset-y-1.5 left-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
-            aria-hidden="true"
-            data-testid="studio-loop-handle-start"
-          />
-          <span
-            class="pointer-events-none absolute inset-y-1.5 right-0.5 w-1 rounded-[var(--rt-radius-pill)] border border-border-default bg-surface-raised"
-            aria-hidden="true"
-            data-testid="studio-loop-handle-end"
-          />
         </div>
 
         <div class="pointer-events-none absolute inset-x-1 inset-y-0">
+          <div
+            v-if="loopPreRollSpan"
+            class="pointer-events-none absolute inset-y-0.5 border-l border-dashed border-text-muted/60 bg-accent/5"
+            :style="{ left: `${loopPreRollSpan.leftPercent}%`, width: `${loopPreRollSpan.widthPercent}%` }"
+            aria-hidden="true"
+            data-testid="studio-waveform-preroll-region"
+          />
+          <div
+            v-if="loopSpan"
+            class="pointer-events-none absolute inset-y-0.5 rounded-[var(--rt-radius-sm)] border-y-2 bg-accent/10"
+            :class="store.isLoopEnabled ? 'border-accent/60' : 'border-border-strong'"
+            :style="{ left: `${loopSpan.leftPercent}%`, width: `${loopSpan.widthPercent}%` }"
+            aria-hidden="true"
+            data-testid="studio-waveform-loop-region"
+          />
           <button
             v-for="marker in anchorMarkers"
             :key="marker.key"
@@ -420,6 +603,34 @@ onBeforeUnmount(() => {
               {{ marker.label }}
             </span>
           </button>
+          <template v-if="store.loopRegion">
+            <button
+              v-for="side in (['start', 'end'] as const)"
+              :key="side"
+              type="button"
+              class="group pointer-events-auto absolute inset-y-0 flex w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              :style="{ left: `${side === 'start' ? loopSpan?.leftPercent ?? 0 : loopSpan?.rightPercent ?? 0}%` }"
+              :aria-label="loopHandleAriaLabel(side)"
+              :aria-pressed="isLoopSideSelected(side)"
+              :data-testid="`studio-loop-handle-${side}`"
+              @pointerdown="handleLoopPointerDown(side, $event)"
+              @click.stop="store.setSelectedLoopMarker(side)"
+              @keydown="handleLoopHandleKeydown(side, $event)"
+            >
+              <span
+                class="h-8 w-1.5 rounded-[var(--rt-radius-pill)] border border-surface-default"
+                :class="store.isLoopEnabled ? 'bg-accent' : 'bg-text-muted'"
+                aria-hidden="true"
+              />
+              <span
+                class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                :class="isLoopSideSelected(side) ? 'opacity-100' : 'opacity-0'"
+                :data-testid="`studio-loop-handle-label-${side}`"
+              >
+                {{ loopHandleLabel(side) }}
+              </span>
+            </button>
+          </template>
           <span
             class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent"
             :style="{ left: `${playheadPercent}%` }"
@@ -437,7 +648,9 @@ onBeforeUnmount(() => {
           <template v-else>
             Click the waveform or use Left/Right to seek the shared selection.
           </template>
-          <span class="sr-only">Loop Region handles are placeholders in this workspace.</span>
+          <span v-if="store.loopRegion" data-testid="studio-waveform-loop-summary">
+            Loop Region {{ store.isLoopEnabled ? 'on' : 'off' }}; drag handles or adjust them in the Loop popover.
+          </span>
         </p>
         <p v-if="waveformError" class="text-flag-out-text" role="status">
           {{ waveformError }}

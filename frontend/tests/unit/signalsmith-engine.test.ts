@@ -362,4 +362,95 @@ describe('createSignalsmithEngine', () => {
     expect(handler.mock.calls[0]?.[0]).toBeInstanceOf(Error)
     engine.dispose()
   })
+
+  describe('native Loop Region loopStart/loopEnd scheduling', () => {
+    async function createEngine() {
+      return createSignalsmithEngine({
+        audioUrl: 'http://localhost/audio',
+        projectId: 'p1',
+        limiterWorkletUrl: 'http://localhost/limiter.js',
+      })
+    }
+
+    it('passes loopStart/loopEnd to worklet, starts Pre-roll straight into loop and wraps Source Time without seek', async () => {
+      const engine = await createEngine()
+      const context = FakeAudioContext.instances[0]!
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 6 })
+
+      // Outside loop at 0 → start Pre-roll at 2 with native loop [4, 6)
+      await engine.start(2)
+      expect(node.scheduled.at(-1)).toMatchObject({
+        active: true,
+        input: 2,
+        loopStart: 4,
+        loopEnd: 6,
+      })
+
+      // Segment output is context 0.02 (audible graph after context latency 0.02 → check exact projection via engine):
+      // Advance context so unwrapped source passes B=6: start input 2 + (audibleGraphTime - output)*rate.
+      context.currentTime = 3.02 // audible graph 3.0 → unwrapped 2 + (3.0 - 0.02) = 4.98
+      expect(engine.getSourceTime()).toBeCloseTo(4.98, 6)
+
+      context.currentTime = 4.52 // unwrapped 2 + (4.5 - 0.02) = 6.48 → wrapped 4.48
+      expect(engine.getSourceTime()).toBeCloseTo(4.48, 6)
+
+      // No seek/restart commands were scheduled by wrapping
+      expect(node.scheduled.filter((change) => change.input === 4)).toHaveLength(0)
+      engine.dispose()
+    })
+
+    it('keeps loop bounds on Playback Speed changes and resume, and freezes inside loop on pause', async () => {
+      const engine = await createEngine()
+      const context = FakeAudioContext.instances[0]!
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 6 })
+      await engine.start(4.5)
+
+      context.currentTime = 0.5
+      await engine.setPlaybackSpeed(0.65)
+      expect(node.scheduled.at(-1)).toMatchObject({ rate: 0.65, loopStart: 4, loopEnd: 6 })
+
+      context.currentTime = 0.65
+      // Unwrapped 4.5 + 0.5 + (0.63 - 0.52)*0.65 ≈ 5.0715 → still inside loop; advance past B for wrap check
+      context.currentTime = 5.0
+      const beforePause = engine.getSourceTime()
+      expect(beforePause).toBeGreaterThanOrEqual(4)
+      expect(beforePause).toBeLessThan(6)
+
+      const paused = await engine.pause()
+      expect(paused).toBeGreaterThanOrEqual(4)
+      expect(paused).toBeLessThan(6)
+      expect(engine.getSourceTime()).toBeCloseTo(paused, 6)
+
+      // Resume from paused looped position passes explicit input and loop bounds so phase never jumps
+      context.currentTime += 0.2
+      await engine.resume()
+      expect(node.scheduled.at(-1)).toMatchObject({
+        active: true,
+        input: paused,
+        loopStart: 4,
+        loopEnd: 6,
+      })
+      engine.dispose()
+    })
+
+    it('clears native loop fields on setLoopRegion(null) and inherits cleared fields on later changes', async () => {
+      const engine = await createEngine()
+      const context = FakeAudioContext.instances[0]!
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 6 })
+      await engine.start(4.5)
+
+      context.currentTime = 0.5
+      await engine.setLoopRegion?.(null)
+      expect(node.scheduled.at(-1)).toMatchObject({ loopStart: 0, loopEnd: 0 })
+
+      context.currentTime = 1.0
+      await engine.setPlaybackSpeed(0.8)
+      expect(node.scheduled.at(-1)).toMatchObject({
+        rate: 0.8,
+        loopStart: 0,
+        loopEnd: 0,
+      })
+      engine.dispose()
+    })
+  })
 })

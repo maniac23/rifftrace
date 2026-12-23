@@ -8,6 +8,7 @@ import {
   type PracticeTransportSnapshot,
 } from '~/lib/practice-transport'
 import { PLAYBACK_SPEED_OPTIONS } from '~/lib/practice-speed'
+import { LOOP_PLAYBACK_PHASE, wrapSourceTime } from '~/lib/practice-loop'
 
 class FakeEngine implements PracticeTransportEngine {
   readonly waveformPeaks = [0.1, 0.8, 0.3]
@@ -605,5 +606,227 @@ describe('audibleSourceTimeAt', () => {
         elapsedSinceEngineUpdateSeconds: -1,
       }),
     ).toBe(1.5)
+  })
+})
+
+describe('PracticeTransport Loop Region and Pre-roll', () => {
+  const loopBounds = {
+    startSeconds: 4,
+    endSeconds: 6,
+    preRollStartSeconds: 2,
+    hasPreRollContext: true,
+    isPreRollEnabled: true,
+  }
+
+  class NativeLoopFakeEngine extends FakeEngine {
+    loopRegion: { startSeconds: number; endSeconds: number } | null = null
+    readonly setLoopRegion = vi.fn(async (region: { startSeconds: number; endSeconds: number } | null) => {
+      this.loopRegion = region
+    })
+
+    override readonly getSourceTime = vi.fn(() => {
+      if (this.isRunning && this.loopRegion) {
+        return wrapSourceTime(this.position, this.loopRegion.startSeconds, this.loopRegion.endSeconds)
+      }
+      return this.position
+    })
+
+    override advance(seconds: number): void {
+      if (this.isRunning) this.position += seconds * this.rate
+    }
+  }
+
+  async function setupLoop(EngineClass: typeof FakeEngine = FakeEngine) {
+    const engine = new EngineClass(0)
+    const transport = createPracticeTransport('http://example.test/audio', 'project-1', {
+      durationSeconds: 20,
+      startSeconds: 0,
+      createEngine: async () => engine,
+    })
+    await transport.initialize()
+    return { engine, transport }
+  }
+
+  it('enters Pre-roll once from outside when Pre-roll enabled and context exists, then loops without replay', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+
+    expect(transport.view.loopPhase).toBeNull()
+    await transport.play()
+
+    expect(engine.start).toHaveBeenCalledTimes(1)
+    expect(engine.start).toHaveBeenCalledWith(2)
+    expect(engine.setLoopRegion).toHaveBeenCalledWith({ startSeconds: 4, endSeconds: 6 })
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
+
+    // Advance within Pre-roll before A
+    engine.position = 3.5
+    expect(transport.tick()).toBeCloseTo(3.5, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
+
+    // Cross A into loop
+    engine.position = 4.2
+    expect(transport.tick()).toBeCloseTo(4.2, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+
+    // Simulate three wraps on the native engine (engine.position cycles 4..6; native tracker returns wrapped)
+    for (let iteration = 0; iteration < 3; iteration += 1) {
+      engine.position = 5.95
+      transport.tick()
+      engine.position = 4.05
+      transport.tick()
+      expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+      expect(engine.start).toHaveBeenCalledTimes(1) // never re-started for Pre-roll or wrap
+      expect(engine.seek).not.toHaveBeenCalled()
+    }
+    expect(transport.view.loopWrapCount).toBe(3)
+  })
+
+  it('plays from inside [A, B) without Pre-roll even when Pre-roll is enabled', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+    await transport.seek(4.75)
+
+    await transport.play()
+    expect(engine.start).toHaveBeenCalledWith(4.75)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+  })
+
+  it('plays from outside at A when Pre-roll is disabled or has no context', async () => {
+    const disabled = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await disabled.transport.setLoopPlayback({
+      ...loopBounds,
+      isLoopEnabled: true,
+      isPreRollEnabled: false,
+    })
+    await disabled.transport.seek(9)
+    await disabled.transport.play()
+    expect(disabled.engine.start).toHaveBeenCalledWith(4)
+    expect(disabled.transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+
+    const noContext = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await noContext.transport.setLoopPlayback({
+      ...loopBounds,
+      startSeconds: 0,
+      endSeconds: 2,
+      preRollStartSeconds: 0,
+      hasPreRollContext: false,
+      isLoopEnabled: true,
+    })
+    await noContext.transport.play()
+    expect(noContext.engine.start).toHaveBeenCalledWith(0)
+    expect(noContext.transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+  })
+
+  it('resumes from paused position inside Pre-roll and inside loop without restarting', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+
+    await transport.play()
+    engine.position = 3.2
+    transport.tick()
+    await transport.pause()
+    expect(transport.view.playback).toBe('paused')
+    expect(transport.view.sourceSeconds).toBeCloseTo(3.2, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
+
+    await transport.play()
+    expect(engine.resume).toHaveBeenCalledTimes(1)
+    expect(engine.start).toHaveBeenCalledTimes(1)
+    expect(transport.view.sourceSeconds).toBeCloseTo(3.2, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
+
+    engine.position = 5.4
+    transport.tick()
+    await transport.pause()
+    await transport.play()
+    expect(engine.resume).toHaveBeenCalledTimes(2)
+    expect(engine.start).toHaveBeenCalledTimes(1)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+  })
+
+  it('Stop returns to configured start and clears loop entry so next Play re-evaluates inside vs outside', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+
+    await transport.seek(4.5)
+    await transport.play()
+    expect(engine.start).toHaveBeenLastCalledWith(4.5)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+
+    await transport.stop()
+    expect(transport.view.playback).toBe('stopped')
+    expect(transport.view.sourceSeconds).toBe(0)
+    expect(transport.view.loopPhase).toBeNull()
+    expect(transport.view.loopWrapCount).toBe(0)
+
+    // Playhead at 0 is now outside [4, 6) → fresh entry enters Pre-roll
+    await transport.play()
+    expect(engine.start).toHaveBeenLastCalledWith(2)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
+  })
+
+  it('keeps loop bounds and current Source Time across Playback Speed changes', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+    await transport.play()
+
+    engine.position = 5.25
+    transport.tick()
+    const before = transport.view.sourceSeconds
+
+    await transport.setPlaybackSpeed(0.65)
+    expect(engine.setPlaybackSpeed).toHaveBeenLastCalledWith(0.65)
+    expect(transport.view.sourceSeconds).toBeCloseTo(before, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+    expect((engine as NativeLoopFakeEngine).loopRegion).toEqual({ startSeconds: 4, endSeconds: 6 })
+
+    await transport.setPlaybackSpeed(0.5)
+    await transport.setPlaybackSpeed(0.8)
+    expect(transport.view.sourceSeconds).toBeCloseTo(before, 6)
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+  })
+
+  it('wraps via seek fallback on engines without native loop support and never replays Pre-roll', async () => {
+    const { engine, transport } = await setupLoop() // plain FakeEngine without setLoopRegion
+    await transport.setLoopPlayback({
+      ...loopBounds,
+      isLoopEnabled: true,
+      isPreRollEnabled: true,
+    })
+    await transport.play() // starts Pre-roll at 2
+    expect(engine.start).toHaveBeenLastCalledWith(2)
+
+    engine.position = 5.97
+    transport.tick()
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+
+    engine.position = 6.3 // past B → transport wraps to A + 0.3 = 4.3 via seek
+    const wrapped = transport.tick()
+    expect(wrapped).toBeGreaterThanOrEqual(4)
+    expect(wrapped).toBeLessThan(6)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(engine.seek).toHaveBeenCalledWith(expect.closeTo(4.3, 5))
+    expect(transport.view.loopPhase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+    expect(transport.view.loopWrapCount).toBe(1)
+    expect(engine.start).toHaveBeenCalledTimes(1)
+
+    // Disabling looping clears native/fallback loop state
+    await transport.setLoopPlayback(null)
+    expect(transport.view.loopPhase).toBeNull()
+    engine.position = 6.4
+    expect(transport.tick()).toBeCloseTo(6.4, 5)
+    expect(transport.view.loopPhase).toBeNull()
+  })
+
+  it('keeps waveform seeks in Source Time while looping', async () => {
+    const { engine, transport } = await setupLoop(NativeLoopFakeEngine as unknown as typeof FakeEngine)
+    await transport.setLoopPlayback({ ...loopBounds, isLoopEnabled: true })
+    await transport.seek(4.5)
+    await transport.play()
+
+    await transport.seek(5.5)
+    expect(engine.seek).toHaveBeenLastCalledWith(5.5)
+    expect(transport.view.sourceSeconds).toBeCloseTo(5.5, 6)
   })
 })

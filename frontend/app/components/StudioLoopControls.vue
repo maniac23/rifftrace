@@ -1,0 +1,325 @@
+<script setup lang="ts">
+import { Info, Repeat, Trash2 } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import { formatRational } from '~/lib/practice'
+import type { PracticeProject } from '~/lib/practice-schemas'
+import { rationalToNumber } from '~/lib/practice-rational'
+import {
+  LOOP_MODES,
+  type LoopMode,
+} from '~/lib/practice-loop'
+import { formatStudioSourceClock, type StudioSelection } from '~/lib/studio-timeline'
+import { usePracticeStore } from '~/stores/practice'
+
+const props = defineProps<{
+  project: PracticeProject
+  selection: StudioSelection
+}>()
+
+const DECIMAL_PLACES = 9
+const HIGHEST_DECIMAL_PLACES = 10 ** DECIMAL_PLACES
+
+const store = usePracticeStore()
+const startDraft = ref<string | number>('')
+const endDraft = ref<string | number>('')
+
+const measures = computed(() => props.project.importedTab.measures)
+const currentMode = computed<LoopMode>(() => store.loopRegion?.mode ?? LOOP_MODES.MEASURE)
+const currentMeasureRange = computed(() => store.measureLoopRange ?? {
+  startMeasureIndex: props.selection.measureIndex,
+  endMeasureIndex: props.selection.measureIndex,
+})
+const bounds = computed(() => (
+  store.resolvedLoop?.isValid ? store.resolvedLoop.bounds : null
+))
+const modeOptions = [
+  { value: LOOP_MODES.MEASURE, label: 'Measure' },
+  { value: LOOP_MODES.FREE, label: 'Free' },
+] as const
+
+const inputClass =
+  'h-8 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+const labelClass = 'block text-[11px] font-medium text-text-secondary'
+
+function decimalForBeat(beat: { numerator: number; denominator: number }): string {
+  const value = Math.round(rationalToNumber(beat) * HIGHEST_DECIMAL_PLACES) / HIGHEST_DECIMAL_PLACES
+  return String(Number(value.toFixed(DECIMAL_PLACES)))
+}
+
+watch(
+  () => [store.loopRegion?.startBeat.numerator, store.loopRegion?.startBeat.denominator],
+  () => {
+    startDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.startBeat) : ''
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [store.loopRegion?.endBeat.numerator, store.loopRegion?.endBeat.denominator],
+  () => {
+    endDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.endBeat) : ''
+  },
+  { immediate: true },
+)
+
+function chooseMode(mode: LoopMode): void {
+  store.setLoopMode(mode, {
+    measureIndex: props.selection.measureIndex,
+    scoreBeat: props.selection.scoreBeat,
+  })
+}
+
+function handleMeasureStartChange(event: Event): void {
+  const value = Number((event.target as HTMLSelectElement).value)
+  const end = store.measureLoopRange?.endMeasureIndex ?? value
+  store.setLoopMeasureRange(value, Math.max(value, end))
+}
+
+function handleMeasureEndChange(event: Event): void {
+  const value = Number((event.target as HTMLSelectElement).value)
+  const start = store.measureLoopRange?.startMeasureIndex ?? value
+  store.setLoopMeasureRange(Math.min(start, value), value)
+}
+
+function commitFreeDraft(bound: 'start' | 'end'): void {
+  const raw = String(bound === 'start' ? startDraft.value : endDraft.value).trim()
+  if (raw === '') {
+    startDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.startBeat) : ''
+    endDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.endBeat) : ''
+    return
+  }
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return
+  store.setFreeLoopBound(bound, value)
+}
+
+function handleFreeDraftKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  commitFreeDraft((event.currentTarget as HTMLInputElement).dataset.bound === 'end' ? 'end' : 'start')
+}
+</script>
+
+<template>
+  <div
+    class="flex flex-col gap-3 p-3 text-xs"
+    data-testid="studio-loop-popover"
+  >
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5">
+        <Icon :icon="Repeat" :size="16" class="text-accent" />
+        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
+          Loop Region
+        </p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        :aria-checked="store.isLoopEnabled"
+        aria-label="Enable looping"
+        data-testid="studio-loop-enabled"
+        class="inline-flex h-7 min-w-14 cursor-pointer items-center justify-center rounded-[var(--rt-radius-pill)] border px-2.5 text-xs font-medium transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        :class="store.isLoopEnabled
+          ? 'border-accent bg-accent/15 text-accent'
+          : 'border-border-default bg-surface-raised text-text-secondary hover:border-border-strong'"
+        @click="store.setLoopEnabled(!store.isLoopEnabled, selection.measureIndex)"
+      >
+        {{ store.isLoopEnabled ? 'On' : 'Off' }}
+      </button>
+    </div>
+
+    <div>
+      <p id="studio-loop-mode-label" class="mb-1.5 text-[11px] font-medium text-text-secondary">Mode</p>
+      <div
+        role="radiogroup"
+        aria-labelledby="studio-loop-mode-label"
+        class="grid grid-cols-2 gap-1 rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken p-0.5"
+        data-testid="studio-loop-mode-group"
+      >
+        <button
+          v-for="option in modeOptions"
+          :key="option.value"
+          type="button"
+          role="radio"
+          :aria-checked="currentMode === option.value"
+          :data-testid="`studio-loop-mode-${option.value}`"
+          class="h-7 cursor-pointer rounded-[var(--rt-radius-sm)] text-xs font-medium transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          :class="currentMode === option.value
+            ? 'bg-surface-overlay text-text-primary shadow-sm'
+            : 'text-text-muted hover:text-text-primary'"
+          @click="chooseMode(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="currentMode === 'measure'" class="flex flex-col gap-2" data-testid="studio-loop-measure-fields">
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label for="studio-loop-measure-start" :class="labelClass">Start Measure</label>
+          <select
+            id="studio-loop-measure-start"
+            :value="currentMeasureRange.startMeasureIndex"
+            :class="inputClass"
+            class="mt-1"
+            data-testid="studio-loop-measure-start"
+            @change="handleMeasureStartChange"
+          >
+            <option v-for="measure in measures" :key="measure.index" :value="measure.index">
+              Measure {{ measure.index + 1 }}
+            </option>
+          </select>
+        </div>
+        <div>
+          <label for="studio-loop-measure-end" :class="labelClass">End Measure</label>
+          <select
+            id="studio-loop-measure-end"
+            :value="currentMeasureRange.endMeasureIndex"
+            :class="inputClass"
+            class="mt-1"
+            data-testid="studio-loop-measure-end"
+            @change="handleMeasureEndChange"
+          >
+            <option v-for="measure in measures" :key="measure.index" :value="measure.index">
+              Measure {{ measure.index + 1 }}
+            </option>
+          </select>
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        data-testid="studio-loop-selected-measure"
+        @click="store.setLoopMeasureRange(selection.measureIndex, selection.measureIndex)"
+      >
+        Loop selected Measure (Measure {{ selection.measureIndex + 1 }})
+      </Button>
+    </div>
+
+    <div v-else class="flex flex-col gap-2" data-testid="studio-loop-free-fields">
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label for="studio-loop-free-start" :class="labelClass">Start Beat</label>
+          <input
+            id="studio-loop-free-start"
+            v-model="startDraft"
+            type="number"
+            step="any"
+            data-bound="start"
+            :class="inputClass"
+            class="rt-numeric mt-1"
+            data-testid="studio-loop-free-start"
+            @change="commitFreeDraft('start')"
+            @keydown="handleFreeDraftKeydown"
+          >
+        </div>
+        <div>
+          <label for="studio-loop-free-end" :class="labelClass">End Beat</label>
+          <input
+            id="studio-loop-free-end"
+            v-model="endDraft"
+            type="number"
+            step="any"
+            data-bound="end"
+            :class="inputClass"
+            class="rt-numeric mt-1"
+            data-testid="studio-loop-free-end"
+            @change="commitFreeDraft('end')"
+            @keydown="handleFreeDraftKeydown"
+          >
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="studio-loop-set-start-from-playhead"
+          @click="store.setFreeLoopBoundFromSource('start', selection.sourceSeconds)"
+        >
+          Start at playhead
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="studio-loop-set-end-from-playhead"
+          @click="store.setFreeLoopBoundFromSource('end', selection.sourceSeconds)"
+        >
+          End at playhead
+        </Button>
+      </div>
+      <p v-if="store.loopRegion" class="rt-numeric text-[11px] text-text-muted" data-testid="studio-loop-exact-bounds">
+        Exact Beats: {{ formatRational(store.loopRegion.startBeat) }} → {{ formatRational(store.loopRegion.endBeat) }}
+      </p>
+    </div>
+
+    <div class="rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken px-2.5 py-2" data-testid="studio-loop-bounds-summary">
+      <p class="text-[11px] text-text-secondary" data-testid="studio-loop-bounds-readout">
+        <span v-if="store.loopRegion">
+          Beat {{ formatRational(store.loopRegion.startBeat) }} → {{ formatRational(store.loopRegion.endBeat) }}
+        </span>
+        <span v-else>No Loop Region set</span>
+      </p>
+      <p v-if="bounds" class="rt-numeric mt-0.5 text-[11px] text-text-primary" data-testid="studio-loop-source-bounds">
+        Source {{ formatStudioSourceClock(bounds.startSeconds) }} → {{ formatStudioSourceClock(bounds.endSeconds) }}
+      </p>
+    </div>
+
+    <div class="flex flex-col gap-1.5 border-t border-border-subtle pt-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <label for="studio-loop-pre-roll-toggle" class="text-xs font-medium text-text-primary">Pre-roll</label>
+        <button
+          id="studio-loop-pre-roll-toggle"
+          type="button"
+          role="switch"
+          :aria-checked="store.isPreRollEnabled"
+          data-testid="studio-loop-pre-roll"
+          class="inline-flex h-7 min-w-14 cursor-pointer items-center justify-center rounded-[var(--rt-radius-pill)] border px-2.5 text-xs font-medium transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          :class="store.isPreRollEnabled
+            ? 'border-accent bg-accent/15 text-accent'
+            : 'border-border-default bg-surface-raised text-text-secondary hover:border-border-strong'"
+          @click="store.setPreRollEnabled(!store.isPreRollEnabled)"
+        >
+          {{ store.isPreRollEnabled ? 'On' : 'Off' }}
+        </button>
+      </div>
+      <p class="text-[11px] text-text-muted">
+        Plays one Measure before the loop once on entry, then loops without replaying it.
+      </p>
+      <p v-if="bounds" class="rt-numeric text-[11px] text-text-secondary" data-testid="studio-loop-pre-roll-context">
+        <template v-if="store.isPreRollEnabled && bounds.hasPreRollContext">
+          Entry Pre-roll: Source {{ formatStudioSourceClock(bounds.preRollStartSeconds) }} → {{ formatStudioSourceClock(bounds.startSeconds) }}
+        </template>
+        <template v-else-if="store.isPreRollEnabled">
+          Entry Pre-roll omitted: no context before loop start
+        </template>
+        <template v-else>
+          Pre-roll is off; entry starts at loop start or current position.
+        </template>
+      </p>
+    </div>
+
+    <p
+      v-if="store.loopNotice"
+      class="flex items-start gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 py-1.5 text-[11px] text-text-primary"
+      role="status"
+      data-testid="studio-loop-popover-notice"
+    >
+      <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
+      <span>{{ store.loopNotice }}</span>
+    </p>
+
+    <div class="flex justify-end">
+      <Button
+        size="sm"
+        variant="ghost"
+        :disabled="!store.loopRegion"
+        data-testid="studio-loop-clear"
+        @click="store.clearLoop()"
+      >
+        <Icon :icon="Trash2" :size="16" />
+        Clear Loop Region
+      </Button>
+    </div>
+  </div>
+</template>

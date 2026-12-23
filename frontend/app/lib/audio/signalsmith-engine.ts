@@ -11,6 +11,7 @@ import {
 } from './safe-stretch-scheduler'
 import { StretchTimeTracker } from './stretch-time-tracker'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import { wrapSourceTime } from '~/lib/practice-loop'
 import {
   assertPositivePlaybackSpeed,
   closeAudioContextSafely,
@@ -38,6 +39,7 @@ export {
 export const STRETCH_UPDATE_INTERVAL_SECONDS = 0.02
 export const STRETCH_PUMP_INTERVAL_MS = 10
 const STRETCH_INPUT_LATENCY_RATIO = 0.5
+const LOOP_REGION_MIN_SPAN_SECONDS = 0.0001
 
 export type SignalsmithEngineOptions = AudioEngineOptions
 
@@ -152,8 +154,20 @@ export async function createSignalsmithEngine(
   let isPlaying = false
   let playbackRate = 1
   let frozenPosition = 0
+  let loopRegion: { startSeconds: number; endSeconds: number } | null = null
   let activeState: StretchSegmentState | null = null
   let errorHandler: ((error: unknown) => void) | null = null
+
+  const loopScheduleFields = (): { loopStart: number; loopEnd: number } => ({
+    loopStart: loopRegion ? loopRegion.startSeconds : 0,
+    loopEnd: loopRegion ? loopRegion.endSeconds : 0,
+  })
+
+  const withLoopWrap = (positionSeconds: number): number => (
+    loopRegion
+      ? wrapSourceTime(positionSeconds, loopRegion.startSeconds, loopRegion.endSeconds)
+      : positionSeconds
+  )
 
   const reportError = (error: unknown): void => {
     if (!isDisposed) errorHandler?.(error)
@@ -205,11 +219,12 @@ export async function createSignalsmithEngine(
     waveformPeaks: Array.from(peaks),
     async start(positionSeconds: number): Promise<void> {
       await ensureContextRunning()
-      const position = Math.max(0, positionSeconds)
+      const position = withLoopWrap(Math.max(0, positionSeconds))
       const handle = scheduler.enqueue({
         active: true,
         input: position,
         rate: playbackRate,
+        ...loopScheduleFields(),
       })
       const state = await handle.committed
       if (isDisposed) return
@@ -220,7 +235,11 @@ export async function createSignalsmithEngine(
     },
     async resume(): Promise<void> {
       await ensureContextRunning()
-      const handle = scheduler.enqueue({ active: true, rate: playbackRate })
+      const handle = scheduler.enqueue(
+        loopRegion
+          ? { active: true, input: frozenPosition, rate: playbackRate, ...loopScheduleFields() }
+          : { active: true, rate: playbackRate, ...loopScheduleFields() },
+      )
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
@@ -229,20 +248,21 @@ export async function createSignalsmithEngine(
     },
     async pause(): Promise<number> {
       if (!isPlaying) return frozenPosition
-      const handle = scheduler.enqueue({ active: false, rate: playbackRate })
+      const handle = scheduler.enqueue({ active: false, rate: playbackRate, ...loopScheduleFields() })
       const state = await handle.committed
       if (isDisposed) return frozenPosition
       activeState = state
-      tracker.setSegment(state)
+      const pausedPosition = loopRegion ? withLoopWrap(state.input) : Math.max(0, state.input)
+      tracker.setSegment({ ...state, input: pausedPosition })
       await waitForAudibleOutput(state.output)
       if (isDisposed) return frozenPosition
-      frozenPosition = Math.max(0, state.input)
+      frozenPosition = pausedPosition
       isPlaying = false
       return frozenPosition
     },
     async stop(positionSeconds: number): Promise<void> {
       const position = Math.max(0, positionSeconds)
-      const handle = scheduler.enqueue({ active: false, input: position, rate: playbackRate })
+      const handle = scheduler.enqueue({ active: false, input: position, rate: playbackRate, ...loopScheduleFields() })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
@@ -252,10 +272,10 @@ export async function createSignalsmithEngine(
       isPlaying = false
     },
     async seek(positionSeconds: number): Promise<void> {
-      const position = Math.max(0, positionSeconds)
+      const position = isPlaying ? withLoopWrap(Math.max(0, positionSeconds)) : Math.max(0, positionSeconds)
       const handle = isPlaying
-        ? scheduler.enqueue({ input: position, rate: playbackRate })
-        : scheduler.enqueue({ active: false, input: position, rate: playbackRate })
+        ? scheduler.enqueue({ input: position, rate: playbackRate, ...loopScheduleFields() })
+        : scheduler.enqueue({ active: false, input: position, rate: playbackRate, ...loopScheduleFields() })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
@@ -268,17 +288,39 @@ export async function createSignalsmithEngine(
       if (rate === playbackRate) return
       playbackRate = rate
       if (!isPlaying) return
-      const handle = scheduler.enqueue({ rate })
+      const handle = scheduler.enqueue({ rate, ...loopScheduleFields() })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
       tracker.setSegment(state)
     },
+    async setLoopRegion(region: { startSeconds: number; endSeconds: number } | null): Promise<void> {
+      if (isDisposed) return
+      const nextRegion = region && region.endSeconds - region.startSeconds > LOOP_REGION_MIN_SPAN_SECONDS
+        ? { startSeconds: region.startSeconds, endSeconds: region.endSeconds }
+        : null
+      loopRegion = nextRegion
+      if (!isPlaying) {
+        if (activeState) {
+          activeState = { ...activeState, ...loopScheduleFields() }
+          tracker.setSegment(activeState)
+        }
+        return
+      }
+      const handle = scheduler.enqueue({ ...loopScheduleFields() })
+      const state = await handle.committed
+      if (isDisposed) return
+      activeState = state
+      frozenPosition = withLoopWrap(frozenPosition)
+      tracker.setSegment(state)
+    },
     getSourceTime(): number {
       if (isDisposed || !isPlaying) return frozenPosition
       const tracked = tracker.getAudibleSourceTime(context.currentTime)
-      if (Number.isFinite(tracked)) return tracked
-      return projectedSourceTime(activeState, context.currentTime)
+      const position = Number.isFinite(tracked)
+        ? tracked
+        : projectedSourceTime(activeState, context.currentTime)
+      return withLoopWrap(position)
     },
     setErrorHandler(handler: (error: unknown) => void): void {
       errorHandler = handler

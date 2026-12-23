@@ -19,6 +19,7 @@ import {
   type StudioSelection,
 } from '~/lib/studio-timeline'
 import { practiceAudioUrl } from '~/lib/practice-api'
+import { LOOP_PLAYBACK_PHASE, type LoopPlaybackPhase } from '~/lib/practice-loop'
 import {
   createPracticeTransport,
   type PracticeTransport,
@@ -51,6 +52,7 @@ const liveStatus = ref('')
 let transport: PracticeTransport | null = null
 let playbackFrame: number | null = null
 let seekRevision = 0
+let previousLoopPhase: LoopPlaybackPhase | null = null
 let wideQuery: MediaQueryList | null = null
 
 const project = computed<PracticeProject | null>(() => store.displayedProject)
@@ -85,6 +87,14 @@ function playbackFrameStep(): void {
     return
   }
   syncSelectionFromTransport()
+  const currentPhase = transport?.view.loopPhase ?? null
+  if (
+    currentPhase === LOOP_PLAYBACK_PHASE.LOOP
+    && previousLoopPhase === LOOP_PLAYBACK_PHASE.PRE_ROLL
+  ) {
+    liveStatus.value = 'Pre-roll finished. Repeating the Loop Region.'
+  }
+  previousLoopPhase = currentPhase
   if (
     transport?.view.status === 'ready'
     && transport.view.playback === 'playing'
@@ -104,6 +114,7 @@ function disposeTransport(): void {
   transport?.dispose()
   transport = null
   transportView.value = null
+  previousLoopPhase = null
 }
 
 watch(
@@ -166,6 +177,8 @@ watch(
     )
     transport = controller
     transportView.value = controller.view
+    previousLoopPhase = null
+    void controller.setLoopPlayback(store.loopPlaybackConfig)
     void controller.initialize()
   },
   { immediate: true },
@@ -177,6 +190,14 @@ watch(
     const current = project.value
     if (!current || !selection.value) return
     selectAndSeek(resolveStudioSelectionAtScoreBeat(current, selection.value.scoreBeat))
+  },
+  { deep: true },
+)
+
+watch(
+  () => store.loopPlaybackConfig,
+  (config) => {
+    void transport?.setLoopPlayback(config)
   },
   { deep: true },
 )
@@ -267,7 +288,10 @@ async function togglePlayback(): Promise<void> {
   if (current && view.status === 'ready') {
     if (view.playback === 'playing') {
       selection.value = resolveStudioSelectionAtSource(current, view.sourceSeconds)
-      liveStatus.value = `Playing from Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
+      previousLoopPhase = view.loopPhase
+      liveStatus.value = view.loopPhase === LOOP_PLAYBACK_PHASE.PRE_ROLL
+        ? `Playing Loop Region Pre-roll from Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
+        : `Playing from Source Time ${formatStudioSourceClock(view.sourceSeconds)}.`
       startPlaybackFrames()
     } else {
       cancelPlaybackFrame()
@@ -295,6 +319,7 @@ async function stopPlayback(): Promise<void> {
   if (!controller) return
   await controller.stop()
   if (transport !== controller) return
+  previousLoopPhase = null
   transportView.value = controller.view
   cancelPlaybackFrame()
   const view = controller.view
@@ -362,6 +387,7 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 function handleDocumentKeydown(event: KeyboardEvent): void {
   if (store.activeReplacementKind !== null || store.pendingReplacementKind !== null) return
   if (event.key === 'Escape') {
+    if (store.activeTransportPopover !== null) return
     if (isWideViewport.value || !isInspectorOpen.value) return
     event.preventDefault()
     void closeInspector()
@@ -369,6 +395,7 @@ function handleDocumentKeydown(event: KeyboardEvent): void {
   }
   if (event.code !== 'Space' && event.key !== ' ') return
   if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (store.activeTransportPopover !== null) return
   if (isTextEntryTarget(event.target)) return
   if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
   if (
@@ -440,6 +467,7 @@ onBeforeUnmount(() => {
           />
           <StudioTransportBar
             v-if="transportView"
+            :project="project"
             :status="transportView.status"
             :playback="transportView.playback"
             :source-seconds="selection.sourceSeconds"
@@ -451,6 +479,8 @@ onBeforeUnmount(() => {
             :compatibility-notice="transportView.compatibilityNotice"
             :can-play="transportView.canPlay"
             :can-stop="transportView.canStop"
+            :loop-phase="transportView.loopPhase"
+            :loop-wrap-count="transportView.loopWrapCount"
             @toggle-play="togglePlayback"
             @stop="stopPlayback"
             @change-speed="changePlaybackSpeed"

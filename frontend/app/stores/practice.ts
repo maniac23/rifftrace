@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ApiRequestError } from '~/lib/api'
 import {
   ERROR_CODES,
@@ -29,6 +29,19 @@ import type {
   PracticeRational,
 } from '~/lib/practice-schemas'
 import { rationalToNumber } from '~/lib/practice-rational'
+import {
+  LOOP_MODES,
+  createFreeLoopRegion,
+  createMeasureLoopRegion,
+  freeLoopBeatAtSourceTime,
+  measureLoopRangeFromRegion,
+  quantizeBeatToLoopUiRational,
+  resolveLoopBounds,
+  type LoopMode,
+  type LoopPlaybackConfig,
+  type LoopRegion,
+  type LoopResolution,
+} from '~/lib/practice-loop'
 import {
   alignmentsEqual,
   cloneAlignment,
@@ -72,6 +85,20 @@ export type PendingLeaveAction =
 
 export type ReplacementKind = 'audio' | 'tab'
 
+export const TRANSPORT_POPOVERS = {
+  LOOP: 'loop',
+  SPEED: 'speed',
+  SYNC: 'sync',
+} as const
+
+export type TransportPopover = (typeof TRANSPORT_POPOVERS)[keyof typeof TRANSPORT_POPOVERS]
+export type LoopMarkerSide = 'start' | 'end'
+
+export interface LoopModeSelectionContext {
+  measureIndex: number
+  scoreBeat: number
+}
+
 const DIRTY_ALIGNMENT_REPLACEMENT_MESSAGE =
   'Save or discard unsaved Sync Map edits before replacing project files.'
 
@@ -110,6 +137,14 @@ export const usePracticeStore = defineStore('practice', () => {
   const isReplacingFile = ref(false)
   const sourceAudioGeneration = ref(0)
 
+  // Loop Region and Pre-roll are session-only and never part of Project persistence.
+  const loopRegion = ref<LoopRegion | null>(null)
+  const isLoopEnabled = ref(false)
+  const isPreRollEnabled = ref(false)
+  const loopNotice = ref<string | null>(null)
+  const selectedLoopMarker = ref<LoopMarkerSide | null>(null)
+  const activeTransportPopover = ref<TransportPopover | null>(null)
+
   const isAlignmentDirty = computed(() => {
     const saved = activeProject.value?.alignment
     const draft = alignmentDraft.value
@@ -123,6 +158,207 @@ export const usePracticeStore = defineStore('practice', () => {
     if (!alignmentDraft.value) return project
     return projectWithAlignment(project, alignmentDraft.value)
   })
+
+  const resolvedLoop = computed<LoopResolution | null>(() => {
+    const project = displayedProject.value
+    const region = loopRegion.value
+    if (!project || !region) return null
+    return resolveLoopBounds(project, region, project.sourceAudio.durationSec)
+  })
+
+  const measureLoopRange = computed(() => {
+    const measures = activeProject.value?.importedTab.measures ?? []
+    return measureLoopRangeFromRegion(measures, loopRegion.value)
+  })
+
+  const loopPlaybackConfig = computed<LoopPlaybackConfig | null>(() => {
+    const resolution = resolvedLoop.value
+    if (!isLoopEnabled.value || !resolution || !resolution.isValid) return null
+    const { bounds } = resolution
+    return {
+      startSeconds: bounds.startSeconds,
+      endSeconds: bounds.endSeconds,
+      preRollStartSeconds: bounds.preRollStartSeconds,
+      hasPreRollContext: bounds.hasPreRollContext,
+      isLoopEnabled: true,
+      isPreRollEnabled: isPreRollEnabled.value,
+    }
+  })
+
+  // Invalid regions always surface their non-blocking notice and switch looping off for playback.
+  function reconcileLoopResolution(): void {
+    const resolution = resolvedLoop.value
+    if (!loopRegion.value || !resolution) {
+      loopNotice.value = null
+      return
+    }
+    if (!resolution.isValid) {
+      isLoopEnabled.value = false
+      loopNotice.value = resolution.notice
+      return
+    }
+    loopNotice.value = null
+  }
+
+  watch(resolvedLoop, reconcileLoopResolution, { flush: 'sync' })
+
+  function applyCreatedLoopRegion(nextRegion: LoopRegion | null, shouldEnableWhenValid: boolean): void {
+    loopRegion.value = nextRegion
+    selectedLoopMarker.value = null
+    if (
+      shouldEnableWhenValid
+      && nextRegion
+      && resolvedLoop.value?.isValid
+    ) {
+      isLoopEnabled.value = true
+      loopNotice.value = null
+    }
+  }
+
+  function setActiveTransportPopover(popover: TransportPopover | null): void {
+    activeTransportPopover.value = popover
+  }
+
+  function toggleTransportPopover(popover: TransportPopover): void {
+    activeTransportPopover.value = activeTransportPopover.value === popover ? null : popover
+  }
+
+  function setLoopRegion(nextRegion: LoopRegion | null, options?: { isEnabled?: boolean }): void {
+    const shouldEnable = options?.isEnabled ?? true
+    applyCreatedLoopRegion(nextRegion, shouldEnable)
+  }
+
+  function setLoopMode(mode: LoopMode, context: LoopModeSelectionContext): void {
+    const measures = activeProject.value?.importedTab.measures ?? []
+    if (measures.length === 0) return
+    const current = loopRegion.value
+    let nextRegion: LoopRegion | null
+    if (mode === LOOP_MODES.MEASURE) {
+      if (current) {
+        const range = measureLoopRangeFromRegion(measures, current)
+        nextRegion = range
+          ? createMeasureLoopRegion(measures, range.startMeasureIndex, range.endMeasureIndex)
+          : createMeasureLoopRegion(measures, context.measureIndex, context.measureIndex)
+      } else {
+        nextRegion = createMeasureLoopRegion(measures, context.measureIndex, context.measureIndex)
+      }
+    } else if (current) {
+      nextRegion = { ...current, mode: LOOP_MODES.FREE }
+    } else {
+      const selectionMeasure = measures.find((item) => item.index === context.measureIndex)
+        ?? measures[0]!
+      const startBeat = quantizeBeatToLoopUiRational(context.scoreBeat)
+      const endBeat = quantizeBeatToLoopUiRational(
+        rationalToNumber(startBeat) + rationalToNumber(selectionMeasure.durationBeats),
+      )
+      nextRegion = createFreeLoopRegion(startBeat, endBeat)
+    }
+    applyCreatedLoopRegion(nextRegion, true)
+  }
+
+  function setLoopMeasureRange(startMeasureIndex: number, endMeasureIndex: number): void {
+    const measures = activeProject.value?.importedTab.measures ?? []
+    const nextRegion = createMeasureLoopRegion(measures, startMeasureIndex, endMeasureIndex)
+    const isNewRegion = loopRegion.value === null
+    applyCreatedLoopRegion(nextRegion, isNewRegion || isLoopEnabled.value)
+  }
+
+  function setMeasureLoopBound(bound: LoopMarkerSide, measureIndex: number): void {
+    const measures = activeProject.value?.importedTab.measures ?? []
+    if (measures.length === 0) return
+    const currentRange = measureLoopRangeFromRegion(measures, loopRegion.value)
+      ?? {
+        startMeasureIndex: measures[0]!.index,
+        endMeasureIndex: measures[measures.length - 1]!.index,
+      }
+    const nextStart = bound === 'start'
+      ? Math.min(measureIndex, currentRange.endMeasureIndex)
+      : currentRange.startMeasureIndex
+    const nextEnd = bound === 'end'
+      ? Math.max(measureIndex, currentRange.startMeasureIndex)
+      : currentRange.endMeasureIndex
+    const nextRegion = createMeasureLoopRegion(measures, nextStart, nextEnd)
+    applyCreatedLoopRegion(nextRegion, true)
+  }
+
+  function setFreeLoopBounds(
+    startBeat: number | LoopRegion['startBeat'],
+    endBeat: number | LoopRegion['endBeat'],
+  ): void {
+    applyCreatedLoopRegion(createFreeLoopRegion(startBeat, endBeat), true)
+  }
+
+  function setFreeLoopBound(
+    bound: LoopMarkerSide,
+    beat: number | LoopRegion['startBeat'],
+  ): void {
+    const current = loopRegion.value
+    if (!current) return
+    const startBeat = bound === 'start' ? beat : current.startBeat
+    const endBeat = bound === 'end' ? beat : current.endBeat
+    // Free edits keep the current enable intent when valid; the sync watcher handles invalid spans.
+    loopRegion.value = createFreeLoopRegion(startBeat, endBeat)
+  }
+
+  function setFreeLoopBoundFromSource(bound: LoopMarkerSide, sourceSeconds: number): void {
+    const project = displayedProject.value
+    if (!project) return
+    setFreeLoopBound(bound, freeLoopBeatAtSourceTime(project, sourceSeconds))
+  }
+
+  function nudgeFreeLoopBound(bound: LoopMarkerSide, deltaBeats: number): void {
+    const current = loopRegion.value
+    if (!current) return
+    const currentValue = rationalToNumber(bound === 'start' ? current.startBeat : current.endBeat)
+    setFreeLoopBound(bound, quantizeBeatToLoopUiRational(currentValue + deltaBeats))
+  }
+
+  function setLoopEnabled(isEnabled: boolean, fallbackMeasureIndex = 0): void {
+    if (!isEnabled) {
+      isLoopEnabled.value = false
+      loopNotice.value = loopRegion.value && resolvedLoop.value && !resolvedLoop.value.isValid
+        ? resolvedLoop.value.notice
+        : null
+      return
+    }
+    const measures = activeProject.value?.importedTab.measures ?? []
+    if (!loopRegion.value && measures.length > 0) {
+      const fallback = createMeasureLoopRegion(measures, fallbackMeasureIndex, fallbackMeasureIndex)
+      if (!fallback) return
+      loopRegion.value = fallback
+    }
+    reconcileLoopResolution()
+    if (resolvedLoop.value?.isValid) {
+      isLoopEnabled.value = true
+      loopNotice.value = null
+    } else {
+      isLoopEnabled.value = false
+    }
+  }
+
+  function clearLoop(): void {
+    loopRegion.value = null
+    isLoopEnabled.value = false
+    loopNotice.value = null
+    selectedLoopMarker.value = null
+  }
+
+  function setPreRollEnabled(isEnabled: boolean): void {
+    isPreRollEnabled.value = isEnabled
+  }
+
+  function setSelectedLoopMarker(marker: LoopMarkerSide | null): void {
+    selectedLoopMarker.value = marker
+  }
+
+  function resetLoopSession(): void {
+    loopRegion.value = null
+    isLoopEnabled.value = false
+    isPreRollEnabled.value = false
+    loopNotice.value = null
+    selectedLoopMarker.value = null
+    activeTransportPopover.value = null
+  }
 
   function applyTheme(nextTheme: Theme): void {
     theme.value = nextTheme
@@ -168,6 +404,7 @@ export const usePracticeStore = defineStore('practice', () => {
     activeReplacementKind.value = null
     pendingReplacementKind.value = null
     isReplacingFile.value = false
+    resetLoopSession()
   }
 
   async function loadProjects(): Promise<void> {
@@ -540,6 +777,30 @@ export const usePracticeStore = defineStore('practice', () => {
     sourceAudioGeneration,
     isAlignmentDirty,
     displayedProject,
+    loopRegion,
+    isLoopEnabled,
+    isPreRollEnabled,
+    loopNotice,
+    selectedLoopMarker,
+    activeTransportPopover,
+    resolvedLoop,
+    measureLoopRange,
+    loopPlaybackConfig,
+    setActiveTransportPopover,
+    toggleTransportPopover,
+    setLoopRegion,
+    setLoopMode,
+    setLoopMeasureRange,
+    setMeasureLoopBound,
+    setFreeLoopBounds,
+    setFreeLoopBound,
+    setFreeLoopBoundFromSource,
+    nudgeFreeLoopBound,
+    setLoopEnabled,
+    clearLoop,
+    setPreRollEnabled,
+    setSelectedLoopMarker,
+    resetLoopSession,
     initTheme,
     toggleTheme,
     ensureStudioInspectorDefault,

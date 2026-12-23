@@ -54,7 +54,8 @@ Key code and test locations for implementation and review work.
 - `frontend/app/components/base/` — reusable base primitives live here; compose these instead of hand-rolling inputs, buttons, or labels. See `docs/design-system.md` §7–§8 for the inventory, accessibility baseline, and enforced lint rules.
 - `frontend/app/composables/` — `useActionError` and `useApiErrorMeta` for mutation error banners and API error formatting.
 - `frontend/app/assets/css/main.css` — semantic tokens and theme styles.
-- `frontend/app/lib/practice-transport.ts` — Web Audio practice transport state machine, audible Source Time reporting, and engine boundary.
+- `frontend/app/lib/practice-transport.ts` — Web Audio practice transport state machine, audible Source Time reporting, native/fallback Loop Region wrap with one-time Pre-roll, and engine boundary.
+- `frontend/app/lib/practice-loop.ts` — session-only Loop Region and Pre-roll bounds, 1/960 UI snap to exact rational Beats, Sync Map resolution and validation, non-blocking notices, and loop play/pause/wrap rules.
 - `frontend/app/lib/audio/` — normalized mono 16-bit WAV PCM decoding and waveform peaks (`pcm-wav.ts`), the `signalsmith-stretch@1.3.2` engine with source gain `0.85` (`signalsmith-engine.ts`), audible report normalization (`stretch-time-tracker.ts`), and the single-pending-segment `SafeStretchScheduler` (#79).
 - `frontend/public/worklets/safety-limiter.js` — lookahead safety limiter worklet after source gain (`0.98` ceiling, `5 ms` lookahead, `20 ms` release).
 - Legacy v1 editor stores/libs/components (`stores/studio.ts`, `stores/transport.ts`, `EditorView.vue`, analysis/quantization/export/inspector components, and legacy helpers) are retired under ADR-0016.
@@ -72,6 +73,7 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/unit/sync-alignment.test.ts` — rational arithmetic, pinning/snapping, offset/Tempo Scale nudges, validation, performed BPM/warnings, and revision transitions.
 - `frontend/tests/unit/practice-replacement.test.ts` — client preview of whether Imported Tab replacement preserves or resets alignment from measure grid, Written Tempo Map, and anchor bounds.
 - `frontend/tests/unit/practice-store.test.ts` — alignment draft/dirty/save/conflict/reset, leave confirmation, session restoration, and replacement state/dirty guard state.
+- `frontend/tests/unit/practice-loop.test.ts` and `frontend/tests/unit/practice-loop-store.test.ts` — Loop Region/Pre-roll pure bounds, 1/960 snap, Sync Map clamping, start/entry/wrap rules, invalid-region revalidation, and session store defaults/isolation.
 - `frontend/tests/fixtures/guitar-pro/` — curated GP3/GP4/GP5/GPX/GP7/GP8 fixtures plus `README.md`, generation scripts, and exact regeneration commands.
 - `frontend/tests/unit/` — other existing helper/schema/store tests retained during the ADR-0016 transition.
 - `frontend/tests/unit/stretch-time-tracker.test.ts` and `frontend/tests/unit/signalsmith-engine.test.ts` — worklet report normalization, stale rejection, latency-corrected Source Time, and setup cleanup.
@@ -79,6 +81,7 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/e2e/practice-projects.spec.ts` — Library create/preview/commit, reopen, rename, delete, cancel-without-partial, MIDI unmapped-note exclusion, and Guitar Pro review/commit/fallback/encoding/cap-failure coverage.
 - `frontend/tests/e2e/studio-desk.spec.ts` — Studio Desk score/Source Time selection, Inspector drawer, transport playback, Playback Speed, compatibility, and unavailable-audio coverage.
 - `frontend/tests/e2e/studio-sync.spec.ts` — Sync-map pinning/nudging, dirty leave, save/conflict recovery, reset, and reopen restoration coverage.
+- `frontend/tests/e2e/studio-loop.spec.ts` — Loop popover Measure/Free modes, waveform/score loop handles, one-time Pre-roll and repeated wraps, pause/resume, speed invariance, single-open popovers, alignment re-resolution, and session-only reopen defaults coverage.
 - `frontend/tests/e2e/practice-replace.spec.ts` — Source Audio replacement reset/confirmation/cancel/reopen, MIDI Imported Tab replacement preserved vs reset alignment/reopen, dirty alignment guard, and Guitar Pro replacement encoding/track/warnings review coverage.
 - Legacy v1 e2e specs and fixture helpers were deleted under ADR-0016.
 

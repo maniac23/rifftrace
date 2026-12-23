@@ -3,8 +3,11 @@ import * as alphaTab from '@coderline/alphatab'
 import { FileMusic, ShieldCheck, Upload } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatTempo } from '~/lib/format'
+import { formatRational } from '~/lib/practice'
+import { LOOP_MODES, LOOP_UI_TICKS_PER_BEAT } from '~/lib/practice-loop'
 import { buildStudioScore } from '~/lib/practice-score'
 import type { PracticeProject } from '~/lib/practice-schemas'
+import { usePracticeStore, type LoopMarkerSide } from '~/stores/practice'
 import {
   formatStudioSelection,
   rationalToNumber,
@@ -30,6 +33,12 @@ const BEAT_EPSILON = 1e-6
 const SCORE_RENDER_FALLBACK_ERROR = 'The read-only score could not be rendered.'
 const TEMPO_AUTOMATION_REFERENCE = 2
 const SCORE_RESIZE_MIN_DELTA = 1
+const LOOP_SCORE_KEY_NUDGE_BEATS = 1 / 16
+const LOOP_HANDLE_TOP_OFFSET_PX = -6
+const LOOP_KEY_BACK = -1
+const LOOP_KEY_FORWARD = 1
+const MIN_LOOP_HANDLE_TOP_PX = 4
+const MIN_LOOP_SEGMENT_WIDTH_PX = 2
 const RENDERING_RESOURCE_TOKENS = [
   ['staffLineColor', '--rt-score-line'],
   ['barSeparatorColor', '--rt-score-line'],
@@ -74,6 +83,25 @@ interface ScoreOverlay {
   cursorLeft: number
 }
 
+interface ScoreLoopSegment {
+  key: string
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+interface ScoreLoopHandlePoint {
+  x: number
+  y: number
+}
+
+interface ScoreLoopOverlay {
+  segments: ScoreLoopSegment[]
+  startHandle: ScoreLoopHandlePoint
+  endHandle: ScoreLoopHandlePoint
+}
+
 const view = computed(() => buildStudioScore(props.project))
 const measures = computed(() => props.project.importedTab.measures)
 const scoreSurfaceLabel = computed(
@@ -82,10 +110,12 @@ const scoreSurfaceLabel = computed(
     'Press Left or Right to move by beat. Press Shift plus Left or Right, or Up and Down, to move by measure. Home and End select the first and last measure.',
 )
 
+const store = usePracticeStore()
 const scoreHost = ref<HTMLElement | null>(null)
 const isScoreLoading = ref(true)
 const scoreError = ref('')
 const overlay = ref<ScoreOverlay | null>(null)
+const loopOverlay = ref<ScoreLoopOverlay | null>(null)
 
 let api: alphaTab.AlphaTabApi | null = null
 let stopThemeObserver: (() => void) | null = null
@@ -289,7 +319,147 @@ function interpolateCursorX(
   return last.x
 }
 
+function pointsInMeasure(
+  score: alphaTab.model.Score,
+  lookup: BoundsLookupLike,
+  measureIndex: number,
+  startBeat: number,
+  durationBeats: number,
+): BeatPoint[] {
+  return measureBeatPoints(score, lookup, measureIndex).filter(
+    (point) =>
+      point.scoreBeat >= startBeat - BEAT_EPSILON
+      && point.scoreBeat <= startBeat + durationBeats + BEAT_EPSILON,
+  )
+}
+
+function measureIndexContainingBeat(scoreBeat: number, isForEnd: boolean): number | null {
+  const ordered = measures.value
+  if (ordered.length === 0) return null
+  const first = ordered[0]!
+  if (scoreBeat <= rationalToNumber(first.startBeat) + BEAT_EPSILON) return first.index
+  for (const measure of ordered) {
+    const start = rationalToNumber(measure.startBeat)
+    const end = start + rationalToNumber(measure.durationBeats)
+    const isInside = isForEnd
+      ? scoreBeat > start + BEAT_EPSILON && scoreBeat <= end + BEAT_EPSILON
+      : scoreBeat >= start - BEAT_EPSILON && scoreBeat < end - BEAT_EPSILON
+    if (isInside) return measure.index
+  }
+  return ordered[ordered.length - 1]!.index
+}
+
+function handlePointForBeat(
+  lookup: BoundsLookupLike,
+  score: alphaTab.model.Score,
+  scoreBeat: number,
+  isForEnd: boolean,
+): ScoreLoopHandlePoint | null {
+  const measureIndex = measureIndexContainingBeat(scoreBeat, isForEnd)
+  if (measureIndex === null) return null
+  const measure = measures.value.find((item) => item.index === measureIndex)
+  const master = lookup.findMasterBarByIndex(measureIndex)
+  if (!measure || !master) return null
+  const start = rationalToNumber(measure.startBeat)
+  const durationBeats = rationalToNumber(measure.durationBeats)
+  const x = interpolateCursorX(
+    scoreBeat,
+    start,
+    durationBeats,
+    master.visualBounds,
+    pointsInMeasure(score, lookup, measureIndex, start, durationBeats),
+  )
+  return { x, y: Math.max(MIN_LOOP_HANDLE_TOP_PX, master.visualBounds.y + LOOP_HANDLE_TOP_OFFSET_PX) }
+}
+
+function updateLoopOverlay(): void {
+  const region = store.loopRegion
+  const instance = api
+  if (!region || !instance || isScoreLoading.value) {
+    loopOverlay.value = null
+    return
+  }
+  const score = instance.score
+  const lookup = instance.renderer?.boundsLookup as unknown as BoundsLookupLike | null
+  if (!score || !lookup) {
+    loopOverlay.value = null
+    return
+  }
+  const startBeat = rationalToNumber(region.startBeat)
+  const endBeat = rationalToNumber(region.endBeat)
+  const segments: ScoreLoopSegment[] = []
+  for (const measure of measures.value) {
+    const mStart = rationalToNumber(measure.startBeat)
+    const mDuration = rationalToNumber(measure.durationBeats)
+    const segStart = Math.max(mStart, startBeat)
+    const segEnd = Math.min(mStart + mDuration, endBeat)
+    if (segEnd - segStart <= BEAT_EPSILON) continue
+    const master = lookup.findMasterBarByIndex(measure.index)
+    if (!master) continue
+    const points = pointsInMeasure(score, lookup, measure.index, mStart, mDuration)
+    const left = interpolateCursorX(segStart, mStart, mDuration, master.visualBounds, points)
+    const right = interpolateCursorX(segEnd, mStart, mDuration, master.visualBounds, points)
+    segments.push({
+      key: `loop-segment-${measure.index}`,
+      left,
+      top: master.visualBounds.y,
+      width: Math.max(MIN_LOOP_SEGMENT_WIDTH_PX, right - left),
+      height: master.visualBounds.h,
+    })
+  }
+  const startHandle = handlePointForBeat(lookup, score, startBeat, false)
+  const endHandle = handlePointForBeat(lookup, score, endBeat, true)
+  if (!startHandle || !endHandle) {
+    loopOverlay.value = null
+    return
+  }
+  loopOverlay.value = { segments, startHandle, endHandle }
+}
+
+function scoreLoopHandleLabel(side: LoopMarkerSide): string {
+  const region = store.loopRegion
+  if (!region) return ''
+  const name = side === 'start' ? 'Loop start' : 'Loop end'
+  if (region.mode === LOOP_MODES.MEASURE && store.measureLoopRange) {
+    const number = side === 'start'
+      ? store.measureLoopRange.startMeasureIndex + 1
+      : store.measureLoopRange.endMeasureIndex + 1
+    return `${name} · Measure ${number}`
+  }
+  const beat = side === 'start' ? region.startBeat : region.endBeat
+  return `${name} · Beat ${formatRational(beat)}`
+}
+
+function scoreLoopHandleAriaLabel(side: LoopMarkerSide): string {
+  return `${scoreLoopHandleLabel(side)}. Use Left and Right arrows to adjust the Loop Region ${side}.`
+}
+
+function handleScoreLoopHandleKeydown(side: LoopMarkerSide, event: KeyboardEvent): void {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  event.stopPropagation()
+  const direction = event.key === 'ArrowRight' ? LOOP_KEY_FORWARD : LOOP_KEY_BACK
+  if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
+    const range = store.measureLoopRange
+    if (!range) return
+    const currentIndex = side === 'start' ? range.startMeasureIndex : range.endMeasureIndex
+    const found = measures.value.findIndex((item) => item.index === currentIndex)
+    const position = found >= 0 ? found : 0
+    const nextPosition = Math.min(measures.value.length - 1, Math.max(0, position + direction))
+    const target = measures.value[nextPosition]
+    if (target) store.setMeasureLoopBound(side, target.index)
+    return
+  }
+  const step = event.altKey
+    ? 1 / LOOP_UI_TICKS_PER_BEAT
+    : event.shiftKey
+      ? 1
+      : LOOP_SCORE_KEY_NUDGE_BEATS
+  store.nudgeFreeLoopBound(side, direction * step)
+}
+
 function updateOverlay(): void {
+  updateLoopOverlay()
   const instance = api
   if (!instance || isScoreLoading.value) {
     overlay.value = null
@@ -334,12 +504,16 @@ function updateOverlay(): void {
 }
 
 function refreshOverlayAfterLayout(): void {
-  void nextTick(() => updateOverlay())
+  void nextTick(() => {
+    updateOverlay()
+    updateLoopOverlay()
+  })
 }
 
 function mountScore(): void {
   destroyScore()
   overlay.value = null
+  loopOverlay.value = null
   scoreError.value = ''
   const host = scoreHost.value
   if (!host) return
@@ -465,6 +639,11 @@ watch(
 watch(
   () => props.selection.measureIndex,
   () => refreshOverlayAfterLayout(),
+)
+watch(
+  () => store.loopRegion,
+  () => updateLoopOverlay(),
+  { deep: true, flush: 'post' },
 )
 watch(
   () => [props.project.id, view.value.tex] as const,
@@ -663,6 +842,55 @@ onBeforeUnmount(() => {
             aria-hidden="true"
             data-testid="studio-score-cursor"
           />
+          <div
+            v-if="loopOverlay"
+            class="pointer-events-none absolute inset-0"
+            data-testid="studio-score-loop-region"
+          >
+            <div
+              v-for="segment in loopOverlay.segments"
+              :key="segment.key"
+              class="absolute rounded-[var(--rt-radius-sm)] border-y-2 bg-accent/10"
+              :class="store.isLoopEnabled ? 'border-accent/60' : 'border-border-strong'"
+              :style="{
+                left: `${segment.left}px`,
+                top: `${segment.top}px`,
+                width: `${segment.width}px`,
+                height: `${segment.height}px`,
+              }"
+            />
+          </div>
+          <template v-if="loopOverlay">
+            <button
+              v-for="side in (['start', 'end'] as const)"
+              :key="`score-loop-${side}`"
+              type="button"
+              class="group absolute flex h-7 w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              :style="{
+                left: `${(side === 'start' ? loopOverlay.startHandle : loopOverlay.endHandle).x}px`,
+                top: `${(side === 'start' ? loopOverlay.startHandle : loopOverlay.endHandle).y}px`,
+              }"
+              :aria-label="scoreLoopHandleAriaLabel(side)"
+              :aria-pressed="store.selectedLoopMarker === side"
+              :data-testid="`studio-score-loop-handle-${side}`"
+              @pointerdown.stop
+              @click.stop="store.setSelectedLoopMarker(side)"
+              @keydown="handleScoreLoopHandleKeydown(side, $event)"
+            >
+              <span
+                class="h-5 w-1.5 rounded-[var(--rt-radius-pill)]"
+                :class="store.isLoopEnabled ? 'bg-accent' : 'bg-text-muted'"
+                aria-hidden="true"
+              />
+              <span
+                class="pointer-events-none absolute -top-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                :class="store.selectedLoopMarker === side ? 'opacity-100' : 'opacity-0'"
+                :data-testid="`studio-score-loop-handle-label-${side}`"
+              >
+                {{ scoreLoopHandleLabel(side) }}
+              </span>
+            </button>
+          </template>
         </div>
 
         <div
