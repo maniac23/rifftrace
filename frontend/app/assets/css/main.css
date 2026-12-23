@@ -119,10 +119,8 @@
   --rt-motion-base: 180ms;
   --rt-motion-panel: 160ms;
   --rt-motion-collapse: 280ms;
-  --rt-motion-disclosure: 350ms;
   --rt-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --rt-ease-collapse: cubic-bezier(0.77, 0, 0.175, 1);
-  --rt-ease-out-soft: cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
 :root,
@@ -394,11 +392,6 @@
 }
 
 @layer components {
-  .rt-panel {
-    background: var(--rt-surface-default);
-    border: 1px solid var(--rt-border-subtle);
-  }
-
   .rt-on-hardware {
     background: var(--rt-surface-hardware);
     color: var(--rt-text-on-hardware);
@@ -507,45 +500,6 @@
     scrollbar-color: var(--rt-border-default) transparent;
   }
 
-  /* Collapsible surfaces — width/height + soft fade/blur, no motion library. */
-  .rt-collapse {
-    display: grid;
-    grid-template-rows: 1fr;
-    transition: grid-template-rows var(--rt-motion-disclosure) var(--rt-ease-out-soft);
-  }
-
-  .rt-collapse.is-collapsed {
-    grid-template-rows: 0fr;
-  }
-
-  .rt-collapse__inner {
-    min-height: 0;
-    overflow: hidden;
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0);
-    transition:
-      opacity 220ms ease-out 90ms,
-      filter 220ms ease-out 90ms,
-      transform var(--rt-motion-disclosure) var(--rt-ease-out-soft);
-  }
-
-  .rt-collapse.is-collapsed .rt-collapse__inner {
-    opacity: 0;
-    filter: blur(2px);
-    transform: translateY(-6px);
-    transition:
-      opacity 140ms ease-in,
-      filter 140ms ease-in,
-      transform 260ms var(--rt-ease-collapse);
-  }
-
-  .rt-chevron {
-    transition:
-      rotate var(--rt-motion-disclosure) var(--rt-ease-out-soft),
-      transform var(--rt-motion-disclosure) var(--rt-ease-out-soft);
-  }
-
   .rt-inspector-panel {
     opacity: 1;
     transition: opacity 180ms ease-out 90ms;
@@ -592,90 +546,6 @@
     animation: rt-reveal var(--rt-motion-panel) var(--rt-ease-out) both;
   }
 
-  /* Native range input with a 24px hit area and a 16px token-coloured thumb. */
-  .rt-range {
-    --rt-range-fill: 50%;
-    appearance: none;
-    -webkit-appearance: none;
-    display: block;
-    width: 100%;
-    height: 24px;
-    padding: 0;
-    background: transparent;
-    cursor: pointer;
-    accent-color: var(--rt-accent-fill);
-  }
-
-  .rt-range:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-
-  .rt-range::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: var(--rt-radius-pill);
-    background: linear-gradient(
-      to right,
-      var(--rt-accent-fill) 0,
-      var(--rt-accent-fill) var(--rt-range-fill),
-      var(--rt-border-default) var(--rt-range-fill),
-      var(--rt-border-default) 100%
-    );
-  }
-
-  .rt-range::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 16px;
-    height: 16px;
-    margin-top: -6px;
-    border: 2px solid var(--rt-surface-default);
-    border-radius: 50%;
-    background: var(--rt-accent-fill);
-    box-shadow: 0 0 0 1px var(--rt-border-strong);
-    transition:
-      background var(--rt-motion-fast) var(--rt-ease-out),
-      box-shadow var(--rt-motion-fast) var(--rt-ease-out);
-  }
-
-  .rt-range:hover:not(:disabled)::-webkit-slider-thumb {
-    background: var(--rt-accent-fill-hover);
-  }
-
-  .rt-range:focus-visible {
-    outline: none;
-  }
-
-  .rt-range:focus-visible::-webkit-slider-thumb {
-    outline: 2px solid var(--rt-focus);
-    outline-offset: 2px;
-  }
-
-  .rt-range::-moz-range-track {
-    height: 4px;
-    border-radius: var(--rt-radius-pill);
-    background: var(--rt-border-default);
-  }
-
-  .rt-range::-moz-range-progress {
-    height: 4px;
-    border-radius: var(--rt-radius-pill);
-    background: var(--rt-accent-fill);
-  }
-
-  .rt-range::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--rt-surface-default);
-    border-radius: 50%;
-    background: var(--rt-accent-fill);
-    box-shadow: 0 0 0 1px var(--rt-border-strong);
-  }
-
-  .rt-range:focus-visible::-moz-range-thumb {
-    outline: 2px solid var(--rt-focus);
-    outline-offset: 2px;
-  }
 }
 
 /* Field Desk Library */
