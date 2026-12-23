@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
+import { useDialogFocusReturn } from '~/composables/useDialogFocusReturn'
 import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import { midiToNoteName } from '~/lib/format'
@@ -52,6 +53,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 const LEGACY_GP_FORMATS = new Set(['gp3', 'gp4', 'gp5'])
 
 const store = usePracticeStore()
+useDialogFocusReturn(() => props.isOpen)
 const name = ref('')
 const audioFile = ref<File | null>(null)
 const tabFile = ref<File | null>(null)

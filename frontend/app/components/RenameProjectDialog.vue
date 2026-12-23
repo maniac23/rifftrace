@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
+import { useDialogFocusReturn } from '~/composables/useDialogFocusReturn'
 import { PROJECT_TITLE_MAX_LENGTH, validateProjectTitle } from '~/lib/project'
 import type { PracticeProjectSummary } from '~/lib/practice-schemas'
 import { usePracticeStore } from '~/stores/practice'
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const store = usePracticeStore()
+useDialogFocusReturn(() => props.isOpen)
 const nameInput = ref<HTMLInputElement | null>(null)
 const initialName = ref('')
 const name = ref('')

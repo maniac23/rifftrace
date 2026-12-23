@@ -8,6 +8,7 @@ import {
   AlertDialogTitle,
 } from 'reka-ui'
 import Button from '~/components/base/Button.vue'
+import { useDialogFocusReturn } from '~/composables/useDialogFocusReturn'
 
 const props = withDefaults(
   defineProps<{
@@ -34,6 +35,8 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   confirm: []
 }>()
+
+useDialogFocusReturn(() => props.isOpen)
 
 function handleOpenChange(isOpen: boolean): void {
   emit('update:open', isOpen)

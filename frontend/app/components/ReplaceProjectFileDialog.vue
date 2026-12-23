@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
+import { useDialogFocusReturn } from '~/composables/useDialogFocusReturn'
 import { ApiRequestError } from '~/lib/api'
 import { ERROR_CODES, HTTP_STATUS } from '~/lib/constants'
 import { midiToNoteName } from '~/lib/format'
@@ -53,6 +54,7 @@ const BYTES_PER_MB = 1024 * 1024
 const SIZE_DECIMAL_PLACES = 1
 
 const store = usePracticeStore()
+useDialogFocusReturn(() => true)
 const audioFile = ref<File | null>(null)
 const tabFile = ref<File | null>(null)
 const tuningId = ref('')

@@ -226,6 +226,24 @@ def test_production_rejects_unsupported_static_methods_deterministically(product
     assert response.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
 
 
+def test_production_known_api_route_with_unsupported_method_returns_405(production_client):
+    response = production_client.post(
+        "/api/health",
+        headers={"Origin": ORIGIN, **TOKEN_HEADERS},
+    )
+    assert response.status_code == 405
+    assert response.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+    assert TOKEN not in response.text
+
+    unknown = production_client.post(
+        "/api/does-not-exist",
+        headers={"Origin": ORIGIN, **TOKEN_HEADERS},
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "API_ROUTE_NOT_FOUND"
+    assert TOKEN not in unknown.text
+
+
 def test_dev_mode_opt_out_keeps_localhost_cors_and_tokenless_api(client):
     response = client.get(
         "/api/health",

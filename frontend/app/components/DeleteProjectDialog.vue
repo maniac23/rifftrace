@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
 } from 'reka-ui'
 import { useActionError } from '~/composables/useActionError'
+import { useDialogFocusReturn } from '~/composables/useDialogFocusReturn'
 import type { PracticeProjectSummary } from '~/lib/practice-schemas'
 import { usePracticeStore } from '~/stores/practice'
 
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const store = usePracticeStore()
+useDialogFocusReturn(() => props.isOpen)
 const isDeleting = ref(false)
 const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
   'Could not delete the project.',

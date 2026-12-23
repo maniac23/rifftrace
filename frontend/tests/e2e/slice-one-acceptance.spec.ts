@@ -122,41 +122,6 @@ test('Slice 1 journey: import 20s guitar pair, align, loop with Pre-roll, change
   expect(Math.abs(alignedMeasureFive - 10.288)).toBeLessThan(0.03)
   expect(Math.abs(alignedMeasureFive - expectedMeasureFive)).toBeLessThan(0.03)
 
-  await page.getByTestId('studio-sync-save').click()
-  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
-  await expectStudioNotDirty(page)
-  const savedSnapshot = await fetchPracticeProjectSnapshot(page, projectId)
-  const savedProjectResponse = await page.request.get(
-    `${BACKEND_URL}/api/v2/projects/${projectId}`,
-  )
-  expect(savedProjectResponse.ok()).toBe(true)
-  const savedProject = (await savedProjectResponse.json()) as {
-    sourceAudio: { originalFilename: string; durationSec: number }
-    importedTab: {
-      originalFilename: string
-      activeTrackId: string
-      measures: unknown[]
-    }
-    alignment: {
-      anchorRevision: number
-      tempoScale: { numerator: number; denominator: number }
-      anchors: Array<{ scoreBeat: { numerator: number; denominator: number }; sourceSeconds: number }>
-    }
-  }
-  expect(savedProject.sourceAudio.originalFilename).toBe(JOURNEY_AUDIO)
-  expect(savedProject.sourceAudio.durationSec).toBeCloseTo(JOURNEY_AUDIO_SECONDS, 1)
-  expect(savedProject.importedTab.originalFilename).toBe(JOURNEY_GP)
-  expect(savedProject.importedTab.activeTrackId).toBe('track-2')
-  expect(savedProject.importedTab.measures).toHaveLength(8)
-  expect(savedProject.alignment.anchorRevision).toBe(5)
-  expect(savedProject.alignment.anchors).toHaveLength(1)
-  expect(savedProject.alignment.anchors[0]!.scoreBeat).toEqual({ numerator: 0, denominator: 1 })
-  expect(savedProject.alignment.anchors[0]!.sourceSeconds).toBeCloseTo(anchorSource, 2)
-  expect(savedProject.alignment.tempoScale).toEqual({ numerator: 1030301, denominator: 1000000 })
-  expect(JSON.stringify(savedProject)).not.toMatch(
-    /loopRegion|preRoll|playbackSpeed|pocketEq|lowCutHz|midGainDb|highCutHz|bypass/i,
-  )
-
   // Session-only edits after this point must not write project state.
   const mutations: string[] = []
   page.on('request', (request) => {
@@ -337,9 +302,44 @@ test('Slice 1 journey: import 20s guitar pair, align, loop with Pre-roll, change
   await page.keyboard.press('Escape')
   await expect(eqPopover).toHaveCount(0)
   await expect(eqTrigger).toBeFocused()
-
-  await expectStudioNotDirty(page)
   expect(mutations).toEqual([])
+
+  // Save after the session-only loop, speed, and EQ changes; only alignment persists.
+  await page.getByTestId('studio-sync-save').click()
+  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
+  await expectStudioNotDirty(page)
+  const savedSnapshot = await fetchPracticeProjectSnapshot(page, projectId)
+  const savedProjectResponse = await page.request.get(
+    `${BACKEND_URL}/api/v2/projects/${projectId}`,
+  )
+  expect(savedProjectResponse.ok()).toBe(true)
+  const savedProject = (await savedProjectResponse.json()) as {
+    sourceAudio: { originalFilename: string; durationSec: number }
+    importedTab: {
+      originalFilename: string
+      activeTrackId: string
+      measures: unknown[]
+    }
+    alignment: {
+      anchorRevision: number
+      tempoScale: { numerator: number; denominator: number }
+      anchors: Array<{ scoreBeat: { numerator: number; denominator: number }; sourceSeconds: number }>
+    }
+  }
+  expect(savedProject.sourceAudio.originalFilename).toBe(JOURNEY_AUDIO)
+  expect(savedProject.sourceAudio.durationSec).toBeCloseTo(JOURNEY_AUDIO_SECONDS, 1)
+  expect(savedProject.importedTab.originalFilename).toBe(JOURNEY_GP)
+  expect(savedProject.importedTab.activeTrackId).toBe('track-2')
+  expect(savedProject.importedTab.measures).toHaveLength(8)
+  expect(savedProject.alignment.anchorRevision).toBe(5)
+  expect(savedProject.alignment.anchors).toHaveLength(1)
+  expect(savedProject.alignment.anchors[0]!.scoreBeat).toEqual({ numerator: 0, denominator: 1 })
+  expect(savedProject.alignment.anchors[0]!.sourceSeconds).toBeCloseTo(anchorSource, 2)
+  expect(savedProject.alignment.tempoScale).toEqual({ numerator: 1030301, denominator: 1000000 })
+  expect(JSON.stringify(savedProject)).not.toMatch(
+    /loopRegion|preRoll|playbackSpeed|pocketEq|lowCutHz|midGainDb|highCutHz|bypass/i,
+  )
+  mutations.length = 0
   expect(await fetchPracticeProjectSnapshot(page, projectId)).toEqual(savedSnapshot)
 
   await page.getByTestId('back-to-library').click()
@@ -463,6 +463,7 @@ test('Slice 1 accessibility, responsive, theme, and deferred-feature surface aud
   expect(await renameInput.inputValue()).toMatch(/ $/)
   await page.getByTestId('rename-cancel').click()
   await expect(renameInput).toHaveCount(0)
+  await expect(page.getByTestId('command-bar-rename-project')).toBeFocused()
 
   await page.getByTestId('studio-speed-trigger').click()
   await expect(page.getByTestId('studio-speed-popover')).toBeVisible()

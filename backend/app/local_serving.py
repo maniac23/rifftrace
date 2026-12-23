@@ -151,6 +151,22 @@ def _is_asset_request(full_path: str) -> bool:
     return bool(Path(parts[-1]).suffix)
 
 
+def _api_path_exists(app: FastAPI, path: str) -> bool:
+    pending = list(app.routes)
+    while pending:
+        route = pending.pop()
+        original_router = getattr(route, "original_router", None)
+        if original_router is not None:
+            pending.extend(getattr(original_router, "routes", ()))
+            continue
+        if getattr(route, "path", None) == "/{full_path:path}":
+            continue
+        path_regex = getattr(route, "path_regex", None)
+        if path_regex is not None and path_regex.match(path):
+            return True
+    return False
+
+
 def _media_type_for(path: Path) -> str | None:
     explicit = STATIC_MEDIA_TYPES.get(path.suffix.lower())
     if explicit is not None:
@@ -170,6 +186,8 @@ def install_static_frontend(app: FastAPI, *, static_dir: Path | None, token: str
     async def serve_frontend(request: Request, full_path: str = "") -> Response:
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            if _api_path_exists(request.app, path):
+                return error_response(405, "METHOD_NOT_ALLOWED")
             return error_response(404, "API_ROUTE_NOT_FOUND")
         if request.method not in ("GET", "HEAD"):
             return error_response(405, "METHOD_NOT_ALLOWED")

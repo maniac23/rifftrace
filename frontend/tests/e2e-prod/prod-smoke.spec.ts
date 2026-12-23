@@ -10,8 +10,14 @@ test('serves the generated app and token-guarded API from one local origin', asy
   const origin = new URL(prodUrl).origin
   const requestUrls: string[] = []
   const pageErrors: string[] = []
+  const audioResponseStatuses: number[] = []
   page.on('request', (request) => {
     requestUrls.push(request.url())
+  })
+  page.on('response', (response) => {
+    if (response.url().includes('/api/v2/projects/') && response.url().includes('/audio')) {
+      audioResponseStatuses.push(response.status())
+    }
   })
   page.on('pageerror', (error) => {
     pageErrors.push(error.message)
@@ -29,6 +35,15 @@ test('serves the generated app and token-guarded API from one local origin', asy
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
   const token = await page.locator(TOKEN_META_SELECTOR).getAttribute('content')
   if (!token) throw new Error('Served bootstrap token meta tag is empty')
+
+  for (const assetPath of [
+    '/font/Bravura.woff2',
+    '/soundfont/sonivox.sf2',
+    '/worklets/safety-limiter.js',
+  ]) {
+    const assetResponse = await page.request.get(`${origin}${assetPath}`)
+    expect(assetResponse.status(), assetPath).toBe(200)
+  }
 
   const unauthorized = await page.request.get(`${origin}/api/v2/projects`)
   expect(unauthorized.status()).toBe(401)
@@ -76,6 +91,11 @@ test('serves the generated app and token-guarded API from one local origin', asy
   await expect(page.getByTestId('studio-desk')).toBeVisible()
   await expect(page.getByTestId('command-bar-project-name')).toHaveText('Production Smoke')
   await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
+
+  await page.getByTestId('studio-transport-play').click()
+  await expect(page.getByTestId('studio-source-time')).not.toHaveText('0:00.00')
+  await page.getByTestId('studio-transport-stop').click()
+  expect(audioResponseStatuses).toContain(200)
 
   const createdProject = await page.request.get(`${origin}/api/v2/projects/${projectId}`, {
     headers: { [TOKEN_HEADER]: token },

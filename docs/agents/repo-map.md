@@ -56,7 +56,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/api.ts` — shared `ApiRequestError` and `formatApiError` helpers.
 - `frontend/app/components/` — active and retired component files. The canonical implemented/planned/retired inventory is `docs/design-system.md` §7; `RenameProjectDialog.vue` and `DeleteProjectDialog.vue` show the Reka UI dialog patterns. Legacy editor components remain only as retired code under ADR-0016.
 - `frontend/app/components/base/` — reusable base primitives live here; compose these instead of hand-rolling inputs, buttons, or labels. See `docs/design-system.md` §7–§8 for the inventory, accessibility baseline, and enforced lint rules.
-- `frontend/app/composables/` — `useActionError` and `useApiErrorMeta` for mutation error banners and API error formatting.
+- `frontend/app/composables/` — `useActionError`, `useApiErrorMeta`, and `useDialogFocusReturn` for mutation error banners, API error formatting, and returning focus to dialog openers.
 - `frontend/app/assets/css/main.css` — semantic tokens and theme styles.
 - `frontend/app/lib/practice-transport.ts` — Web Audio practice transport state machine, audible Source Time reporting, native/fallback Loop Region wrap with one-time Pre-roll, and engine boundary.
 - `frontend/app/lib/practice-loop.ts` and `frontend/app/lib/loop-source-time.ts` — session-only Loop Region and Pre-roll bounds, 1/960 UI snap to exact rational Beats, Sync Map resolution and validation, non-blocking notices, loop play/pause/wrap rules, and shared minimum-span/wrap source-time helpers.
