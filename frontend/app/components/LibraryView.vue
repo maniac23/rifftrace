@@ -3,6 +3,7 @@ import { ArrowRight, Plus } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import ProjectImportDialog from '~/components/ProjectImportDialog.vue'
 import ProjectList from '~/components/ProjectList.vue'
+import { PRACTICE_AUDIO_FORMATS, PRACTICE_AUDIO_LIMITS } from '~/lib/practice'
 import { usePracticeStore, LIBRARY_STATUS } from '~/stores/practice'
 
 const MIN_COUNT_DIGITS = 2
@@ -11,7 +12,9 @@ const RIFF_LINE_COUNT = 6
 const RIFF_BAR_COUNT = 3
 const RIFF_NOTE_COUNT = 7
 const RIFF_STRINGS = ['E', 'B', 'G', 'D', 'A', 'E'] as const
-const IMPORT_FORMATS = ['WAV', 'MP3', 'M4A', 'OGG', 'FLAC', 'MIDI', 'GP'] as const
+const AUDIO_FORMAT_CHOICES = PRACTICE_AUDIO_FORMATS.replace(/, ([^,]+)$/, ', or $1')
+const AUDIO_FORMAT_STEP = `Choose an audio file (${AUDIO_FORMAT_CHOICES} ${PRACTICE_AUDIO_LIMITS}).`
+const IMPORT_FORMATS = [...PRACTICE_AUDIO_FORMATS.split(', '), 'MIDI', 'GP'] as const
 
 const store = usePracticeStore()
 const isImportOpen = ref(false)
@@ -75,7 +78,7 @@ const savedCountLabel = computed(() => {
           </div>
           <Button
             variant="primary"
-            size="md"
+            size="lg"
             class="rt-lib-primary"
             data-testid="new-project-button"
             @click="isImportOpen = true"
@@ -91,7 +94,7 @@ const savedCountLabel = computed(() => {
         <ProjectList />
 
         <aside
-          class="rt-on-hardware rt-lib-import min-w-0 rounded-[var(--rt-radius-lg)] border border-border-hardware p-[18px] sm:p-[22px]"
+          class="rt-on-hardware rt-lib-import min-w-0 rounded-[var(--rt-radius-lg)] border border-border-hardware p-4 sm:p-6"
           aria-labelledby="import-module-heading"
           data-testid="library-import-module"
         >
@@ -104,7 +107,7 @@ const savedCountLabel = computed(() => {
           <span class="rt-lib-import__kicker" aria-hidden="true">Import module</span>
           <h2 id="import-module-heading" class="rt-lib-import__title">Audio + MIDI import</h2>
           <ol class="rt-lib-import__steps">
-            <li>Choose an audio file (WAV, MP3, M4A, OGG, or FLAC up to 60 seconds and 20 MB).</li>
+            <li>{{ AUDIO_FORMAT_STEP }}</li>
             <li>Choose a Standard MIDI File type 0 or type 1 tab.</li>
             <li>Select a six-string tuning and review the derived MIDI mapping.</li>
             <li>Confirm the preview and commit an atomic local project bundle.</li>
@@ -114,9 +117,9 @@ const savedCountLabel = computed(() => {
             explicitly exclude them into the loss report.
           </p>
           <Button
-            class="rt-lib-import__cta"
+            class="rt-lib-import__cta w-full"
             variant="secondary"
-            size="md"
+            size="lg"
             data-testid="new-project-secondary-button"
             @click="isImportOpen = true"
           >

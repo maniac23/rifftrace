@@ -253,12 +253,24 @@ function parseCssTimeToMs(value: string): number {
   return 0
 }
 
-async function readAmbientMotion(page: Page): Promise<{
+type AmbientMotion = {
   riffHead: { duration: string; iterations: string; name: string }
   riffNote: { duration: string; iterations: string; name: string }
   meter: { duration: string; iterations: string; name: string }
   rowTransition: string[]
-}> {
+}
+
+function expectAmbientMotionStopped(motion: AmbientMotion): void {
+  for (const animation of [motion.riffHead, motion.riffNote, motion.meter]) {
+    expect(parseCssTimeToMs(animation.duration)).toBeLessThanOrEqual(0.01)
+    expect(animation.iterations).toBe('1')
+  }
+  for (const transition of motion.rowTransition) {
+    expect(parseCssTimeToMs(transition)).toBeLessThanOrEqual(0.01)
+  }
+}
+
+async function readAmbientMotion(page: Page): Promise<AmbientMotion> {
   return page.evaluate(() => {
     const readAnimation = (element: Element | null) => {
       if (!element) return { duration: '', iterations: '', name: '' }
@@ -332,6 +344,26 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await importGuitarProProject(page, projectName, 'standard-gp7.gp')
   await expect(page.getByTestId('library-saved-count')).toHaveText('01')
 
+  const search = page.getByTestId('project-search')
+  await expect(search).toBeVisible()
+  const searchStyle = await search.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderRadius: style.borderRadius,
+      fontSize: style.fontSize,
+    }
+  })
+  expect(searchStyle).toEqual({
+    backgroundColor: 'rgb(244, 240, 232)',
+    borderColor: 'rgb(133, 125, 112)',
+    borderRadius: '2px',
+    fontSize: '13px',
+  })
+  await search.focus()
+  await expect(search).toHaveCSS('border-color', 'rgb(147, 51, 16)')
+
   const row = page.getByTestId('project-row').filter({ hasText: projectName }).first()
   await expect(row).toBeVisible()
   await expect(row.locator('.rt-project-row__idx')).toHaveText('01')
@@ -367,27 +399,13 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await page.evaluate(() => {
     document.documentElement.dataset.motion = 'off'
   })
-  const motionOff = await readAmbientMotion(page)
-  for (const animation of [motionOff.riffHead, motionOff.riffNote, motionOff.meter]) {
-    expect(parseCssTimeToMs(animation.duration)).toBeLessThanOrEqual(0.01)
-    expect(animation.iterations).toBe('1')
-  }
-  for (const transition of motionOff.rowTransition) {
-    expect(parseCssTimeToMs(transition)).toBeLessThanOrEqual(0.01)
-  }
+  expectAmbientMotionStopped(await readAmbientMotion(page))
 
   await page.evaluate(() => {
     delete document.documentElement.dataset.motion
   })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const reducedMotion = await readAmbientMotion(page)
-  for (const animation of [reducedMotion.riffHead, reducedMotion.riffNote, reducedMotion.meter]) {
-    expect(parseCssTimeToMs(animation.duration)).toBeLessThanOrEqual(0.01)
-    expect(animation.iterations).toBe('1')
-  }
-  for (const transition of reducedMotion.rowTransition) {
-    expect(parseCssTimeToMs(transition)).toBeLessThanOrEqual(0.01)
-  }
+  expectAmbientMotionStopped(await readAmbientMotion(page))
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   await page.setViewportSize({ width: 375, height: 812 })

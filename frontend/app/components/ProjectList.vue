@@ -43,20 +43,21 @@ function openDelete(project: PracticeProjectSummary): void {
         <h2 id="projects-heading" class="text-display font-semibold tracking-[-0.03em] text-text-primary">
           Projects
         </h2>
-        <p class="mt-2 font-mono text-micro font-medium tracking-[0.015em] text-text-muted">
-          <template v-if="store.libraryStatus === LIBRARY_STATUS.READY">
-            <span class="rt-numeric">{{ store.projects.length }}</span>
-            {{ store.projects.length === 1 ? 'saved project' : 'saved projects' }}
-          </template>
-          <template v-else>Saved audio + MIDI practice projects</template>
+        <p
+          v-if="store.libraryStatus === LIBRARY_STATUS.READY"
+          class="mt-2 font-mono text-micro font-medium tracking-[0.015em] text-text-muted"
+        >
+          <span class="rt-numeric">{{ store.projects.length }}</span>
+          {{ store.projects.length === 1 ? 'saved project' : 'saved projects' }}
         </p>
+        <p v-else class="mt-2 text-helper text-text-muted">Saved audio + MIDI practice projects</p>
       </div>
 
       <div
         v-if="store.libraryStatus === LIBRARY_STATUS.READY && store.projects.length > 0"
         class="rt-lib-search relative min-w-0"
       >
-        <span class="pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 text-text-muted">
+        <span class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-text-muted">
           <Icon :icon="Search" :size="16" />
         </span>
         <input
@@ -64,8 +65,8 @@ function openDelete(project: PracticeProjectSummary): void {
           type="search"
           placeholder="Search projects…"
           aria-label="Search projects"
-          class="h-8 min-w-0 flex-1 border-0 bg-transparent pl-6 text-helper text-text-primary placeholder:text-text-muted"
-          :class="searchQuery ? 'pr-7' : 'pr-1'"
+          class="h-8 w-full min-w-0 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default pl-8 text-ui text-text-primary placeholder:text-text-muted transition-colors focus:border-accent"
+          :class="searchQuery ? 'pr-8' : 'pr-2'"
           data-testid="project-search"
         >
         <button
