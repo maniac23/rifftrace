@@ -2,9 +2,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { THEME_STORAGE_KEY } from '../../app/lib/constants'
 import {
   expectFieldDeskChromeAbsent,
+  expectRenderedScoreSurfaceWidthAtMost,
   importAndOpenStudioProject,
   importGuitarProProject,
   readFieldDeskTokens,
+  readRenderedScoreSurfaceWidth,
   startTestBackend,
   stopTestBackend,
   type TestBackend,
@@ -451,9 +453,10 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await expectFieldDeskChromeAbsent(page)
 })
 
-test('renders Field Desk shared chrome, numeric typography, and no preview-only state in Studio Desk', async ({
+test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and narrow widths', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
   const commandBar = page.getByTestId('command-bar')
@@ -461,8 +464,8 @@ test('renders Field Desk shared chrome, numeric typography, and no preview-only 
   expect(libraryBarBox).not.toBeNull()
   expect(Math.round(libraryBarBox!.height)).toBe(62)
 
-  const projectName = 'Field Desk Foundation'
-  await importAndOpenStudioProject(page, projectName, 'standard-gp7.gp')
+  const projectName = 'Field Desk Studio'
+  await importAndOpenStudioProject(page, projectName, 'complex-gp8.gp', 30)
   await expect(page.getByTestId('studio-desk')).toBeVisible()
   const studioBarBox = await commandBar.boundingBox()
   expect(studioBarBox).not.toBeNull()
@@ -476,14 +479,160 @@ test('renders Field Desk shared chrome, numeric typography, and no preview-only 
   const readoutStyle = await numericReadout.evaluate((element) => {
     const style = getComputedStyle(element)
     return {
+      fontFamily: style.fontFamily,
       fontVariantNumeric: style.fontVariantNumeric,
     }
   })
   expect(readoutStyle.fontVariantNumeric).toContain('tabular-nums')
+  expect(readoutStyle.fontFamily).toContain('SF Mono')
+  await expect(page.getByTestId('studio-score-cursor')).toBeVisible()
+  await expect(page.getByTestId('studio-score-cursor-cap')).toBeVisible()
+
+  const wideLayout = await page.evaluate(() => {
+    const query = (selector: string) => document.querySelector(selector) as HTMLElement
+    const rect = (selector: string) => {
+      const box = query(selector).getBoundingClientRect()
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height }
+    }
+    const scroll = query('[data-testid="studio-score-scroll"]')
+    const card = query('[data-testid="studio-score-card"]')
+    const source = query('[data-testid="studio-source-audio"]')
+    const scoreHeader = query('[data-testid="studio-score"] header')
+    const cursor = query('[data-testid="studio-score-cursor"]')
+    const cursorCap = query('[data-testid="studio-score-cursor-cap"]')
+    const cursorStyle = getComputedStyle(cursor)
+    const capStyle = getComputedStyle(cursorCap)
+    return {
+      bar: rect('[data-testid="command-bar"]'),
+      source: rect('[data-testid="studio-source-audio"]'),
+      score: rect('[data-testid="studio-score"]'),
+      scroll: rect('[data-testid="studio-score-scroll"]'),
+      card: rect('[data-testid="studio-score-card"]'),
+      dock: rect('[data-testid="studio-inspector-dock"]'),
+      sourceBackground: getComputedStyle(source).backgroundColor,
+      sourceAccentEdge: getComputedStyle(source).borderLeftWidth,
+      sourceAccentColor: getComputedStyle(source).borderLeftColor,
+      scoreHeaderBackground: getComputedStyle(scoreHeader).backgroundColor,
+      scoreCardBackground: getComputedStyle(card).backgroundColor,
+      scrollOverflowX: getComputedStyle(scroll).overflowX,
+      scrollOverflowY: getComputedStyle(scroll).overflowY,
+      scrollHeight: scroll.scrollHeight,
+      scrollClientHeight: scroll.clientHeight,
+      cursorBackground: cursorStyle.backgroundColor,
+      cursorWidth: cursor.getBoundingClientRect().width,
+      cursorRadius: cursorStyle.borderRadius,
+      capWidth: cursorCap.getBoundingClientRect().width,
+      capHeight: cursorCap.getBoundingClientRect().height,
+      capBackground: capStyle.backgroundColor,
+      capRadius: capStyle.borderRadius,
+    }
+  })
+  expect(wideLayout.bar.height).toBe(58)
+  expect(wideLayout.sourceBackground).toBe('rgb(244, 240, 232)')
+  expect(wideLayout.sourceAccentEdge).toBe('4px')
+  expect(wideLayout.sourceAccentColor).toBe('rgb(240, 90, 36)')
+  expect(wideLayout.source.left).toBe(0)
+  expect(wideLayout.source.top).toBeGreaterThanOrEqual(wideLayout.bar.bottom - 1)
+  expect(wideLayout.score.top).toBeGreaterThanOrEqual(wideLayout.source.bottom - 1)
+  expect(Math.round(wideLayout.dock.width)).toBe(360)
+  expect(wideLayout.score.right).toBeLessThanOrEqual(wideLayout.dock.left + 1)
+  expect(wideLayout.scoreHeaderBackground).toBe('rgb(248, 244, 236)')
+  expect(wideLayout.scoreCardBackground).toBe('rgb(248, 244, 236)')
+  expect(wideLayout.scrollOverflowX).toBe('auto')
+  expect(wideLayout.scrollOverflowY).toBe('auto')
+  expect(wideLayout.card.width).toBeGreaterThanOrEqual(wideLayout.scroll.width * 0.98)
+  const wideSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
+  expect(wideSurfaceWidth).toBeGreaterThanOrEqual(wideLayout.card.width - 2)
+  expect(wideLayout.scrollHeight).toBeGreaterThan(wideLayout.scrollClientHeight)
+  expect(wideLayout.cursorBackground).toBe('rgb(194, 61, 18)')
+  expect(Math.round(wideLayout.cursorWidth)).toBe(2)
+  expect(wideLayout.cursorRadius).toBe('0px')
+  expect(wideLayout.capWidth).toBe(8)
+  expect(wideLayout.capHeight).toBe(8)
+  expect(wideLayout.capRadius).toBe('0px')
+  expect(wideLayout.capBackground).toBe('rgb(194, 61, 18)')
+  await expect(page.getByTestId('studio-score-measure-highlight')).toBeVisible()
+  await expect(page.getByTestId('studio-measure-1')).toHaveAttribute('aria-pressed', 'true')
+  const scrollable = await page.getByTestId('studio-score-scroll').evaluate((element) => {
+    element.scrollTop = 24
+    return element.scrollTop
+  })
+  expect(scrollable).toBeGreaterThan(0)
+
+  await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
+  await page.getByTestId('studio-theme-toggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect
+    .poll(() =>
+      page.getByTestId('studio-score-cursor').evaluate((element) => getComputedStyle(element).backgroundColor),
+    )
+    .toBe('rgb(255, 107, 47)')
+  const darkStudio = await page.evaluate(() => {
+    const query = (selector: string) => document.querySelector(selector) as HTMLElement
+    const cursor = query('[data-testid="studio-score-cursor"]')
+    const cap = query('[data-testid="studio-score-cursor-cap"]')
+    return {
+      cardBackground: getComputedStyle(query('[data-testid="studio-score-card"]')).backgroundColor,
+      headerBackground: getComputedStyle(query('[data-testid="studio-score"] header')).backgroundColor,
+      cursorBackground: getComputedStyle(cursor).backgroundColor,
+      capBackground: getComputedStyle(cap).backgroundColor,
+    }
+  })
+  expect(darkStudio.cardBackground).toBe('rgb(43, 39, 33)')
+  expect(darkStudio.headerBackground).toBe('rgb(43, 39, 33)')
+  expect(darkStudio.cursorBackground).toBe('rgb(255, 107, 47)')
+  expect(darkStudio.capBackground).toBe('rgb(255, 107, 47)')
+  await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Close Inspector' }).click()
+  await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.getByTestId('studio-inspector-drawer')).toHaveCount(0)
+  await expectRenderedScoreSurfaceWidthAtMost(page, 375)
+  const narrowLayout = await page.evaluate(() => {
+    const query = (selector: string) => document.querySelector(selector) as HTMLElement
+    const desk = query('[data-testid="studio-desk"]')
+    const source = query('[data-testid="studio-source-audio"]')
+    const scroll = query('[data-testid="studio-score-scroll"]')
+    const card = query('[data-testid="studio-score-card"]')
+    return {
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      deskOverflow: desk.scrollWidth - desk.clientWidth,
+      sourceRight: source.getBoundingClientRect().right,
+      scrollRight: scroll.getBoundingClientRect().right,
+      cardWidth: card.getBoundingClientRect().width,
+      scrollWidth: scroll.getBoundingClientRect().width,
+    }
+  })
+  const narrowSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
+  expect(narrowLayout.documentOverflow).toBeLessThanOrEqual(1)
+  expect(narrowLayout.deskOverflow).toBeLessThanOrEqual(1)
+  expect(narrowLayout.sourceRight).toBeLessThanOrEqual(375)
+  expect(narrowLayout.scrollRight).toBeLessThanOrEqual(375)
+  expect(narrowLayout.cardWidth).toBeGreaterThanOrEqual(narrowLayout.scrollWidth * 0.95)
+  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(narrowLayout.cardWidth - 2)
+
+  await page.setViewportSize({ width: 320, height: 720 })
+  await expectRenderedScoreSurfaceWidthAtMost(page, 320)
+  const tinyOverflow = await page.evaluate(() => {
+    const desk = document.querySelector('[data-testid="studio-desk"]') as HTMLElement
+    const scroll = document.querySelector('[data-testid="studio-score-scroll"]') as HTMLElement
+    const card = document.querySelector('[data-testid="studio-score-card"]') as HTMLElement
+    return {
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      deskOverflow: desk.scrollWidth - desk.clientWidth,
+      scrollRight: scroll.getBoundingClientRect().right,
+      cardWidth: card.getBoundingClientRect().width,
+      scrollWidth: scroll.getBoundingClientRect().width,
+    }
+  })
+  expect(tinyOverflow.documentOverflow).toBeLessThanOrEqual(1)
+  expect(tinyOverflow.deskOverflow).toBeLessThanOrEqual(1)
+  expect(tinyOverflow.scrollRight).toBeLessThanOrEqual(320)
+  expect(tinyOverflow.cardWidth).toBeGreaterThanOrEqual(tinyOverflow.scrollWidth * 0.93)
 
   await expectFieldDeskChromeAbsent(page)
   await expect(page.locator('body')).not.toContainText('Display scale')
   await expect(page.locator('body')).not.toContainText('Previous variant')
   await expect(page.getByRole('button', { name: 'Next variant' })).toHaveCount(0)
-  await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
 })

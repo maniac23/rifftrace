@@ -35,7 +35,8 @@ const emit = defineEmits<{
 }>()
 
 const ALPHATAB_TICKS_PER_BEAT = 960
-const SCORE_DISPLAY_STRETCH_FORCE = 0.86
+const SCORE_DISPLAY_STRETCH_FORCE = 1
+const SCORE_DISPLAY_LAST_SYSTEM_FILL_THRESHOLD = 0
 const BEAT_EPSILON = 1e-6
 const SCORE_RENDER_FALLBACK_ERROR = 'The read-only score could not be rendered.'
 const TEMPO_AUTOMATION_REFERENCE = 2
@@ -45,6 +46,19 @@ const LOOP_KEY_BACK = -1
 const LOOP_KEY_FORWARD = 1
 const MIN_LOOP_HANDLE_TOP_PX = 4
 const MIN_LOOP_SEGMENT_WIDTH_PX = 2
+const HIDDEN_SCORE_NOTATION_ELEMENTS = [
+  alphaTab.NotationElement.ScoreTitle,
+  alphaTab.NotationElement.ScoreSubTitle,
+  alphaTab.NotationElement.ScoreArtist,
+  alphaTab.NotationElement.ScoreAlbum,
+  alphaTab.NotationElement.ScoreWords,
+  alphaTab.NotationElement.ScoreMusic,
+  alphaTab.NotationElement.ScoreWordsAndMusic,
+  alphaTab.NotationElement.ScoreCopyright,
+  alphaTab.NotationElement.GuitarTuning,
+  alphaTab.NotationElement.TrackNames,
+  alphaTab.NotationElement.ChordDiagrams,
+] as const
 const RENDERING_RESOURCE_TOKENS = [
   ['staffLineColor', '--rt-score-line'],
   ['barSeparatorColor', '--rt-score-line'],
@@ -174,7 +188,11 @@ function scoreSettings() {
       layoutMode: alphaTab.LayoutMode.Page,
       scale: 1,
       stretchForce: SCORE_DISPLAY_STRETCH_FORCE,
+      lastSystemFillThreshold: SCORE_DISPLAY_LAST_SYSTEM_FILL_THRESHOLD,
       resources: scoreResources(),
+    },
+    notation: {
+      elements: new Map(HIDDEN_SCORE_NOTATION_ELEMENTS.map((element) => [element, false])),
     },
     player: {
       playerMode: alphaTab.PlayerMode.Disabled,
@@ -780,93 +798,126 @@ onBeforeUnmount(() => {
     aria-labelledby="studio-score-heading"
     data-testid="studio-score"
   >
-    <header class="shrink-0 border-b border-border-subtle bg-surface-default px-4 py-3">
-      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div class="min-w-0">
+    <header class="shrink-0 border-b border-border-subtle bg-score-surface px-4 pb-2.5 pt-3 text-score-ink sm:px-5">
+      <div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-2.5">
+        <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <Icon :icon="FileMusic" :size="16" class="text-accent" />
             <span
-              class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary"
+              class="font-mono text-small font-semibold uppercase tracking-[0.08em] text-score-ink-muted"
             >
               Imported Tab
             </span>
             <span
-              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-small font-medium text-accent"
+              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-small font-medium text-accent"
             >
               <Icon :icon="ShieldCheck" :size="16" />
               Authoritative
             </span>
           </div>
-          <h2
-            id="studio-score-heading"
-            class="mt-1 truncate text-base font-semibold text-text-primary"
-            data-testid="studio-score-title"
-          >
-            {{ view.title }}
-          </h2>
-          <p class="mt-0.5 text-xs text-text-muted">
-            Active track:
-            <span class="font-medium text-text-primary" data-testid="studio-active-track">
-              {{ view.trackName }}
-            </span>
-          </p>
+          <div class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h2
+              id="studio-score-heading"
+              class="min-w-0 truncate text-display font-bold leading-tight tracking-[-0.03em] text-score-ink"
+              data-testid="studio-score-title"
+            >
+              {{ view.title }}
+            </h2>
+            <p class="text-small text-score-ink-muted">
+              Active track:
+              <span class="font-semibold text-score-ink" data-testid="studio-active-track">
+                {{ view.trackName }}
+              </span>
+            </p>
+          </div>
         </div>
 
-        <dl
-          class="flex flex-wrap items-start gap-x-5 gap-y-2 text-xs"
-          aria-label="Written score metadata"
-        >
-          <div class="min-w-0">
-            <dt class="text-small font-medium text-text-muted">Tuning</dt>
-            <dd class="mt-0.5 text-text-primary" data-testid="studio-score-tuning">
-              {{ view.tuningName }} · {{ view.tuningLabels.join(' ') }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-small font-medium text-text-muted">Written tempo</dt>
-            <dd
-              class="rt-numeric mt-0.5 text-text-primary"
-              data-testid="studio-score-tempo"
-              :title="view.tempoSummary"
-            >
-              <span data-testid="studio-score-tempo-value">{{ formatTempo(view.initialBpm) }}</span>
-              <span
-                v-if="view.tempoChanges.length > 1"
-                class="ml-1 text-small font-normal text-text-secondary"
-                data-testid="studio-score-tempo-changes"
-              >
-                · {{ view.tempoChanges.length }} changes
-              </span>
-            </dd>
-          </div>
-          <div>
-            <dt class="text-small font-medium text-text-muted">Meter</dt>
-            <dd
-              class="rt-numeric mt-0.5 text-text-primary"
-              data-testid="studio-score-meter"
-              :title="view.timeSignatureSummary"
-            >
-              {{ view.initialTimeSignature }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-small font-medium text-text-muted">Measures</dt>
-            <dd
-              class="rt-numeric mt-0.5 text-text-primary"
-              data-testid="studio-score-measures"
-            >
-              {{ view.measureCount }} unrolled
-            </dd>
-          </div>
-        </dl>
+        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <span
+            class="rt-numeric rounded-[var(--rt-radius-sm)] border border-border-default bg-score-surface px-2 py-1 font-mono text-small font-medium text-score-ink"
+            data-testid="studio-score-selection"
+          >
+            {{ formatStudioSelection(selection) }}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="studio-replace-tab"
+            @click="emit('replace-tab')"
+          >
+            <Icon :icon="Upload" :size="16" />
+            Replace tab
+          </Button>
+        </div>
       </div>
 
+      <dl
+        class="mt-2 flex flex-wrap items-start gap-x-3 gap-y-2 text-small"
+        aria-label="Written score metadata"
+      >
+        <div class="min-w-0 border-l border-border-subtle pl-3 first:border-l-0 first:pl-0">
+          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
+            Tuning
+          </dt>
+          <dd class="mt-0.5 text-helper font-medium text-score-ink" data-testid="studio-score-tuning">
+            {{ view.tuningName }} · {{ view.tuningLabels.join(' ') }}
+          </dd>
+        </div>
+        <div class="border-l border-border-subtle pl-3">
+          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
+            Written tempo
+          </dt>
+          <dd
+            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
+            data-testid="studio-score-tempo"
+            :title="view.tempoSummary"
+          >
+            <span data-testid="studio-score-tempo-value">{{ formatTempo(view.initialBpm) }}</span>
+            <span
+              v-if="view.tempoChanges.length > 1"
+              class="ml-1 text-small font-normal text-score-ink-muted"
+              data-testid="studio-score-tempo-changes"
+            >
+              · {{ view.tempoChanges.length }} changes
+            </span>
+          </dd>
+        </div>
+        <div class="border-l border-border-subtle pl-3">
+          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
+            Meter
+          </dt>
+          <dd
+            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
+            data-testid="studio-score-meter"
+            :title="view.timeSignatureSummary"
+          >
+            {{ view.initialTimeSignature }}
+          </dd>
+        </div>
+        <div class="border-l border-border-subtle pl-3">
+          <dt class="font-mono text-micro font-semibold uppercase tracking-[0.05em] text-score-ink-muted">
+            Measures
+          </dt>
+          <dd
+            class="rt-numeric mt-0.5 text-helper font-medium text-score-ink"
+            data-testid="studio-score-measures"
+          >
+            {{ view.measureCount }} unrolled
+          </dd>
+        </div>
+      </dl>
+
       <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span class="text-small font-medium text-text-muted">Unrolled measures</span>
+        <span
+          class="font-mono text-micro font-semibold uppercase tracking-[0.06em] text-score-ink-muted"
+        >
+          Unrolled measures
+        </span>
         <nav aria-label="Score measures" class="flex flex-wrap items-center gap-1.5">
           <Button
             v-for="measure in measures"
             :key="measure.index"
+            class="font-mono tabular-nums"
             size="sm"
             :variant="selection.measureIndex === measure.index ? 'accent-outline' : 'secondary'"
             :pressed="selection.measureIndex === measure.index"
@@ -877,28 +928,15 @@ onBeforeUnmount(() => {
             M{{ measure.index + 1 }}
           </Button>
         </nav>
-        <Button
-          class="ml-auto"
-          variant="secondary"
-          size="sm"
-          data-testid="studio-replace-tab"
-          @click="emit('replace-tab')"
-        >
-          <Icon :icon="Upload" :size="16" />
-          Replace tab
-        </Button>
-        <span
-          class="rt-numeric rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-small text-text-secondary"
-          data-testid="studio-score-selection"
-        >
-          {{ formatStudioSelection(selection) }}
-        </span>
       </div>
     </header>
 
-    <div class="rt-scrollbar min-h-0 flex-1 overflow-auto p-4" data-testid="studio-score-scroll">
+    <div
+      class="rt-scrollbar min-h-0 flex-1 overflow-auto px-1 pb-24 pt-0"
+      data-testid="studio-score-scroll"
+    >
       <div
-        class="rt-score-surface relative min-h-[360px] overflow-hidden rounded-[var(--rt-radius-md)] border border-border-default"
+        class="rt-score-surface relative min-h-[360px] w-full overflow-hidden border-y border-border-subtle"
         data-testid="studio-score-card"
       >
         <div v-if="scoreError" class="p-4">
@@ -938,7 +976,7 @@ onBeforeUnmount(() => {
           />
           <div
             v-if="overlay"
-            class="pointer-events-none absolute w-[2px] -translate-x-1/2 rounded-[var(--rt-radius-pill)]"
+            class="pointer-events-none absolute w-[2px] -translate-x-1/2"
             :style="{
               left: `${overlay.cursorLeft}px`,
               top: `${overlay.top}px`,
@@ -947,7 +985,14 @@ onBeforeUnmount(() => {
             }"
             aria-hidden="true"
             data-testid="studio-score-cursor"
-          />
+          >
+            <span
+              class="absolute left-1/2 top-0 block h-2 w-2 -translate-x-1/2"
+              :style="{ backgroundColor: 'var(--rt-score-cursor)' }"
+              aria-hidden="true"
+              data-testid="studio-score-cursor-cap"
+            />
+          </div>
           <div
             v-if="loopOverlay"
             class="pointer-events-none absolute inset-0 z-10"

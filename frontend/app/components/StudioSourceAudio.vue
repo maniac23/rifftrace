@@ -424,37 +424,31 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="shrink-0 border-b border-border-subtle bg-surface-default px-4 py-2.5"
+    class="rt-studio-source shrink-0 border-b border-border-subtle bg-surface-default px-4 py-3"
     aria-labelledby="studio-source-audio-heading"
     data-testid="studio-source-audio"
   >
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div class="flex items-center gap-2">
-        <Icon :icon="AudioLines" :size="16" class="text-accent" />
-        <h2
-          id="studio-source-audio-heading"
-          class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary"
-        >
-          Source Audio
-        </h2>
-        <span class="rt-numeric text-xs text-text-muted" data-testid="studio-audio-duration">
-          {{ formatStudioTime(duration) }}
-        </span>
+    <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <Icon :icon="AudioLines" :size="16" class="text-accent" />
+          <h2
+            id="studio-source-audio-heading"
+            class="text-ui font-bold leading-tight text-text-primary"
+          >
+            Source Audio
+          </h2>
+        </div>
+        <p class="mt-0.5 max-w-full truncate font-mono text-micro text-text-muted">
+          {{ project.sourceAudio.originalFilename }}
+          <span aria-hidden="true"> · </span>
+          <span class="rt-numeric" data-testid="studio-audio-duration">
+            {{ formatStudioTime(duration) }}
+          </span>
+        </p>
       </div>
 
-      <div class="flex items-center gap-2">
-        <span class="text-small font-medium uppercase tracking-[0.06em] text-text-muted">
-          Source Time
-        </span>
-        <output
-          class="rt-numeric rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-xs font-semibold text-text-primary"
-          data-testid="studio-source-time"
-        >
-          {{ formatStudioSourceClock(selection.sourceSeconds) }}
-        </output>
-      </div>
-
-      <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <div class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
         <Button
           variant="secondary"
           size="sm"
@@ -467,7 +461,7 @@ onBeforeUnmount(() => {
         </Button>
         <span
           v-if="store.isSyncMode"
-          class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-1 text-small font-medium text-accent"
+          class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-accent/40 bg-accent/10 px-2 py-1 text-small font-medium text-accent"
           data-testid="studio-sync-mode-indicator"
         >
           <Icon :icon="Pin" :size="16" />
@@ -510,118 +504,136 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-2.5">
-      <div class="relative">
-        <div
-          class="relative h-14 w-full overflow-hidden rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          :class="store.isSyncMode ? 'cursor-crosshair' : 'cursor-pointer'"
-          role="slider"
-          tabindex="0"
-          aria-label="Source Time waveform"
-          aria-orientation="horizontal"
-          :aria-valuemin="0"
-          :aria-valuemax="duration"
-          :aria-valuenow="selection.sourceSeconds"
-          :aria-valuetext="waveformValueText"
-          data-testid="studio-waveform"
-          @click="handlePointerSeek"
-          @keydown="handleKeydown"
+    <div class="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+      <div class="flex shrink-0 flex-row items-baseline gap-2 sm:w-24 sm:flex-col sm:items-start sm:gap-0.5">
+        <span class="font-mono text-micro font-semibold uppercase tracking-[0.07em] text-text-muted">
+          Source Time
+        </span>
+        <output
+          class="rt-numeric font-mono text-display font-semibold leading-none tracking-[-0.04em] text-text-primary"
+          data-testid="studio-source-time"
         >
-          <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
-            <canvas ref="waveCanvas" class="block h-full w-full" />
+          {{ formatStudioSourceClock(selection.sourceSeconds) }}
+        </output>
+      </div>
+
+      <div class="min-w-0 flex-1">
+        <div class="relative">
+          <div
+            class="relative h-14 w-full overflow-hidden border-y border-border-subtle bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            :class="store.isSyncMode ? 'cursor-crosshair' : 'cursor-pointer'"
+            role="slider"
+            tabindex="0"
+            aria-label="Source Time waveform"
+            aria-orientation="horizontal"
+            :aria-valuemin="0"
+            :aria-valuemax="duration"
+            :aria-valuenow="selection.sourceSeconds"
+            :aria-valuetext="waveformValueText"
+            data-testid="studio-waveform"
+            @click="handlePointerSeek"
+            @keydown="handleKeydown"
+          >
+            <div ref="waveHost" class="pointer-events-none absolute inset-x-1 inset-y-1" aria-hidden="true">
+              <canvas ref="waveCanvas" class="block h-full w-full" />
+            </div>
+          </div>
+
+          <div class="pointer-events-none absolute inset-x-1 inset-y-0">
+            <div
+              v-if="loopPreRollSpan"
+              class="pointer-events-none absolute inset-y-0.5 border-l border-dashed border-text-muted/60 bg-accent/5"
+              :style="{ left: `${loopPreRollSpan.leftPercent}%`, width: `${loopPreRollSpan.widthPercent}%` }"
+              aria-hidden="true"
+              data-testid="studio-waveform-preroll-region"
+            />
+            <div
+              v-if="loopSpan"
+              class="pointer-events-none absolute inset-y-0.5 rounded-[var(--rt-radius-sm)] border-y-2 bg-accent/10"
+              :class="store.isLoopEnabled ? 'border-accent/60' : 'border-border-strong'"
+              :style="{ left: `${loopSpan.leftPercent}%`, width: `${loopSpan.widthPercent}%` }"
+              aria-hidden="true"
+              data-testid="studio-waveform-loop-region"
+            />
+            <button
+              v-for="marker in anchorMarkers"
+              :key="marker.key"
+              type="button"
+              class="group pointer-events-auto absolute inset-y-0 w-6 -translate-x-1/2 cursor-pointer rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              :style="{ left: `${marker.leftPercent}%` }"
+              :aria-label="marker.label"
+              data-testid="studio-sync-anchor-marker"
+              @click.stop="emitSeek(marker.sourceSeconds)"
+            >
+              <span
+                class="absolute inset-y-0 left-1/2 w-0 -translate-x-1/2 border-l border-dashed group-focus-visible:border-accent"
+                :class="marker.selected ? 'border-accent' : 'border-text-muted'"
+              />
+              <span
+                class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                :class="marker.selected ? 'opacity-100' : 'opacity-0'"
+              >
+                {{ marker.label }}
+              </span>
+            </button>
+            <template v-if="store.loopRegion">
+              <button
+                v-for="side in (['start', 'end'] as const)"
+                :key="side"
+                type="button"
+                class="group pointer-events-auto absolute inset-y-0 flex w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                :style="{ left: `${side === 'start' ? loopSpan?.leftPercent ?? 0 : loopSpan?.rightPercent ?? 0}%` }"
+                :aria-label="loopHandleAriaLabel(side)"
+                :aria-pressed="isLoopSideSelected(side)"
+                :data-testid="`studio-loop-handle-${side}`"
+                @pointerdown="handleLoopPointerDown(side, $event)"
+                @click.stop="store.setSelectedLoopMarker(side)"
+                @keydown="handleLoopHandleKeydown(side, $event)"
+              >
+                <span
+                  class="h-8 w-1.5 rounded-[var(--rt-radius-pill)] border border-surface-default"
+                  :class="store.isLoopEnabled ? 'bg-accent-fill' : 'bg-text-muted'"
+                  aria-hidden="true"
+                />
+                <span
+                  class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                  :class="isLoopSideSelected(side) ? 'opacity-100' : 'opacity-0'"
+                  :data-testid="`studio-loop-handle-label-${side}`"
+                >
+                  {{ loopHandleLabel(side) }}
+                </span>
+              </button>
+            </template>
+            <span
+              class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 bg-accent-fill"
+              :style="{ left: `${playheadPercent}%` }"
+              aria-hidden="true"
+              data-testid="studio-waveform-playhead"
+            >
+              <span class="absolute left-1/2 top-0 block h-2 w-2 -translate-x-1/2 bg-accent-fill" />
+            </span>
           </div>
         </div>
 
-        <div class="pointer-events-none absolute inset-x-1 inset-y-0">
-          <div
-            v-if="loopPreRollSpan"
-            class="pointer-events-none absolute inset-y-0.5 border-l border-dashed border-text-muted/60 bg-accent/5"
-            :style="{ left: `${loopPreRollSpan.leftPercent}%`, width: `${loopPreRollSpan.widthPercent}%` }"
-            aria-hidden="true"
-            data-testid="studio-waveform-preroll-region"
-          />
-          <div
-            v-if="loopSpan"
-            class="pointer-events-none absolute inset-y-0.5 rounded-[var(--rt-radius-sm)] border-y-2 bg-accent/10"
-            :class="store.isLoopEnabled ? 'border-accent/60' : 'border-border-strong'"
-            :style="{ left: `${loopSpan.leftPercent}%`, width: `${loopSpan.widthPercent}%` }"
-            aria-hidden="true"
-            data-testid="studio-waveform-loop-region"
-          />
-          <button
-            v-for="marker in anchorMarkers"
-            :key="marker.key"
-            type="button"
-            class="group pointer-events-auto absolute inset-y-0 w-6 -translate-x-1/2 cursor-pointer rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            :style="{ left: `${marker.leftPercent}%` }"
-            :aria-label="marker.label"
-            data-testid="studio-sync-anchor-marker"
-            @click.stop="emitSeek(marker.sourceSeconds)"
-          >
-            <span
-              class="absolute inset-y-0 left-1/2 w-0 -translate-x-1/2 border-l border-dashed group-focus-visible:border-accent"
-              :class="marker.selected ? 'border-accent' : 'border-text-muted'"
-            />
-            <span
-              class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
-              :class="marker.selected ? 'opacity-100' : 'opacity-0'"
-            >
-              {{ marker.label }}
+        <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-muted">
+          <p>
+            <template v-if="store.isSyncMode">
+              Sync mode is on. Click the waveform to seek and pin the selected beat to that Source Time.
+            </template>
+            <template v-else>
+              Click the waveform or use Left/Right to seek the shared selection.
+            </template>
+            <span v-if="store.loopRegion" data-testid="studio-waveform-loop-summary">
+              Loop Region {{ store.isLoopEnabled ? 'on' : 'off' }}; drag handles or adjust them in the Loop popover.
             </span>
-          </button>
-          <template v-if="store.loopRegion">
-            <button
-              v-for="side in (['start', 'end'] as const)"
-              :key="side"
-              type="button"
-              class="group pointer-events-auto absolute inset-y-0 flex w-6 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-[var(--rt-radius-sm)] bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              :style="{ left: `${side === 'start' ? loopSpan?.leftPercent ?? 0 : loopSpan?.rightPercent ?? 0}%` }"
-              :aria-label="loopHandleAriaLabel(side)"
-              :aria-pressed="isLoopSideSelected(side)"
-              :data-testid="`studio-loop-handle-${side}`"
-              @pointerdown="handleLoopPointerDown(side, $event)"
-              @click.stop="store.setSelectedLoopMarker(side)"
-              @keydown="handleLoopHandleKeydown(side, $event)"
-            >
-              <span
-                class="h-8 w-1.5 rounded-[var(--rt-radius-pill)] border border-surface-default"
-          :class="store.isLoopEnabled ? 'bg-accent-fill' : 'bg-text-muted'"
-                aria-hidden="true"
-              />
-              <span
-                class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
-                :class="isLoopSideSelected(side) ? 'opacity-100' : 'opacity-0'"
-                :data-testid="`studio-loop-handle-label-${side}`"
-              >
-                {{ loopHandleLabel(side) }}
-              </span>
-            </button>
-          </template>
-          <span
-            class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent-fill"
-            :style="{ left: `${playheadPercent}%` }"
-            aria-hidden="true"
-            data-testid="studio-waveform-playhead"
-          />
+          </p>
+          <p v-if="waveformError" class="text-flag-out-text" role="status">
+            {{ waveformError }}
+          </p>
+          <p v-else class="rt-numeric font-mono text-micro font-medium text-text-primary">
+            Selected beat: {{ formatStudioSelection(selection) }}
+          </p>
         </div>
-      </div>
-
-      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-muted">
-        <p>
-          <template v-if="store.isSyncMode">
-            Sync mode is on. Click the waveform to seek and pin the selected beat to that Source Time.
-          </template>
-          <template v-else>
-            Click the waveform or use Left/Right to seek the shared selection.
-          </template>
-          <span v-if="store.loopRegion" data-testid="studio-waveform-loop-summary">
-            Loop Region {{ store.isLoopEnabled ? 'on' : 'off' }}; drag handles or adjust them in the Loop popover.
-          </span>
-        </p>
-        <p v-if="waveformError" class="text-flag-out-text" role="status">
-          {{ waveformError }}
-        </p>
-        <p v-else class="rt-numeric">Selected beat: {{ formatStudioSelection(selection) }}</p>
       </div>
     </div>
   </section>

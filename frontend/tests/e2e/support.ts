@@ -150,6 +150,20 @@ export async function openStudioProject(page: Page, projectName: string): Promis
   await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
 }
 
+export async function readRenderedScoreSurfaceWidth(page: Page): Promise<number> {
+  return page.getByTestId('studio-score-renderer').evaluate((element) => {
+    const surface = element.querySelector<SVGSVGElement>('.at-surface')
+    return surface?.getBoundingClientRect().width ?? 0
+  })
+}
+
+export async function expectRenderedScoreSurfaceWidthAtMost(
+  page: Page,
+  maxWidth: number,
+): Promise<void> {
+  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(maxWidth)
+}
+
 export async function importAndOpenStudioProject(
   page: Page,
   name: string,
