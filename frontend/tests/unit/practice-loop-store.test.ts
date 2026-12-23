@@ -148,18 +148,77 @@ describe('practice store Loop Region session', () => {
 
   it('enforces a single open transport popover across loop, speed, and sync', () => {
     const store = usePracticeStore()
-    store.toggleTransportPopover('loop')
+    store.setActiveTransportPopover('loop')
     expect(store.activeTransportPopover).toBe('loop')
-    store.toggleTransportPopover('speed')
-    expect(store.activeTransportPopover).toBe('speed')
-    store.toggleTransportPopover('sync')
-    expect(store.activeTransportPopover).toBe('sync')
-    store.toggleTransportPopover('loop')
-    expect(store.activeTransportPopover).toBe('loop')
-    store.toggleTransportPopover('loop')
-    expect(store.activeTransportPopover).toBeNull()
     store.setActiveTransportPopover('speed')
     expect(store.activeTransportPopover).toBe('speed')
+    store.setActiveTransportPopover('sync')
+    expect(store.activeTransportPopover).toBe('sync')
+    store.setActiveTransportPopover(null)
+    expect(store.activeTransportPopover).toBeNull()
+  })
+
+  it('preserves disabled loop state on bound and mode edits of an existing region', () => {
+    const store = usePracticeStore()
+    loadProject(store, makeProject())
+
+    store.setLoopMeasureRange(2, 3)
+    expect(store.isLoopEnabled).toBe(true)
+    store.setLoopEnabled(false)
+
+    store.setMeasureLoopBound('end', 2)
+    expect(store.isLoopEnabled).toBe(false)
+    store.setLoopMode(LOOP_MODES.FREE, { measureIndex: 2, scoreBeat: 6 })
+    expect(store.isLoopEnabled).toBe(false)
+    store.setLoopMode(LOOP_MODES.MEASURE, { measureIndex: 2, scoreBeat: 6 })
+    expect(store.isLoopEnabled).toBe(false)
+    store.setLoopMeasureRange(1, 3)
+    expect(store.isLoopEnabled).toBe(false)
+
+    // Creating a brand-new region via mode switch enables it; clearing also clears marker and score pick.
+    store.setSelectedLoopMarker('start')
+    store.clearLoop()
+    expect(store.selectedLoopMarker).toBeNull()
+    store.setLoopMode(LOOP_MODES.FREE, { measureIndex: 1, scoreBeat: 4 })
+    expect(store.isLoopEnabled).toBe(true)
+  })
+
+  it('keeps the selected loop marker across bound edits until Clear', () => {
+    const store = usePracticeStore()
+    loadProject(store, makeProject())
+
+    store.setLoopMeasureRange(1, 2)
+    store.setSelectedLoopMarker('end')
+    store.setMeasureLoopBound('end', 3)
+    expect(store.selectedLoopMarker).toBe('end')
+    expect(store.loopRegion?.endBeat).toEqual(r(13))
+    store.setLoopMeasureRange(1, 2)
+    expect(store.selectedLoopMarker).toBe('end')
+    store.clearLoop()
+    expect(store.selectedLoopMarker).toBeNull()
+  })
+
+  it('picks a free loop bound directly from score Beats at 1/960 resolution', () => {
+    const store = usePracticeStore()
+    loadProject(store, makeProject())
+
+    store.startLoopScorePick('start')
+    expect(store.loopScorePickTarget).toBe('start')
+    store.applyLoopScorePick(4.123456)
+    expect(store.loopScorePickTarget).toBeNull()
+    expect(store.loopRegion?.mode).toBe(LOOP_MODES.FREE)
+    expect(store.loopRegion?.startBeat).toEqual(rational(Math.round(4.123456 * 960), 960))
+    expect(store.isLoopEnabled).toBe(true)
+
+    store.startLoopScorePick('end')
+    store.clearLoopScorePick()
+    expect(store.loopScorePickTarget).toBeNull()
+    expect(store.loopRegion?.endBeat).not.toBeNull()
+
+    store.startLoopScorePick('end')
+    store.applyLoopScorePick(6.5)
+    expect(store.loopRegion?.endBeat).toEqual(r(13, 2))
+    expect(store.loopScorePickTarget).toBeNull()
   })
 
   it('creates measure loops from expanded Measure boundaries and converts mode without losing free resolution', () => {
@@ -204,7 +263,8 @@ describe('practice store Loop Region session', () => {
     const store = usePracticeStore()
     loadProject(store, makeProject())
 
-    store.setFreeLoopBounds(4.25, 7.5)
+    store.setLoopMode(LOOP_MODES.FREE, { measureIndex: 1, scoreBeat: 4.25 })
+    store.setFreeLoopBound('end', 7.5)
     expect(store.loopRegion?.mode).toBe(LOOP_MODES.FREE)
     expect(store.loopRegion?.startBeat).toEqual(r(17, 4)) // 4.25 = 17/4 exact reduced
     expect(store.loopRegion?.endBeat).toEqual(r(15, 2))
@@ -235,7 +295,8 @@ describe('practice store Loop Region session', () => {
     const store = usePracticeStore()
     loadProject(store, makeProject())
 
-    store.setFreeLoopBounds(6, 8)
+    store.setLoopMode(LOOP_MODES.FREE, { measureIndex: 1, scoreBeat: 6 })
+    store.setFreeLoopBound('end', 8)
     expect(store.isLoopEnabled).toBe(true)
     const before = store.resolvedLoop
     expect(before?.isValid).toBe(true)
@@ -282,7 +343,8 @@ describe('practice store Loop Region session', () => {
     const store = usePracticeStore()
     loadProject(store, makeProject())
 
-    store.setFreeLoopBounds(8, 12)
+    store.setLoopMode(LOOP_MODES.FREE, { measureIndex: 1, scoreBeat: 8 })
+    store.setFreeLoopBound('end', 12)
     store.nudgeFreeLoopBound('start', 1)
     expect(store.isLoopEnabled).toBe(true)
     store.setFreeLoopBound('end', 9)

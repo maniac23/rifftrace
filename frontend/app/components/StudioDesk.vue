@@ -268,7 +268,21 @@ function handleWaveformSeek(sourceSeconds: number): void {
 function handleScoreBeatSelect(scoreBeat: number): void {
   const current = project.value
   if (!current) return
+  if (store.loopScorePickTarget) {
+    const side = store.loopScorePickTarget
+    store.applyLoopScorePick(scoreBeat)
+    const region = store.loopRegion
+    if (region) {
+      const beat = side === 'start' ? region.startBeat : region.endBeat
+      liveStatus.value = `Loop Region ${side} set to Beat ${formatLoopBeatForStatus(beat)}.`
+    }
+    return
+  }
   selectAndSeek(resolveStudioSelectionAtScoreBeat(current, scoreBeat))
+}
+
+function formatLoopBeatForStatus(beat: { numerator: number; denominator: number }): string {
+  return beat.denominator === 1 ? String(beat.numerator) : `${beat.numerator}/${beat.denominator}`
 }
 
 function handleMeasureSelect(measureIndex: number): void {
@@ -387,6 +401,12 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 function handleDocumentKeydown(event: KeyboardEvent): void {
   if (store.activeReplacementKind !== null || store.pendingReplacementKind !== null) return
   if (event.key === 'Escape') {
+    if (store.loopScorePickTarget !== null && store.activeTransportPopover === null) {
+      event.preventDefault()
+      store.clearLoopScorePick()
+      liveStatus.value = 'Loop Region score pick cancelled.'
+      return
+    }
     if (store.activeTransportPopover !== null) return
     if (isWideViewport.value || !isInspectorOpen.value) return
     event.preventDefault()
@@ -396,6 +416,7 @@ function handleDocumentKeydown(event: KeyboardEvent): void {
   if (event.code !== 'Space' && event.key !== ' ') return
   if (event.altKey || event.ctrlKey || event.metaKey) return
   if (store.activeTransportPopover !== null) return
+  if (store.loopScorePickTarget !== null) return
   if (isTextEntryTarget(event.target)) return
   if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
   if (

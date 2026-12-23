@@ -1,11 +1,10 @@
 import type { StretchSegmentState } from './safe-stretch-scheduler'
-import { wrapSourceTime } from '../practice-loop'
+import { LOOP_MIN_SOURCE_SPAN_SECONDS, wrapSourceTime } from '../loop-source-time'
 
 const REPORT_PROJECTION_TOLERANCE_SECONDS = 0.5
 const REPORT_REGRESSION_TOLERANCE_SECONDS = 0.02
 const AUDIBLE_SEGMENT_TOLERANCE_SECONDS = 0.01
 const CONTINUOUS_SEGMENT_TOLERANCE_SECONDS = 0.001
-const LOOP_SPAN_EPSILON_SECONDS = 0.000001
 
 export interface StretchTimeTrackerOptions {
   getContextTime: () => number
@@ -25,7 +24,7 @@ function loopSpanOf(segment: StretchSegmentState): number | null {
   const loopEnd = Number(segment.loopEnd)
   if (!Number.isFinite(loopStart) || !Number.isFinite(loopEnd)) return null
   const span = loopEnd - loopStart
-  return span > LOOP_SPAN_EPSILON_SECONDS ? span : null
+  return span >= LOOP_MIN_SOURCE_SPAN_SECONDS ? span : null
 }
 
 function alignToLoopCycle(

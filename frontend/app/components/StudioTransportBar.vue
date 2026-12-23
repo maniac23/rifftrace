@@ -2,7 +2,7 @@
 import { AlertTriangle, Check, Gauge, Info, Pause, Play, Repeat, Square } from 'lucide-vue-next'
 import { computed, nextTick } from 'vue'
 import type { PracticeProject } from '~/lib/practice-schemas'
-import type { LoopPlaybackPhase } from '~/lib/practice-loop'
+import { LOOP_PLAYBACK_PHASE, type LoopPlaybackPhase } from '~/lib/practice-loop'
 import { TRANSPORT_POPOVERS, usePracticeStore } from '~/stores/practice'
 import StudioLoopControls from './StudioLoopControls.vue'
 import type {
@@ -21,8 +21,6 @@ import {
   formatStudioTime,
   type StudioSelection,
 } from '~/lib/studio-timeline'
-
-const LOOP_PHASE_INACTIVE = 'none'
 
 const props = defineProps<{
   project: PracticeProject
@@ -80,9 +78,14 @@ const isLoopPopoverOpen = computed({
 })
 const loopTriggerLabel = computed(() => {
   if (!store.isLoopEnabled) return 'Loop Region: off'
-  if (props.loopPhase === 'pre-roll') return 'Loop Region: on, playing Pre-roll'
-  if (props.loopPhase === 'loop') return 'Loop Region: on, looping'
+  if (props.loopPhase === LOOP_PLAYBACK_PHASE.PRE_ROLL) return 'Loop Region: on, playing Pre-roll'
+  if (props.loopPhase === LOOP_PLAYBACK_PHASE.LOOP) return 'Loop Region: on, looping'
   return 'Loop Region: on'
+})
+const loopScorePickHint = computed(() => {
+  const target = store.loopScorePickTarget
+  if (!target) return null
+  return `Click the score to set the Loop Region ${target} Beat. Press Escape to cancel.`
 })
 const isCompatibilityMode = computed(
   () => props.engineMode === 'compatibility' && props.compatibilityNotice !== null,
@@ -131,7 +134,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
     aria-label="Practice Transport"
     data-testid="studio-transport"
     :data-loop-enabled="store.isLoopEnabled"
-    :data-loop-phase="loopPhase ?? LOOP_PHASE_INACTIVE"
+    :data-loop-phase="loopPhase ?? ''"
     :data-loop-wrap-count="loopWrapCount ?? 0"
   >
     <div
@@ -210,7 +213,6 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
               :disabled="isUnavailable"
               :aria-label="loopTriggerLabel"
               :aria-expanded="isLoopPopoverOpen"
-              :aria-pressed="store.isLoopEnabled"
               data-testid="studio-loop-trigger"
             >
               <Icon :icon="Repeat" :size="16" />
@@ -293,6 +295,15 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
       >
         <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
         <span>{{ store.loopNotice }}</span>
+      </p>
+      <p
+        v-if="loopScorePickHint"
+        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        role="status"
+        data-testid="studio-loop-score-pick-status"
+      >
+        <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
+        <span>{{ loopScorePickHint }}</span>
       </p>
 
       <p

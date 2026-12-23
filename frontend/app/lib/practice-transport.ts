@@ -5,11 +5,11 @@ import {
 } from './practice-speed'
 import {
   LOOP_PLAYBACK_PHASE,
-  LOOP_SOURCE_SPAN_EPSILON_SECONDS,
   createLoopPlaybackState,
   decideLoopPause,
   decideLoopPlay,
-  decideLoopStop,
+  isActiveLoopConfig,
+  isInsideLoopSourceTime,
   observeLoopPosition,
   wrapSourceTime,
   type LoopPlaybackConfig,
@@ -40,7 +40,6 @@ export interface PracticeTransportSnapshot {
   compatibilityNotice: string | null
   loopPhase: LoopPlaybackPhase | null
   loopWrapCount: number
-  loopBounds: EngineLoopRegion | null
 }
 
 export interface PracticeTransportEngine {
@@ -84,7 +83,6 @@ export interface PracticeTransportView {
   compatibilityNotice: string | null
   loopPhase: LoopPlaybackPhase | null
   loopWrapCount: number
-  loopBounds: EngineLoopRegion | null
   waveformPeaks: readonly number[]
   canPlay: boolean
   canStop: boolean
@@ -130,7 +128,8 @@ export class PracticeTransport {
   private waveformPeaks: readonly number[] = []
   private loopConfig: LoopPlaybackConfig | null = null
   private loopState: LoopPlaybackState = createLoopPlaybackState()
-  private isNativeLoopApplied = false
+  private appliedLoopRegion: EngineLoopRegion | null = null
+  private loopRegionEngine: PracticeTransportEngine | null = null
   private isLoopWrapSeekPending = false
   private generation = 0
   private disposed = false
@@ -237,24 +236,40 @@ export class PracticeTransport {
   }
 
   setLoopPlayback(config: LoopPlaybackConfig | null): Promise<void> {
-    const normalized = config
-      && config.isLoopEnabled
-      && Number.isFinite(config.startSeconds)
-      && Number.isFinite(config.endSeconds)
-      && config.endSeconds - config.startSeconds > LOOP_SOURCE_SPAN_EPSILON_SECONDS
-      ? { ...config }
-      : null
+    const normalized = isActiveLoopConfig(config) ? { ...config } : null
     this.loopConfig = normalized
     if (!normalized) {
       this.loopState = createLoopPlaybackState()
-    } else if (this.playback === 'playing' && this.loopState.isEntryActive) {
-      // Live bound edits while looping never restart Pre-roll or rewind the playhead.
+    } else if (
+      this.loopState.isEntryActive
+      && (this.playback === 'playing' || this.playback === 'paused')
+    ) {
+      // Live bound and Pre-roll edits while playing or paused keep the current entry so
+      // Pre-roll never restarts mid-entry or after a pause.
       this.loopState = observeLoopPosition(
         this.loopState,
         this.sourceSeconds,
         this.sourceSeconds,
         { startSeconds: normalized.startSeconds, endSeconds: normalized.endSeconds },
       )
+    } else if (this.playback === 'playing') {
+      // Enabling loop mid-playback enters immediately only when already inside [A, B);
+      // outside it, the loop is armed for the next Play instead of jumping the playhead.
+      if (
+        isInsideLoopSourceTime(
+          this.sourceSeconds,
+          normalized.startSeconds,
+          normalized.endSeconds,
+        )
+      ) {
+        this.loopState = {
+          isEntryActive: true,
+          phase: LOOP_PLAYBACK_PHASE.LOOP,
+          loopWrapCount: 0,
+        }
+      } else {
+        this.loopState = createLoopPlaybackState()
+      }
     } else {
       this.loopState = createLoopPlaybackState()
     }
@@ -284,13 +299,12 @@ export class PracticeTransport {
         startSeconds: this.loopConfig.startSeconds,
         endSeconds: this.loopConfig.endSeconds,
       }
-      const isNativeLoopUsed = Boolean(engine.setLoopRegion && this.isNativeLoopApplied)
+      const isNativeLoopUsed = this.appliedLoopRegion !== null
       if (!isNativeLoopUsed && next >= bounds.endSeconds - END_OF_RECORDING_EPSILON_SECONDS) {
         const wrapped = wrapSourceTime(next, bounds.startSeconds, bounds.endSeconds)
-        const previousSeconds = this.sourceSeconds
         this.sourceSeconds = clamp(wrapped, 0, this.durationSeconds)
         this.loopState = {
-          ...observeLoopPosition(this.loopState, this.sourceSeconds, previousSeconds, bounds),
+          ...this.loopState,
           phase: LOOP_PLAYBACK_PHASE.LOOP,
           loopWrapCount: this.loopState.loopWrapCount + 1,
         }
@@ -522,19 +536,10 @@ export class PracticeTransport {
       state: this.loopState,
     })
 
-    if (engine.setLoopRegion) {
-      if (decision.isLooping && this.loopConfig) {
-        await engine.setLoopRegion({
-          startSeconds: this.loopConfig.startSeconds,
-          endSeconds: this.loopConfig.endSeconds,
-        })
-        this.isNativeLoopApplied = true
-      } else if (this.isNativeLoopApplied) {
-        await engine.setLoopRegion(null)
-        this.isNativeLoopApplied = false
-      }
-      if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
-    }
+    this.loopState = decision.nextState
+    this.playback = 'playing'
+    await this.syncEngineLoopRegion()
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
 
     if (decision.action === 'resume') {
       await engine.resume()
@@ -543,8 +548,6 @@ export class PracticeTransport {
       if (this.engine === engine) this.sourceSeconds = decision.startSeconds
     }
     if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
-    this.loopState = decision.nextState
-    this.playback = 'playing'
     this.syncFromEngine()
     this.emit()
   }
@@ -571,14 +574,11 @@ export class PracticeTransport {
     if (this.status !== 'ready' || !engine) return
     await engine.stop(this.startSeconds)
     if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
-    if (engine.setLoopRegion && this.isNativeLoopApplied) {
-      await engine.setLoopRegion(null)
-      this.isNativeLoopApplied = false
-    }
-    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
     this.playback = 'stopped'
     this.sourceSeconds = this.startSeconds
-    this.loopState = decideLoopStop()
+    this.loopState = createLoopPlaybackState()
+    await this.syncEngineLoopRegion()
+    if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
     this.emit()
   }
 
@@ -592,11 +592,34 @@ export class PracticeTransport {
       return
     }
     const previousSeconds = this.sourceSeconds
-    if (this.playback !== 'playing') {
-      this.sourceSeconds = target
-      this.emit()
+    const isSeekInsideLoop = Boolean(
+      this.loopConfig
+      && this.playback !== 'stopped'
+      && isInsideLoopSourceTime(
+        target,
+        this.loopConfig.startSeconds,
+        this.loopConfig.endSeconds,
+      ),
+    )
+    if (this.loopConfig && isSeekInsideLoop) {
+      this.loopState = {
+        isEntryActive: true,
+        phase: this.loopState.phase === LOOP_PLAYBACK_PHASE.LOOP
+          || target >= this.loopConfig.startSeconds
+          ? LOOP_PLAYBACK_PHASE.LOOP
+          : LOOP_PLAYBACK_PHASE.PRE_ROLL,
+        loopWrapCount: this.loopState.isEntryActive ? this.loopState.loopWrapCount : 0,
+      }
+    } else {
+      // Seeking outside the loop (or without a loop) plays freely from the target;
+      // the Loop Region setting itself stays intact for the next Play.
+      this.loopState = createLoopPlaybackState()
     }
+
     try {
+      // Apply or clear native loop bounds before seeking so worklet loop fields never fold a seek.
+      await this.syncEngineLoopRegion()
+      if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
       await engine.seek(target)
     } catch (error) {
       if (!this.disposed) this.sourceSeconds = previousSeconds
@@ -605,19 +628,6 @@ export class PracticeTransport {
     if (this.disposed || this.status !== 'ready' || this.engine !== engine) return
     if (this.playback === 'playing') this.syncFromEngine(target)
     else this.sourceSeconds = target
-    if (this.loopConfig && this.playback === 'playing') {
-      const startSeconds = this.loopConfig.startSeconds
-      this.loopState = {
-        ...this.loopState,
-        isEntryActive: true,
-        phase: this.loopState.phase === LOOP_PLAYBACK_PHASE.LOOP || target >= startSeconds
-          ? LOOP_PLAYBACK_PHASE.LOOP
-          : LOOP_PLAYBACK_PHASE.PRE_ROLL,
-        pausedSourceSeconds: null,
-      }
-    } else {
-      this.loopState = createLoopPlaybackState()
-    }
     this.emit()
   }
 
@@ -632,18 +642,32 @@ export class PracticeTransport {
 
   private async syncEngineLoopRegion(): Promise<void> {
     const engine = this.engine
-    if (!engine || this.status !== 'ready') return
-    if (!engine.setLoopRegion) return
-    if (this.loopConfig && (this.playback === 'playing' || this.playback === 'paused')) {
-      await engine.setLoopRegion({
-        startSeconds: this.loopConfig.startSeconds,
-        endSeconds: this.loopConfig.endSeconds,
-      })
-      this.isNativeLoopApplied = true
-    } else if (!this.loopConfig || !this.loopState.isEntryActive) {
-      await engine.setLoopRegion(null)
-      this.isNativeLoopApplied = false
+    if (!engine || this.status !== 'ready' || !engine.setLoopRegion) {
+      this.appliedLoopRegion = null
+      this.loopRegionEngine = null
+      return
     }
+    const shouldApply = Boolean(
+      this.loopConfig
+      && this.loopState.isEntryActive
+      && this.playback !== 'stopped',
+    )
+    const desired = shouldApply && this.loopConfig
+      ? { startSeconds: this.loopConfig.startSeconds, endSeconds: this.loopConfig.endSeconds }
+      : null
+    const isAlreadyApplied =
+      this.loopRegionEngine === engine
+      && ((desired === null && this.appliedLoopRegion === null)
+        || (desired !== null
+          && this.appliedLoopRegion !== null
+          && desired.startSeconds === this.appliedLoopRegion.startSeconds
+          && desired.endSeconds === this.appliedLoopRegion.endSeconds))
+    if (isAlreadyApplied) return
+
+    await engine.setLoopRegion(desired)
+    if (this.disposed || this.engine !== engine) return
+    this.appliedLoopRegion = desired
+    this.loopRegionEngine = engine
   }
 
   private scheduleFallbackLoopSeek(targetSeconds: number): void {
@@ -674,7 +698,7 @@ export class PracticeTransport {
     if (this.playback !== 'playing' || !engine) return
     this.sourceSeconds = this.durationSeconds
     this.playback = 'paused'
-    this.loopState = decideLoopStop()
+    this.loopState = createLoopPlaybackState()
     this.emit()
     void this.runOperation(async () => {
       if (
@@ -741,9 +765,6 @@ export class PracticeTransport {
       compatibilityNotice: this.compatibilityNotice,
       loopPhase: this.loopState.isEntryActive ? this.loopState.phase : null,
       loopWrapCount: this.loopState.loopWrapCount,
-      loopBounds: this.loopConfig
-        ? { startSeconds: this.loopConfig.startSeconds, endSeconds: this.loopConfig.endSeconds }
-        : null,
     }
   }
 

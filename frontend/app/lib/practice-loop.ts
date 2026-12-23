@@ -12,6 +12,9 @@ import {
   subtractRationals,
 } from '~/lib/practice-rational'
 import { scoreBeatAtSourceTime, sourceTimeAtScoreBeat } from '~/lib/studio-timeline'
+import { LOOP_MIN_SOURCE_SPAN_SECONDS } from './loop-source-time'
+
+export { LOOP_MIN_SOURCE_SPAN_SECONDS, wrapSourceTime } from './loop-source-time'
 
 export const LOOP_UI_TICKS_PER_BEAT = 960
 
@@ -36,9 +39,11 @@ export const LOOP_NOTICES = {
   'outside-source-audio': 'Loop Region starts outside Source Audio. Looping is off.',
 } as const satisfies Record<LoopInvalidReason, string>
 
-export const LOOP_SOURCE_SPAN_EPSILON_SECONDS = 0.0001
-export const SOURCE_ZERO_EPSILON_SECONDS = 0.001
-export const LOOP_POSITION_EPSILON_SECONDS = 0.000001
+const END_OF_RECORDING_EPSILON_SECONDS = 0.0001
+const SOURCE_ZERO_EPSILON_SECONDS = 0.001
+const LOOP_POSITION_EPSILON_SECONDS = 0.000001
+const ROW_POSITION_EPSILON = 0.000001
+const DEFAULT_KEY_NUDGE_BEATS = 1 / 16
 
 const ZERO_RATIONAL = rational(0, 1)
 const MIN_RATIONAL_DENOMINATOR = 1
@@ -49,12 +54,6 @@ export interface LoopRegion {
   startBeat: PracticeRational
   endBeat: PracticeRational
   mode: LoopMode
-}
-
-export interface LoopSessionConfig {
-  region: LoopRegion | null
-  isLoopEnabled: boolean
-  isPreRollEnabled: boolean
 }
 
 export interface ResolvedLoopBounds {
@@ -265,7 +264,7 @@ export function resolveLoopBounds(
 
   const startSeconds = clamp(startRaw, 0, audioDurationSeconds)
   const endSeconds = clamp(endRaw, 0, audioDurationSeconds)
-  if (endSeconds - startSeconds <= LOOP_SOURCE_SPAN_EPSILON_SECONDS) {
+  if (endSeconds - startSeconds < LOOP_MIN_SOURCE_SPAN_SECONDS) {
     return invalidResolution(LOOP_INVALID_REASONS.DEGENERATE)
   }
 
@@ -317,7 +316,6 @@ export interface LoopPlaybackConfig {
 export interface LoopPlaybackState {
   isEntryActive: boolean
   phase: LoopPlaybackPhase | null
-  pausedSourceSeconds: number | null
   loopWrapCount: number
 }
 
@@ -334,26 +332,34 @@ export interface LoopPlayDecision {
   isLooping: boolean
   action: 'start' | 'resume'
   startSeconds: number
-  isPreRollEntry: boolean
   nextState: LoopPlaybackState
 }
 
-export interface LoopRevalidationResult {
-  isLoopEnabled: boolean
-  notice: string | null
-  resolution: LoopResolution | null
-  isDisabledByRevalidation: boolean
-}
+export type LoopMarkerSide = 'start' | 'end'
 
-export const LOOP_WRAP_DETECTION_FRACTION = 0.5
+const LOOP_WRAP_DETECTION_FRACTION = 0.5
+const LOOP_WHOLE_BEAT_KEY_NUDGE = 1
+const FIRST_END_BOUNDARY_POSITION = 1
+const LAST_END_MEASURE_OFFSET = 1
 
-function isActiveLoopConfig(config: LoopPlaybackConfig | null): config is LoopPlaybackConfig {
+export function isActiveLoopConfig(config: LoopPlaybackConfig | null): config is LoopPlaybackConfig {
   return Boolean(
     config
     && config.isLoopEnabled
     && Number.isFinite(config.startSeconds)
     && Number.isFinite(config.endSeconds)
-    && config.endSeconds - config.startSeconds > LOOP_SOURCE_SPAN_EPSILON_SECONDS,
+    && config.endSeconds - config.startSeconds >= LOOP_MIN_SOURCE_SPAN_SECONDS,
+  )
+}
+
+export function isInsideLoopSourceTime(
+  positionSeconds: number,
+  startSeconds: number,
+  endSeconds: number,
+): boolean {
+  return (
+    positionSeconds >= startSeconds - LOOP_POSITION_EPSILON_SECONDS
+    && positionSeconds < endSeconds
   )
 }
 
@@ -361,26 +367,8 @@ export function createLoopPlaybackState(): LoopPlaybackState {
   return {
     isEntryActive: false,
     phase: null,
-    pausedSourceSeconds: null,
     loopWrapCount: 0,
   }
-}
-
-export function wrapSourceTime(
-  unwrappedSeconds: number,
-  startSeconds: number,
-  endSeconds: number,
-): number {
-  const span = endSeconds - startSeconds
-  if (!Number.isFinite(unwrappedSeconds) || !Number.isFinite(span) || span <= 0) {
-    return unwrappedSeconds
-  }
-  // Positions below A are Pre-roll context and must play straight through into A.
-  if (unwrappedSeconds < startSeconds) return unwrappedSeconds
-  const remainder = (unwrappedSeconds - startSeconds) % span
-  const positiveOffset = remainder < 0 ? remainder + span : remainder
-  const wrapped = startSeconds + positiveOffset
-  return wrapped >= endSeconds ? startSeconds : wrapped
 }
 
 export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
@@ -391,17 +379,15 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
     duration,
   )
   const isAtEnd =
-    duration > 0 && safePosition >= duration - LOOP_SOURCE_SPAN_EPSILON_SECONDS
+    duration > 0 && safePosition >= duration - END_OF_RECORDING_EPSILON_SECONDS
 
   if (!isActiveLoopConfig(input.config)) {
-    const action =
-      input.playback === 'paused' && !isAtEnd && safePosition >= 0 ? 'resume' : 'start'
+    const action = input.playback === 'paused' && !isAtEnd ? 'resume' : 'start'
     const startSeconds = isAtEnd ? clamp(input.transportStartSeconds, 0, duration) : safePosition
     return {
       isLooping: false,
       action,
-      startSeconds: action === 'resume' ? safePosition : startSeconds,
-      isPreRollEntry: false,
+      startSeconds,
       nextState: createLoopPlaybackState(),
     }
   }
@@ -411,8 +397,6 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
     input.playback === 'paused'
     && !isAtEnd
     && input.state.isEntryActive
-    && input.state.pausedSourceSeconds !== null
-    && Math.abs(safePosition - input.state.pausedSourceSeconds) <= LOOP_POSITION_EPSILON_SECONDS
 
   if (canResumeEntry) {
     const phase =
@@ -424,11 +408,9 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
       isLooping: true,
       action: 'resume',
       startSeconds: safePosition,
-      isPreRollEntry: false,
       nextState: {
         isEntryActive: true,
         phase,
-        pausedSourceSeconds: null,
         loopWrapCount: input.state.loopWrapCount,
       },
     }
@@ -437,9 +419,7 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
   const playhead = isAtEnd
     ? clamp(input.transportStartSeconds, 0, duration)
     : safePosition
-  const isInsideLoop =
-    playhead >= config.startSeconds - LOOP_POSITION_EPSILON_SECONDS
-    && playhead < config.endSeconds
+  const isInsideLoop = isInsideLoopSourceTime(playhead, config.startSeconds, config.endSeconds)
 
   if (isInsideLoop) {
     const startSeconds = clamp(playhead, config.startSeconds, config.endSeconds)
@@ -447,11 +427,9 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
       isLooping: true,
       action: 'start',
       startSeconds,
-      isPreRollEntry: false,
       nextState: {
         isEntryActive: true,
         phase: LOOP_PLAYBACK_PHASE.LOOP,
-        pausedSourceSeconds: null,
         loopWrapCount: 0,
       },
     }
@@ -467,11 +445,9 @@ export function decideLoopPlay(input: LoopPlayInput): LoopPlayDecision {
     isLooping: true,
     action: 'start',
     startSeconds: isPreRollSelected ? config.preRollStartSeconds : config.startSeconds,
-    isPreRollEntry: isPreRollSelected,
     nextState: {
       isEntryActive: true,
       phase: isPreRollSelected ? LOOP_PLAYBACK_PHASE.PRE_ROLL : LOOP_PLAYBACK_PHASE.LOOP,
-      pausedSourceSeconds: null,
       loopWrapCount: 0,
     },
   }
@@ -490,7 +466,6 @@ export function decideLoopPause(
   return {
     ...state,
     phase,
-    pausedSourceSeconds: positionSeconds,
   }
 }
 
@@ -517,36 +492,212 @@ export function observeLoopPosition(
   }
 }
 
-export function decideLoopStop(): LoopPlaybackState {
-  return createLoopPlaybackState()
+function formatLoopBeatRational(value: PracticeRational): string {
+  return value.denominator === MIN_RATIONAL_DENOMINATOR
+    ? String(value.numerator)
+    : `${value.numerator}/${value.denominator}`
 }
 
-export function revalidateLoopSession(
-  config: LoopSessionConfig,
+export function formatLoopHandleLabel(
+  side: LoopMarkerSide,
+  region: LoopRegion | null,
+  measureRange: { startMeasureIndex: number; endMeasureIndex: number } | null,
+): string {
+  if (!region) return side === 'start' ? 'Loop start' : 'Loop end'
+  const name = side === 'start' ? 'Loop start' : 'Loop end'
+  if (region.mode === LOOP_MODES.MEASURE && measureRange) {
+    const index = side === 'start'
+      ? measureRange.startMeasureIndex
+      : measureRange.endMeasureIndex
+    return `${name} · Measure ${index + 1}`
+  }
+  const beat = side === 'start' ? region.startBeat : region.endBeat
+  return `${name} · Beat ${formatLoopBeatRational(beat)}`
+}
+
+export function formatLoopHandleAriaLabel(
+  side: LoopMarkerSide,
+  region: LoopRegion | null,
+  measureRange: { startMeasureIndex: number; endMeasureIndex: number } | null,
+): string {
+  const label = formatLoopHandleLabel(side, region, measureRange)
+  return `${label}. Use Left and Right arrows or drag to adjust the Loop Region ${side}.`
+}
+
+export function loopFreeKeyNudgeStepBeats(modifiers: {
+  isAltKey: boolean
+  isShiftKey: boolean
+}): number {
+  if (modifiers.isAltKey) return 1 / LOOP_UI_TICKS_PER_BEAT
+  if (modifiers.isShiftKey) return LOOP_WHOLE_BEAT_KEY_NUDGE
+  return DEFAULT_KEY_NUDGE_BEATS
+}
+
+export function measureLoopBoundStepIndex(
+  measures: PracticeMeasure[],
+  range: { startMeasureIndex: number; endMeasureIndex: number } | null,
+  side: LoopMarkerSide,
+  direction: -1 | 1,
+): number | null {
+  if (!range || measures.length === 0) return null
+  const currentIndex = side === 'start' ? range.startMeasureIndex : range.endMeasureIndex
+  const found = measures.findIndex((item) => item.index === currentIndex)
+  const position = found >= 0 ? found : 0
+  const nextPosition = Math.min(measures.length - 1, Math.max(0, position + direction))
+  return measures[nextPosition]!.index
+}
+
+/**
+ * Maps a waveform position to an inclusive Measure index for a loop handle.
+ * Measure boundaries (including the exclusive final end boundary) are resolved
+ * through the Sync Map so the end handle snaps to boundaries rather than jumping
+ * a whole Measure ahead.
+ */
+export function measureLoopHandleTargetIndex(
   project: PracticeProject,
-  audioDurationSeconds: number,
-): LoopRevalidationResult {
-  if (!config.region) {
-    return {
-      isLoopEnabled: false,
-      notice: null,
-      resolution: null,
-      isDisabledByRevalidation: config.isLoopEnabled,
+  side: LoopMarkerSide,
+  sourceSeconds: number,
+): number | null {
+  const measures = project.importedTab.measures
+  if (measures.length === 0 || !Number.isFinite(sourceSeconds)) return null
+
+  const boundarySourceTimes = measures.map((item) =>
+    sourceTimeAtScoreBeat(project, rationalToNumber(item.startBeat)),
+  )
+  const lastMeasure = measures[measures.length - 1]!
+  boundarySourceTimes.push(
+    sourceTimeAtScoreBeat(project, rationalToNumber(measureEndBeat(lastMeasure))),
+  )
+
+  const lowBoundary = side === 'start' ? 0 : FIRST_END_BOUNDARY_POSITION
+  const highBoundary = side === 'start' ? measures.length - 1 : measures.length
+  let bestBoundary = lowBoundary
+  let bestDistance = Math.abs(boundarySourceTimes[lowBoundary]! - sourceSeconds)
+  for (let boundary = lowBoundary + 1; boundary <= highBoundary; boundary += 1) {
+    const distance = Math.abs(boundarySourceTimes[boundary]! - sourceSeconds)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      bestBoundary = boundary
     }
   }
-  const resolution = resolveLoopBounds(project, config.region, audioDurationSeconds)
-  if (resolution.isValid) {
-    return {
-      isLoopEnabled: config.isLoopEnabled,
-      notice: null,
-      resolution,
-      isDisabledByRevalidation: false,
+
+  const measurePosition = side === 'start'
+    ? bestBoundary
+    : bestBoundary - LAST_END_MEASURE_OFFSET
+  return measures[measurePosition]!.index
+}
+
+export interface LoopScoreBeatPoint {
+  scoreBeat: number
+  x: number
+}
+
+export interface LoopScoreRowMeasure {
+  measureIndex: number
+  startBeat: number
+  durationBeats: number
+  left: number
+  right: number
+  points: LoopScoreBeatPoint[]
+}
+
+export interface LoopScoreRow {
+  top: number
+  bottom: number
+  measures: LoopScoreRowMeasure[]
+}
+
+function distanceToRowSpan(row: LoopScoreRow, localY: number): number {
+  if (localY < row.top) return row.top - localY
+  if (localY > row.bottom) return localY - row.bottom
+  return 0
+}
+
+function invertXInRow(measures: readonly LoopScoreRowMeasure[], x: number): number | null {
+  if (measures.length === 0) return null
+  const first = measures[0]!
+  const last = measures[measures.length - 1]!
+  if (x < first.left - ROW_POSITION_EPSILON) return first.startBeat
+  if (x > last.right + ROW_POSITION_EPSILON) return null
+
+  for (const item of measures) {
+    if (x > item.right) continue
+    const itemEnd = item.startBeat + item.durationBeats
+    if (x <= item.left) return item.startBeat
+
+    const knots = [
+      { beat: item.startBeat, x: item.left },
+      ...item.points
+        .filter(
+          (point) =>
+            point.scoreBeat > item.startBeat + ROW_POSITION_EPSILON
+            && point.scoreBeat < itemEnd - ROW_POSITION_EPSILON,
+        )
+        .map((point) => ({ beat: point.scoreBeat, x: point.x }))
+        .sort((a, b) => a.beat - b.beat),
+      { beat: itemEnd, x: item.right },
+    ].reduce<Array<{ beat: number; x: number }>>((acc, knot) => {
+      const previous = acc[acc.length - 1]
+      if (!previous || knot.x > previous.x + ROW_POSITION_EPSILON) acc.push(knot)
+      return acc
+    }, [])
+
+    for (let index = 0; index < knots.length - 1; index += 1) {
+      const start = knots[index]!
+      const end = knots[index + 1]!
+      if (x <= end.x) {
+        return start.beat + ((x - start.x) / (end.x - start.x)) * (end.beat - start.beat)
+      }
+    }
+    return itemEnd
+  }
+
+  return last.startBeat + last.durationBeats
+}
+
+/**
+ * Continuous inverse of score handle placement across staff rows ordered in reading
+ * order. Horizontal overflow past a system end wraps into the next system's start so
+ * dragging a handle past the right margin flows forward instead of sticking.
+ */
+export function scoreBeatAtRowPosition(
+  rows: readonly LoopScoreRow[],
+  localX: number,
+  localY: number,
+): number | null {
+  if (rows.length === 0 || !Number.isFinite(localX) || !Number.isFinite(localY)) return null
+
+  let rowIndex = 0
+  let bestDistance = distanceToRowSpan(rows[0]!, localY)
+  for (let index = 1; index < rows.length; index += 1) {
+    const distance = distanceToRowSpan(rows[index]!, localY)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      rowIndex = index
     }
   }
-  return {
-    isLoopEnabled: false,
-    notice: resolution.notice,
-    resolution,
-    isDisabledByRevalidation: config.isLoopEnabled,
+
+  let currentRow = rows[rowIndex]!
+  let x = localX
+  for (;;) {
+    const value = invertXInRow(currentRow.measures, x)
+    if (value !== null) return value
+
+    rowIndex += 1
+    if (rowIndex >= rows.length) {
+      const lastRow = rows[rows.length - 1]!
+      const lastMeasure = lastRow.measures[lastRow.measures.length - 1]
+      return lastMeasure ? lastMeasure.startBeat + lastMeasure.durationBeats : null
+    }
+
+    const nextRow = rows[rowIndex]!
+    const previousLast = currentRow.measures[currentRow.measures.length - 1]
+    const nextFirst = nextRow.measures[0]
+    if (!previousLast || !nextFirst) {
+      currentRow = nextRow
+      continue
+    }
+    x = nextFirst.left + Math.max(0, x - previousLast.right)
+    currentRow = nextRow
   }
 }

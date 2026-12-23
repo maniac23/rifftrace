@@ -9,6 +9,7 @@ import { rational, rationalToNumber } from '~/lib/practice-rational'
 import { createProvisionalAlignment } from '~/lib/sync-alignment'
 import {
   LOOP_INVALID_REASONS,
+  LOOP_MIN_SOURCE_SPAN_SECONDS,
   LOOP_MODES,
   LOOP_PLAYBACK_PHASE,
   LOOP_UI_TICKS_PER_BEAT,
@@ -17,22 +18,25 @@ import {
   createMeasureLoopRegion,
   decideLoopPause,
   decideLoopPlay,
-  decideLoopStop,
+  formatLoopHandleAriaLabel,
+  formatLoopHandleLabel,
   freeLoopBeatAtSourceTime,
+  loopFreeKeyNudgeStepBeats,
+  measureLoopBoundStepIndex,
+  measureLoopHandleTargetIndex,
   measureLoopRangeFromRegion,
   observeLoopPosition,
   preRollStartBeatForLoop,
   quantizeBeatToLoopUiRational,
   resolveLoopBounds,
-  revalidateLoopSession,
+  scoreBeatAtRowPosition,
   wrapSourceTime,
   type LoopPlaybackConfig,
-  type LoopSessionConfig,
+  type LoopScoreRow,
   type TransportPlaybackStatus,
 } from '~/lib/practice-loop'
 
 const BPM_120 = 120
-const _BPM_120_RATIONAL = rational(BPM_120)
 const SECONDS_PER_MINUTE = 60
 
 function r(numerator: number, denominator = 1): PracticeRational {
@@ -476,7 +480,6 @@ describe('loop playback state machine', () => {
       action: 'start' | 'resume'
       expectedStart: number
       expectedPhase: string
-      isPreRollEntry: boolean
     }> = [
       {
         name: 'starts inside [A, B) at A without Pre-roll even when Pre-roll enabled',
@@ -484,7 +487,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 4,
         expectedPhase: LOOP_PLAYBACK_PHASE.LOOP,
-        isPreRollEntry: false,
       },
       {
         name: 'starts inside [A, B) in the middle without Pre-roll',
@@ -492,7 +494,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 5.25,
         expectedPhase: LOOP_PLAYBACK_PHASE.LOOP,
-        isPreRollEntry: false,
       },
       {
         name: 'treats playhead at B (outside half-open [A, B)) as outside and enters Pre-roll',
@@ -500,7 +501,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 2,
         expectedPhase: LOOP_PLAYBACK_PHASE.PRE_ROLL,
-        isPreRollEntry: true,
       },
       {
         name: 'starts before loop at Pre-roll P when outside and Pre-roll enabled with context',
@@ -508,7 +508,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 2,
         expectedPhase: LOOP_PLAYBACK_PHASE.PRE_ROLL,
-        isPreRollEntry: true,
       },
       {
         name: 'starts after loop at Pre-roll P when outside and Pre-roll enabled with context',
@@ -516,7 +515,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 2,
         expectedPhase: LOOP_PLAYBACK_PHASE.PRE_ROLL,
-        isPreRollEntry: true,
       },
       {
         name: 'starts at A without Pre-roll when outside and Pre-roll disabled',
@@ -525,7 +523,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 4,
         expectedPhase: LOOP_PLAYBACK_PHASE.LOOP,
-        isPreRollEntry: false,
       },
       {
         name: 'starts at A when Pre-roll enabled but no context exists',
@@ -534,7 +531,6 @@ describe('loop playback state machine', () => {
         action: 'start',
         expectedStart: 4,
         expectedPhase: LOOP_PLAYBACK_PHASE.LOOP,
-        isPreRollEntry: false,
       },
       {
         name: 'resumes paused position inside Pre-roll instead of restarting Pre-roll',
@@ -543,7 +539,6 @@ describe('loop playback state machine', () => {
         action: 'resume',
         expectedStart: 3.1,
         expectedPhase: LOOP_PLAYBACK_PHASE.PRE_ROLL,
-        isPreRollEntry: false,
       },
       {
         name: 'resumes paused position inside loop without Pre-roll',
@@ -552,7 +547,15 @@ describe('loop playback state machine', () => {
         action: 'resume',
         expectedStart: 4.75,
         expectedPhase: LOOP_PLAYBACK_PHASE.LOOP,
-        isPreRollEntry: false,
+      },
+      {
+        name: 'resumes paused position inside Pre-roll when Pre-roll was toggled off during pause',
+        positionSeconds: 3.4,
+        playback: 'paused',
+        isPreRollEnabled: false,
+        action: 'resume',
+        expectedStart: 3.4,
+        expectedPhase: LOOP_PLAYBACK_PHASE.PRE_ROLL,
       },
     ]
 
@@ -569,7 +572,7 @@ describe('loop playback state machine', () => {
         durationSeconds,
         state:
           testCase.playback === 'paused'
-            ? { ...state, isEntryActive: true, pausedSourceSeconds: testCase.positionSeconds }
+            ? { ...state, isEntryActive: true, phase: LOOP_PLAYBACK_PHASE.PRE_ROLL }
             : state,
       })
 
@@ -577,7 +580,6 @@ describe('loop playback state machine', () => {
       expect(decision.action).toBe(testCase.action)
       expect(decision.startSeconds).toBeCloseTo(testCase.expectedStart, 10)
       expect(decision.nextState.phase).toBe(testCase.expectedPhase)
-      expect(decision.isPreRollEntry).toBe(testCase.isPreRollEntry)
       expect(decision.nextState.isEntryActive).toBe(true)
       expect(decision.nextState.loopWrapCount).toBe(0)
     })
@@ -600,22 +602,16 @@ describe('loop playback state machine', () => {
 
       expect(decision.startSeconds).toBe(0)
       expect(decision.nextState.phase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
-      expect(decision.isPreRollEntry).toBe(false)
     })
 
-    it('treats a paused playhead moved by seek as a fresh entry rather than loop resume', () => {
+    it('treats a paused playhead moved by seek outside loop as a fresh entry rather than loop resume', () => {
       const decision = decideLoopPlay({
         config: makeLoopConfig(),
         playback: 'paused',
         positionSeconds: 10,
         transportStartSeconds,
         durationSeconds,
-        state: {
-          ...createLoopPlaybackState(),
-          isEntryActive: true,
-          phase: LOOP_PLAYBACK_PHASE.LOOP,
-          pausedSourceSeconds: 4.75,
-        },
+        state: createLoopPlaybackState(),
       })
 
       expect(decision.action).toBe('start')
@@ -678,7 +674,6 @@ describe('loop playback state machine', () => {
         startSeconds: config.startSeconds,
         endSeconds: config.endSeconds,
       })
-      expect(state.pausedSourceSeconds).toBe(pausedPosition)
       expect(state.phase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
 
       const resumeDecision = decideLoopPlay({
@@ -692,6 +687,7 @@ describe('loop playback state machine', () => {
       expect(resumeDecision.action).toBe('resume')
       expect(resumeDecision.startSeconds).toBe(pausedPosition)
       expect(resumeDecision.nextState.phase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
+      expect(resumeDecision.nextState.loopWrapCount).toBe(3)
     })
 
     it('counts exact wraps without double-counting small backward source jitter', () => {
@@ -732,10 +728,9 @@ describe('loop playback state machine', () => {
         state: createLoopPlaybackState(),
       })
       expect(playingInside.startSeconds).toBe(4.5)
-      expect(playingInside.isPreRollEntry).toBe(false)
+      expect(playingInside.nextState.phase).toBe(LOOP_PLAYBACK_PHASE.LOOP)
 
-      const afterStop = decideLoopStop()
-      expect(afterStop).toEqual(createLoopPlaybackState())
+      const afterStop = createLoopPlaybackState()
       expect(afterStop.isEntryActive).toBe(false)
       expect(afterStop.phase).toBeNull()
 
@@ -750,7 +745,6 @@ describe('loop playback state machine', () => {
       })
       expect(nextPlay.startSeconds).toBe(2)
       expect(nextPlay.nextState.phase).toBe(LOOP_PLAYBACK_PHASE.PRE_ROLL)
-      expect(nextPlay.isPreRollEntry).toBe(true)
     })
   })
 
@@ -773,34 +767,52 @@ describe('loop playback state machine', () => {
     })
   })
 
-  describe('speed invariance, alignment re-resolution and invalid notices', () => {
-    const sessionConfig: LoopSessionConfig = {
-      region: createMeasureLoopRegion(
-        makeProject().importedTab.measures,
-        2,
-        2,
-      ),
-      isLoopEnabled: true,
-      isPreRollEnabled: true,
-    }
+  describe('minimum playable span, speed invariance, alignment re-resolution and invalid notices', () => {
+    const sessionRegion = createMeasureLoopRegion(makeProject().importedTab.measures, 2, 2)
+
+    it('rejects loop spans smaller than one render-quantum-safe minimum source span as degenerate', () => {
+      const project = makeProject() // 120 BPM → 0.5 Source seconds per Beat at scale 1
+      const secondsPerBeat = 0.5
+      const tooSmallTicks = Math.floor(
+        (LOOP_MIN_SOURCE_SPAN_SECONDS / secondsPerBeat) * LOOP_UI_TICKS_PER_BEAT,
+      ) - 1
+      const tinyTicks = Math.floor(
+        (LOOP_MIN_SOURCE_SPAN_SECONDS * 2 / secondsPerBeat) * LOOP_UI_TICKS_PER_BEAT,
+      )
+      const baseTick = 8 * LOOP_UI_TICKS_PER_BEAT
+
+      const tiny = resolveLoopBounds(
+        project,
+        createFreeLoopRegion(baseTick / LOOP_UI_TICKS_PER_BEAT, (baseTick + tooSmallTicks) / LOOP_UI_TICKS_PER_BEAT),
+        20,
+      )
+      expect(tiny.isValid).toBe(false)
+      if (!tiny.isValid) {
+        expect(tiny.reason).toBe(LOOP_INVALID_REASONS.DEGENERATE)
+        expect(tiny.notice).toBeTruthy()
+      }
+
+      const valid = resolveLoopBounds(
+        project,
+        createFreeLoopRegion(baseTick / LOOP_UI_TICKS_PER_BEAT, (baseTick + tinyTicks) / LOOP_UI_TICKS_PER_BEAT),
+        20,
+      )
+      expect(valid.isValid).toBe(true)
+    })
 
     it('leaves Loop Region Beats, resolved Source bounds and Pre-roll bounds invariant to Playback Speed', () => {
       const project = makeProject()
-      const baseline = resolveLoopBounds(project, sessionConfig.region, 20)
+      const baseline = resolveLoopBounds(project, sessionRegion, 20)
       for (const speed of [0.5, 0.65, 0.8, 1]) {
         void speed // Playback Speed is not part of Sync Map or Loop Region resolution by design
-        const current = resolveLoopBounds(project, sessionConfig.region, 20)
+        const current = resolveLoopBounds(project, sessionRegion, 20)
         expect(current).toEqual(baseline)
-        const revalidated = revalidateLoopSession(sessionConfig, project, 20)
-        expect(revalidated.resolution).toEqual(baseline)
-        expect(revalidated.isLoopEnabled).toBe(true)
-        expect(revalidated.notice).toBeNull()
       }
     })
 
     it('re-resolves Loop bounds through edited Sync Map without rewriting score-beat bounds', () => {
       const original = makeProject()
-      const before = resolveLoopBounds(original, sessionConfig.region, 20)
+      const before = resolveLoopBounds(original, sessionRegion, 20)
       expect(before.isValid).toBe(true)
 
       const editedAlignment: PracticeAlignment = {
@@ -809,23 +821,20 @@ describe('loop playback state machine', () => {
         anchors: [{ id: 'a1', scoreBeat: r(8), sourceSeconds: 5.25 }],
       }
       const edited = makeProject({ alignment: editedAlignment })
-      const result = revalidateLoopSession(sessionConfig, edited, 20)
+      const result = resolveLoopBounds(edited, sessionRegion, 20)
 
-      expect(result.isLoopEnabled).toBe(true)
-      expect(result.isDisabledByRevalidation).toBe(false)
-      expect(result.notice).toBeNull()
-      expect(result.resolution?.isValid).toBe(true)
-      if (!result.resolution?.isValid) return
+      expect(result.isValid).toBe(true)
+      if (!result.isValid) return
       // Bounds keep exact Beats 8..12
-      expect(result.resolution.bounds.startBeat).toEqual(r(8))
-      expect(result.resolution.bounds.endBeat).toEqual(r(12))
+      expect(result.bounds.startBeat).toEqual(r(8))
+      expect(result.bounds.endBeat).toEqual(r(12))
       // S(8) = 5.25; S(12) = 5.25 + 4 * 0.5 * 1.1 = 7.45 (changed from 4..6)
-      expect(result.resolution.bounds.startSeconds).toBeCloseTo(5.25, 10)
-      expect(result.resolution.bounds.endSeconds).toBeCloseTo(7.45, 10)
-      expect(result.resolution.bounds.startSeconds).not.toBe(before.isValid ? before.bounds.startSeconds : 0)
+      expect(result.bounds.startSeconds).toBeCloseTo(5.25, 10)
+      expect(result.bounds.endSeconds).toBeCloseTo(7.45, 10)
+      expect(result.bounds.startSeconds).not.toBe(before.isValid ? before.bounds.startSeconds : 0)
     })
 
-    it('stops/disables looping with a non-blocking notice when alignment edits make region invalid', () => {
+    it('reports invalid resolution and non-blocking notice when alignment pushes region past audio end', () => {
       // Push Sync Map so Measure 2 (Beat 8) lands past audio end (duration 10): anchor Beat 0 at source 9s
       const edited = makeProject({
         durationSeconds: 10,
@@ -835,11 +844,128 @@ describe('loop playback state machine', () => {
           anchors: [{ id: 'a1', scoreBeat: r(0), sourceSeconds: 9 }],
         },
       })
-      const result = revalidateLoopSession(sessionConfig, edited, 10)
-      expect(result.isLoopEnabled).toBe(false)
-      expect(result.isDisabledByRevalidation).toBe(true)
-      expect(result.notice).toBeTruthy()
-      expect(result.resolution?.isValid).toBe(false)
+      const result = resolveLoopBounds(edited, sessionRegion, 10)
+      expect(result.isValid).toBe(false)
+      if (!result.isValid) {
+        expect(result.notice).toBeTruthy()
+        expect(result.bounds).toBeNull()
+      }
+    })
+  })
+
+  describe('Loop handle labels and nudge helpers', () => {
+    it('formats shared labels with visible Measure numbers or reduced rational Beats', () => {
+      const measures = [measure(0, 0), measure(1, 4), measure(2, 8)]
+      const region = createMeasureLoopRegion(measures, 1, 2)
+      expect(region).not.toBeNull()
+      if (!region) return
+      const range = measureLoopRangeFromRegion(measures, region)
+      expect(formatLoopHandleLabel('start', region, range)).toBe('Loop start · Measure 2')
+      expect(formatLoopHandleLabel('end', region, range)).toBe('Loop end · Measure 3')
+      expect(formatLoopHandleAriaLabel('start', region, range)).toContain('Use Left and Right arrows or drag')
+
+      const free = createFreeLoopRegion(r(33, 8), r(25, 4))
+      expect(formatLoopHandleLabel('start', free, null)).toBe('Loop start · Beat 33/8')
+      expect(formatLoopHandleLabel('end', free, null)).toBe('Loop end · Beat 25/4')
+    })
+
+    it('steps Measure bounds by measure position clamped to grid edges', () => {
+      const measures = [measure(10, 0), measure(20, 4), measure(30, 8)]
+      const range = { startMeasureIndex: 10, endMeasureIndex: 20 }
+      expect(measureLoopBoundStepIndex(measures, range, 'start', 1)).toBe(20)
+      expect(measureLoopBoundStepIndex(measures, range, 'end', 1)).toBe(30)
+      expect(
+        measureLoopBoundStepIndex(measures, { startMeasureIndex: 30, endMeasureIndex: 30 }, 'start', 1),
+      ).toBe(30)
+      expect(measureLoopBoundStepIndex(measures, null, 'start', 1)).toBeNull()
+    })
+
+    it('maps waveform positions to inclusive Measure boundaries through the Sync Map', () => {
+      const measures = [measure(10, 0), measure(20, 4), measure(30, 8), measure(40, 12)]
+      // Beat boundaries 0, 4, 8, 12, 16 map to Source seconds 0, 2, 4, 6, 8.
+      const project = makeProject({ measures, durationSeconds: 20 })
+
+      expect(measureLoopHandleTargetIndex(project, 'start', 4)).toBe(30)
+      expect(measureLoopHandleTargetIndex(project, 'start', 4.3)).toBe(30)
+      // Dragging End to Source 6 (end of Measure 3 at position 2) keeps Measure 3 (index 30), not Measure 4.
+      expect(measureLoopHandleTargetIndex(project, 'end', 6)).toBe(30)
+      expect(measureLoopHandleTargetIndex(project, 'end', 6.8)).toBe(30)
+      expect(measureLoopHandleTargetIndex(project, 'end', 7.6)).toBe(40)
+      expect(measureLoopHandleTargetIndex(project, 'end', 8)).toBe(40)
+    })
+
+    it('provides consistent keyboard nudge steps for fine, whole-Beat, and default adjustments', () => {
+      expect(loopFreeKeyNudgeStepBeats({ isAltKey: true, isShiftKey: true })).toBeCloseTo(1 / 960, 12)
+      expect(loopFreeKeyNudgeStepBeats({ isAltKey: false, isShiftKey: true })).toBe(1)
+      expect(loopFreeKeyNudgeStepBeats({ isAltKey: false, isShiftKey: false })).toBeCloseTo(1 / 16, 12)
+    })
+  })
+
+  describe('Score handle position inversion', () => {
+    function rowMeasure(index: number, startBeat: number, left: number, right: number) {
+      const span = right - left
+      return {
+        measureIndex: index,
+        startBeat,
+        durationBeats: 4,
+        left,
+        right,
+        points: [0, 1, 2, 3].map((step) => ({
+          scoreBeat: startBeat + step,
+          x: left + (span * step) / 4,
+        })),
+      }
+    }
+
+    function layoutRows(): LoopScoreRow[] {
+      return [
+        {
+          top: 90,
+          bottom: 150,
+          measures: [rowMeasure(0, 0, 40, 140), rowMeasure(1, 4, 140, 240), rowMeasure(2, 8, 240, 340)],
+        },
+        {
+          top: 220,
+          bottom: 280,
+          measures: [rowMeasure(3, 12, 40, 140), rowMeasure(4, 16, 140, 240)],
+        },
+        {
+          top: 350,
+          bottom: 410,
+          measures: [rowMeasure(5, 20, 40, 140)],
+        },
+      ]
+    }
+
+    it('inverts fractional positions between beat points linearly', () => {
+      expect(scoreBeatAtRowPosition(layoutRows(), 277.5, 110)).toBeCloseTo(9.5, 6)
+      expect(scoreBeatAtRowPosition(layoutRows(), 40, 120)).toBe(0)
+      expect(scoreBeatAtRowPosition(layoutRows(), 340, 120)).toBe(12)
+    })
+
+    it('selects the nearest staff row vertically even when pointer sits above the staff on a handle', () => {
+      // y = 84 is 6px above row 0 (top 90) and far above row 1 (top 220)
+      expect(scoreBeatAtRowPosition(layoutRows(), 277.5, 84)).toBeCloseTo(9.5, 6)
+      // y = 200 sits in the gap between row 0 and row 1 but closer to row 1 bottom band (top 220)
+      expect(scoreBeatAtRowPosition(layoutRows(), 65, 210)).toBeCloseTo(13, 6)
+    })
+
+    it('flows past a system right edge into the next system reading order', () => {
+      const rows = layoutRows()
+      // Row 0 ends at x = 340 (Beat 12); 10px past the end maps to 10px into row 1 (Beat 12.4).
+      const overflow = scoreBeatAtRowPosition(rows, 350, 105)
+      expect(overflow).not.toBeNull()
+      expect(overflow!).toBeCloseTo(12.4, 6)
+      expect(overflow!).toBeGreaterThan(12)
+
+      const farOverflow = scoreBeatAtRowPosition(rows, 450, 105)
+      expect(farOverflow!).toBeGreaterThan(16)
+      expect(farOverflow!).toBeLessThan(20)
+    })
+
+    it('clamps at the final measure end on the last row and handles empty layouts', () => {
+      expect(scoreBeatAtRowPosition(layoutRows(), 500, 380)).toBe(24)
+      expect(scoreBeatAtRowPosition([], 100, 100)).toBeNull()
     })
   })
 })

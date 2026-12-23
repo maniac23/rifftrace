@@ -28,7 +28,13 @@ import type {
   PracticeProjectSummary,
   PracticeRational,
 } from '~/lib/practice-schemas'
-import { rationalToNumber } from '~/lib/practice-rational'
+import {
+  addRationals,
+  compareRationals,
+  rational,
+  rationalToNumber,
+  subtractRationals,
+} from '~/lib/practice-rational'
 import {
   LOOP_MODES,
   createFreeLoopRegion,
@@ -37,6 +43,7 @@ import {
   measureLoopRangeFromRegion,
   quantizeBeatToLoopUiRational,
   resolveLoopBounds,
+  type LoopMarkerSide,
   type LoopMode,
   type LoopPlaybackConfig,
   type LoopRegion,
@@ -58,6 +65,8 @@ export const VIEWS = {
   LIBRARY: 'library',
   PROJECT: 'project',
 } as const
+
+const DEFAULT_FREE_LOOP_SPAN_BEATS = 4
 
 type PracticeView = (typeof VIEWS)[keyof typeof VIEWS]
 
@@ -92,7 +101,7 @@ export const TRANSPORT_POPOVERS = {
 } as const
 
 export type TransportPopover = (typeof TRANSPORT_POPOVERS)[keyof typeof TRANSPORT_POPOVERS]
-export type LoopMarkerSide = 'start' | 'end'
+export type { LoopMarkerSide } from '~/lib/practice-loop'
 
 export interface LoopModeSelectionContext {
   measureIndex: number
@@ -143,6 +152,7 @@ export const usePracticeStore = defineStore('practice', () => {
   const isPreRollEnabled = ref(false)
   const loopNotice = ref<string | null>(null)
   const selectedLoopMarker = ref<LoopMarkerSide | null>(null)
+  const loopScorePickTarget = ref<LoopMarkerSide | null>(null)
   const activeTransportPopover = ref<TransportPopover | null>(null)
 
   const isAlignmentDirty = computed(() => {
@@ -204,7 +214,7 @@ export const usePracticeStore = defineStore('practice', () => {
 
   function applyCreatedLoopRegion(nextRegion: LoopRegion | null, shouldEnableWhenValid: boolean): void {
     loopRegion.value = nextRegion
-    selectedLoopMarker.value = null
+    if (!nextRegion) selectedLoopMarker.value = null
     if (
       shouldEnableWhenValid
       && nextRegion
@@ -219,19 +229,12 @@ export const usePracticeStore = defineStore('practice', () => {
     activeTransportPopover.value = popover
   }
 
-  function toggleTransportPopover(popover: TransportPopover): void {
-    activeTransportPopover.value = activeTransportPopover.value === popover ? null : popover
-  }
-
-  function setLoopRegion(nextRegion: LoopRegion | null, options?: { isEnabled?: boolean }): void {
-    const shouldEnable = options?.isEnabled ?? true
-    applyCreatedLoopRegion(nextRegion, shouldEnable)
-  }
-
   function setLoopMode(mode: LoopMode, context: LoopModeSelectionContext): void {
     const measures = activeProject.value?.importedTab.measures ?? []
     if (measures.length === 0) return
     const current = loopRegion.value
+    const isNewRegion = current === null
+    loopScorePickTarget.value = null
     let nextRegion: LoopRegion | null
     if (mode === LOOP_MODES.MEASURE) {
       if (current) {
@@ -253,7 +256,7 @@ export const usePracticeStore = defineStore('practice', () => {
       )
       nextRegion = createFreeLoopRegion(startBeat, endBeat)
     }
-    applyCreatedLoopRegion(nextRegion, true)
+    applyCreatedLoopRegion(nextRegion, isNewRegion || isLoopEnabled.value)
   }
 
   function setLoopMeasureRange(startMeasureIndex: number, endMeasureIndex: number): void {
@@ -266,6 +269,7 @@ export const usePracticeStore = defineStore('practice', () => {
   function setMeasureLoopBound(bound: LoopMarkerSide, measureIndex: number): void {
     const measures = activeProject.value?.importedTab.measures ?? []
     if (measures.length === 0) return
+    const isNewRegion = loopRegion.value === null
     const currentRange = measureLoopRangeFromRegion(measures, loopRegion.value)
       ?? {
         startMeasureIndex: measures[0]!.index,
@@ -278,14 +282,7 @@ export const usePracticeStore = defineStore('practice', () => {
       ? Math.max(measureIndex, currentRange.startMeasureIndex)
       : currentRange.endMeasureIndex
     const nextRegion = createMeasureLoopRegion(measures, nextStart, nextEnd)
-    applyCreatedLoopRegion(nextRegion, true)
-  }
-
-  function setFreeLoopBounds(
-    startBeat: number | LoopRegion['startBeat'],
-    endBeat: number | LoopRegion['endBeat'],
-  ): void {
-    applyCreatedLoopRegion(createFreeLoopRegion(startBeat, endBeat), true)
+    applyCreatedLoopRegion(nextRegion, isNewRegion || isLoopEnabled.value)
   }
 
   function setFreeLoopBound(
@@ -311,6 +308,46 @@ export const usePracticeStore = defineStore('practice', () => {
     if (!current) return
     const currentValue = rationalToNumber(bound === 'start' ? current.startBeat : current.endBeat)
     setFreeLoopBound(bound, quantizeBeatToLoopUiRational(currentValue + deltaBeats))
+  }
+
+  function startLoopScorePick(side: LoopMarkerSide, context?: LoopModeSelectionContext): void {
+    if (loopScorePickTarget.value === side) {
+      loopScorePickTarget.value = null
+      return
+    }
+    if (!loopRegion.value || loopRegion.value.mode !== LOOP_MODES.FREE) {
+      setLoopMode(LOOP_MODES.FREE, context ?? { measureIndex: 0, scoreBeat: 0 })
+    }
+    loopScorePickTarget.value = side
+  }
+
+  function clearLoopScorePick(): void {
+    loopScorePickTarget.value = null
+  }
+
+  function applyLoopScorePick(beat: number | LoopRegion['startBeat']): void {
+    const target = loopScorePickTarget.value
+    if (!target) return
+    loopScorePickTarget.value = null
+    const quantized = quantizeBeatToLoopUiRational(beat)
+    const current = loopRegion.value
+    const measures = activeProject.value?.importedTab.measures ?? []
+    const containingMeasure = measures.find((item) => {
+      const endBeat = addRationals(item.startBeat, item.durationBeats)
+      return compareRationals(quantized, item.startBeat) >= 0 && compareRationals(quantized, endBeat) < 0
+    }) ?? measures[0]
+    const span = containingMeasure?.durationBeats ?? rational(DEFAULT_FREE_LOOP_SPAN_BEATS)
+    let startBeat = target === 'start' || !current
+      ? quantized
+      : current.startBeat
+    let endBeat = target === 'end' || !current
+      ? quantized
+      : current.endBeat
+    if (compareRationals(endBeat, startBeat) <= 0) {
+      if (target === 'start') endBeat = addRationals(quantized, span)
+      else startBeat = subtractRationals(quantized, span)
+    }
+    applyCreatedLoopRegion(createFreeLoopRegion(startBeat, endBeat), true)
   }
 
   function setLoopEnabled(isEnabled: boolean, fallbackMeasureIndex = 0): void {
@@ -341,6 +378,7 @@ export const usePracticeStore = defineStore('practice', () => {
     isLoopEnabled.value = false
     loopNotice.value = null
     selectedLoopMarker.value = null
+    loopScorePickTarget.value = null
   }
 
   function setPreRollEnabled(isEnabled: boolean): void {
@@ -357,6 +395,7 @@ export const usePracticeStore = defineStore('practice', () => {
     isPreRollEnabled.value = false
     loopNotice.value = null
     selectedLoopMarker.value = null
+    loopScorePickTarget.value = null
     activeTransportPopover.value = null
   }
 
@@ -786,16 +825,17 @@ export const usePracticeStore = defineStore('practice', () => {
     resolvedLoop,
     measureLoopRange,
     loopPlaybackConfig,
+    loopScorePickTarget,
     setActiveTransportPopover,
-    toggleTransportPopover,
-    setLoopRegion,
     setLoopMode,
     setLoopMeasureRange,
     setMeasureLoopBound,
-    setFreeLoopBounds,
     setFreeLoopBound,
     setFreeLoopBoundFromSource,
     nudgeFreeLoopBound,
+    startLoopScorePick,
+    clearLoopScorePick,
+    applyLoopScorePick,
     setLoopEnabled,
     clearLoop,
     setPreRollEnabled,

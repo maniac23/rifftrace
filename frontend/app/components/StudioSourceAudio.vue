@@ -4,7 +4,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatRational } from '~/lib/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import { rationalToNumber } from '~/lib/practice-rational'
-import { LOOP_MODES, LOOP_UI_TICKS_PER_BEAT } from '~/lib/practice-loop'
+import {
+  LOOP_MODES,
+  formatLoopHandleAriaLabel,
+  formatLoopHandleLabel,
+  loopFreeKeyNudgeStepBeats,
+  measureLoopBoundStepIndex,
+  measureLoopHandleTargetIndex,
+} from '~/lib/practice-loop'
 import {
   formatStudioSelection,
   formatStudioSourceClock,
@@ -46,7 +53,6 @@ const EMPTY_WAVEFORM_ALPHA = 0.45
 const FLAT_LINE_HEIGHT_PIXELS = 2
 const BAR_CENTER_OFFSET = 0.5
 const BEAT_MATCH_EPSILON = 0.001
-const FREE_LOOP_KEY_NUDGE_BEATS = 1 / 16
 const KEY_DIRECTION_BACK = -1
 const KEY_DIRECTION_FORWARD = 1
 
@@ -56,6 +62,7 @@ const waveCanvas = ref<HTMLCanvasElement | null>(null)
 const inspectorToggle = ref<{ $el: HTMLButtonElement } | null>(null)
 const waveformError = ref('')
 let dragPointerId: number | null = null
+let dragHandleSide: LoopMarkerSide | null = null
 
 let stopThemeObserver: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -112,30 +119,6 @@ const isSyncPopoverOpen = computed({
   },
 })
 
-const measureSourceStarts = computed(() => {
-  const starts = props.project.importedTab.measures.map((measure) => ({
-    index: measure.index,
-    sourceSeconds: Math.min(
-      duration.value,
-      Math.max(0, sourceTimeAtScoreBeat(props.project, rationalToNumber(measure.startBeat))),
-    ),
-  }))
-  return starts
-})
-
-function nearestMeasureIndex(sourceSeconds: number): number {
-  let bestIndex = measureSourceStarts.value[0]?.index ?? 0
-  let bestDistance = Infinity
-  for (const item of measureSourceStarts.value) {
-    const distance = Math.abs(item.sourceSeconds - sourceSeconds)
-    if (distance < bestDistance) {
-      bestDistance = distance
-      bestIndex = item.index
-    }
-  }
-  return bestIndex
-}
-
 const loopSpan = computed(() => {
   const region = store.loopRegion
   if (!region || duration.value <= 0) return null
@@ -166,23 +149,21 @@ function isLoopSideSelected(side: LoopMarkerSide): boolean {
   return store.selectedLoopMarker === side
 }
 
-function loopHandleLabel(side: LoopMarkerSide): string {
-  const region = store.loopRegion
-  if (!region) return ''
-  const name = side === 'start' ? 'Loop start' : 'Loop end'
-  if (region.mode === LOOP_MODES.MEASURE && store.measureLoopRange) {
-    const measureNumber = side === 'start'
-      ? store.measureLoopRange.startMeasureIndex + 1
-      : store.measureLoopRange.endMeasureIndex + 1
-    return `${name} · Measure ${measureNumber}`
+function applyLoopHandlePosition(side: LoopMarkerSide, sourceSeconds: number): void {
+  if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
+    const targetMeasure = measureLoopHandleTargetIndex(props.project, side, sourceSeconds)
+    if (targetMeasure !== null) store.setMeasureLoopBound(side, targetMeasure)
+    return
   }
-  const beat = side === 'start' ? region.startBeat : region.endBeat
-  return `${name} · Beat ${formatRational(beat)}`
+  store.setFreeLoopBoundFromSource(side, sourceSeconds)
+}
+
+function loopHandleLabel(side: LoopMarkerSide): string {
+  return formatLoopHandleLabel(side, store.loopRegion, store.measureLoopRange)
 }
 
 function loopHandleAriaLabel(side: LoopMarkerSide): string {
-  const base = loopHandleLabel(side)
-  return `${base}. Drag or use Left and Right arrows to adjust the Loop Region ${side}.`
+  return formatLoopHandleAriaLabel(side, store.loopRegion, store.measureLoopRange)
 }
 
 function sourceSecondsAtClientX(clientX: number): number | null {
@@ -194,16 +175,9 @@ function sourceSecondsAtClientX(clientX: number): number | null {
   return ratio * duration.value
 }
 
-function applyHandleSourcePosition(side: LoopMarkerSide, sourceSeconds: number): void {
-  if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
-    store.setMeasureLoopBound(side, nearestMeasureIndex(sourceSeconds))
-    return
-  }
-  store.setFreeLoopBoundFromSource(side, sourceSeconds)
-}
-
 function stopLoopHandleDrag(): void {
   dragPointerId = null
+  dragHandleSide = null
   if (typeof window === 'undefined') return
   window.removeEventListener('pointermove', handleLoopDragMove)
   window.removeEventListener('pointerup', handleLoopDragEnd)
@@ -212,11 +186,11 @@ function stopLoopHandleDrag(): void {
 
 function handleLoopDragMove(event: PointerEvent): void {
   if (dragPointerId === null || event.pointerId !== dragPointerId) return
-  const side = store.selectedLoopMarker
+  const side = dragHandleSide
   if (!side) return
   const sourceSeconds = sourceSecondsAtClientX(event.clientX)
   if (sourceSeconds === null) return
-  applyHandleSourcePosition(side, sourceSeconds)
+  applyLoopHandlePosition(side, sourceSeconds)
 }
 
 function handleLoopDragEnd(event: PointerEvent): void {
@@ -231,36 +205,28 @@ function handleLoopPointerDown(side: LoopMarkerSide, event: PointerEvent): void 
   store.setSelectedLoopMarker(side)
   if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
   dragPointerId = event.pointerId
+  dragHandleSide = side
   window.addEventListener('pointermove', handleLoopDragMove)
   window.addEventListener('pointerup', handleLoopDragEnd)
   window.addEventListener('pointercancel', handleLoopDragEnd)
 }
 
-function nudgeLoopHandleByKeyboard(side: LoopMarkerSide, direction: number, event: KeyboardEvent): void {
+function nudgeLoopHandleByKeyboard(side: LoopMarkerSide, direction: -1 | 1, event: KeyboardEvent): void {
   if (store.loopRegion?.mode === LOOP_MODES.MEASURE) {
-    const range = store.measureLoopRange
-    if (!range) return
-    const currentIndex = side === 'start' ? range.startMeasureIndex : range.endMeasureIndex
-    const position = measuresPositionForIndex(currentIndex)
-    const nextPosition = Math.min(
-      props.project.importedTab.measures.length - 1,
-      Math.max(0, position + direction),
+    const nextIndex = measureLoopBoundStepIndex(
+      props.project.importedTab.measures,
+      store.measureLoopRange,
+      side,
+      direction,
     )
-    const target = props.project.importedTab.measures[nextPosition]
-    if (target) store.setMeasureLoopBound(side, target.index)
+    if (nextIndex !== null) store.setMeasureLoopBound(side, nextIndex)
     return
   }
-  const step = event.altKey
-    ? 1 / LOOP_UI_TICKS_PER_BEAT
-    : event.shiftKey
-      ? 1
-      : FREE_LOOP_KEY_NUDGE_BEATS
+  const step = loopFreeKeyNudgeStepBeats({
+    isAltKey: event.altKey,
+    isShiftKey: event.shiftKey,
+  })
   store.nudgeFreeLoopBound(side, direction * step)
-}
-
-function measuresPositionForIndex(measureIndex: number): number {
-  const found = props.project.importedTab.measures.findIndex((item) => item.index === measureIndex)
-  return found >= 0 ? found : 0
 }
 
 function handleLoopHandleKeydown(side: LoopMarkerSide, event: KeyboardEvent): void {

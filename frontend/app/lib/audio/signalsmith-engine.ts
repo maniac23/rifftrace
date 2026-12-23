@@ -10,8 +10,8 @@ import {
   type StretchSegmentState,
 } from './safe-stretch-scheduler'
 import { StretchTimeTracker } from './stretch-time-tracker'
+import { wrapSourceTime, LOOP_MIN_SOURCE_SPAN_SECONDS } from '~/lib/loop-source-time'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
-import { wrapSourceTime } from '~/lib/practice-loop'
 import {
   assertPositivePlaybackSpeed,
   closeAudioContextSafely,
@@ -39,7 +39,6 @@ export {
 export const STRETCH_UPDATE_INTERVAL_SECONDS = 0.02
 export const STRETCH_PUMP_INTERVAL_MS = 10
 const STRETCH_INPUT_LATENCY_RATIO = 0.5
-const LOOP_REGION_MIN_SPAN_SECONDS = 0.0001
 
 export type SignalsmithEngineOptions = AudioEngineOptions
 
@@ -214,6 +213,15 @@ export async function createSignalsmithEngine(
     })
   }
 
+  const readSourceTime = (): number => {
+    if (isDisposed || !isPlaying) return frozenPosition
+    const tracked = tracker.getAudibleSourceTime(context.currentTime)
+    const position = Number.isFinite(tracked)
+      ? tracked
+      : projectedSourceTime(activeState, context.currentTime)
+    return withLoopWrap(position)
+  }
+
   const engine: PracticeTransportEngine = {
     mode: 'default',
     waveformPeaks: Array.from(peaks),
@@ -272,7 +280,9 @@ export async function createSignalsmithEngine(
       isPlaying = false
     },
     async seek(positionSeconds: number): Promise<void> {
-      const position = isPlaying ? withLoopWrap(Math.max(0, positionSeconds)) : Math.max(0, positionSeconds)
+      // Seeks always land on the exact requested Source Time; callers clear native loop
+      // bounds first when moving outside the loop so worklet loop fields cannot fold it.
+      const position = Math.max(0, positionSeconds)
       const handle = isPlaying
         ? scheduler.enqueue({ input: position, rate: playbackRate, ...loopScheduleFields() })
         : scheduler.enqueue({ active: false, input: position, rate: playbackRate, ...loopScheduleFields() })
@@ -296,7 +306,8 @@ export async function createSignalsmithEngine(
     },
     async setLoopRegion(region: { startSeconds: number; endSeconds: number } | null): Promise<void> {
       if (isDisposed) return
-      const nextRegion = region && region.endSeconds - region.startSeconds > LOOP_REGION_MIN_SPAN_SECONDS
+      const currentAudiblePosition = isPlaying ? readSourceTime() : 0
+      const nextRegion = region && region.endSeconds - region.startSeconds >= LOOP_MIN_SOURCE_SPAN_SECONDS
         ? { startSeconds: region.startSeconds, endSeconds: region.endSeconds }
         : null
       loopRegion = nextRegion
@@ -307,21 +318,23 @@ export async function createSignalsmithEngine(
         }
         return
       }
-      const handle = scheduler.enqueue({ ...loopScheduleFields() })
+      // Explicitly anchor at the audible position so span edits after wraps never inherit
+      // main-thread unwrapped drift or offset the tracker from worklet reports.
+      const anchoredInput = nextRegion
+        ? wrapSourceTime(currentAudiblePosition, nextRegion.startSeconds, nextRegion.endSeconds)
+        : currentAudiblePosition
+      const handle = scheduler.enqueue({
+        input: anchoredInput,
+        rate: playbackRate,
+        ...loopScheduleFields(),
+      })
       const state = await handle.committed
       if (isDisposed) return
       activeState = state
-      frozenPosition = withLoopWrap(frozenPosition)
+      frozenPosition = anchoredInput
       tracker.setSegment(state)
     },
-    getSourceTime(): number {
-      if (isDisposed || !isPlaying) return frozenPosition
-      const tracked = tracker.getAudibleSourceTime(context.currentTime)
-      const position = Number.isFinite(tracked)
-        ? tracked
-        : projectedSourceTime(activeState, context.currentTime)
-      return withLoopWrap(position)
-    },
+    getSourceTime: readSourceTime,
     setErrorHandler(handler: (error: unknown) => void): void {
       errorHandler = handler
     },

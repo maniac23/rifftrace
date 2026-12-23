@@ -452,5 +452,48 @@ describe('createSignalsmithEngine', () => {
       })
       engine.dispose()
     })
+
+    it('seeks to the exact requested input after native loop bounds are cleared while playing', async () => {
+      const engine = await createEngine()
+      const context = FakeAudioContext.instances[0]!
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 6 })
+      await engine.start(4.5)
+
+      context.currentTime = 0.5
+      await engine.setLoopRegion?.(null)
+      context.currentTime = 0.55
+      await engine.seek(14)
+
+      const last = node.scheduled.at(-1)!
+      expect(last.input).toBe(14)
+      expect(last).toMatchObject({ loopStart: 0, loopEnd: 0 })
+      expect(engine.getSourceTime()).toBeCloseTo(14, 6)
+      engine.dispose()
+    })
+
+    it('anchors live loop span edits at the current audible wrapped position after wraps', async () => {
+      const engine = await createEngine()
+      const context = FakeAudioContext.instances[0]!
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 6 })
+      await engine.start(4.5)
+
+      // Many loop spans after start: worklet wraps modulo 2s while main-thread input would read ~19s.
+      context.currentTime = 14.5
+      const audibleBefore = engine.getSourceTime()
+      expect(audibleBefore).toBeGreaterThanOrEqual(4)
+      expect(audibleBefore).toBeLessThan(6)
+
+      context.currentTime = 14.55
+      const expectedAnchor = engine.getSourceTime()
+      await engine.setLoopRegion?.({ startSeconds: 4, endSeconds: 5.6 })
+
+      const last = node.scheduled.at(-1)!
+      expect(typeof last.input).toBe('number')
+      expect(last.input as number).toBeCloseTo(expectedAnchor, 5)
+      expect(last).toMatchObject({ loopStart: 4, loopEnd: 5.6 })
+      expect(engine.getSourceTime()).toBeGreaterThanOrEqual(4)
+      expect(engine.getSourceTime()).toBeLessThan(5.6)
+      engine.dispose()
+    })
   })
 })

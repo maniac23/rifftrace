@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { Info, Repeat, Trash2 } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { formatRational } from '~/lib/practice'
 import type { PracticeProject } from '~/lib/practice-schemas'
 import { rationalToNumber } from '~/lib/practice-rational'
 import {
   LOOP_MODES,
+  type LoopMarkerSide,
   type LoopMode,
 } from '~/lib/practice-loop'
 import { formatStudioSourceClock, type StudioSelection } from '~/lib/studio-timeline'
@@ -18,10 +19,14 @@ const props = defineProps<{
 
 const DECIMAL_PLACES = 9
 const HIGHEST_DECIMAL_PLACES = 10 ** DECIMAL_PLACES
+const END_BOUND_DATA_VALUE = 'end'
+const FIRST_OPTION_OFFSET = 0
+const HOME_KEY = 'Home'
+const END_KEY = 'End'
 
 const store = usePracticeStore()
-const startDraft = ref<string | number>('')
-const endDraft = ref<string | number>('')
+const startDraft = ref('')
+const endDraft = ref('')
 
 const measures = computed(() => props.project.importedTab.measures)
 const currentMode = computed<LoopMode>(() => store.loopRegion?.mode ?? LOOP_MODES.MEASURE)
@@ -69,6 +74,29 @@ function chooseMode(mode: LoopMode): void {
   })
 }
 
+function handleModeOptionKeydown(event: KeyboardEvent, index: number): void {
+  const optionCount = modeOptions.length
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+    nextIndex = (index + 1) % optionCount
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+    nextIndex = (index - 1 + optionCount) % optionCount
+  } else if (event.key === HOME_KEY) {
+    nextIndex = FIRST_OPTION_OFFSET
+  } else if (event.key === END_KEY) {
+    nextIndex = optionCount - 1
+  }
+  if (nextIndex === null) return
+  event.preventDefault()
+  const nextOption = modeOptions[nextIndex]
+  if (!nextOption) return
+  chooseMode(nextOption.value)
+  const group = (event.currentTarget as HTMLElement).parentElement
+  void nextTick(() => {
+    group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[nextIndex]?.focus()
+  })
+}
+
 function handleMeasureStartChange(event: Event): void {
   const value = Number((event.target as HTMLSelectElement).value)
   const end = store.measureLoopRange?.endMeasureIndex ?? value
@@ -81,8 +109,8 @@ function handleMeasureEndChange(event: Event): void {
   store.setLoopMeasureRange(Math.min(start, value), value)
 }
 
-function commitFreeDraft(bound: 'start' | 'end'): void {
-  const raw = String(bound === 'start' ? startDraft.value : endDraft.value).trim()
+function commitFreeDraft(bound: LoopMarkerSide): void {
+  const raw = (bound === 'start' ? startDraft.value : endDraft.value).trim()
   if (raw === '') {
     startDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.startBeat) : ''
     endDraft.value = store.loopRegion ? decimalForBeat(store.loopRegion.endBeat) : ''
@@ -96,7 +124,19 @@ function commitFreeDraft(bound: 'start' | 'end'): void {
 function handleFreeDraftKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter') return
   event.preventDefault()
-  commitFreeDraft((event.currentTarget as HTMLInputElement).dataset.bound === 'end' ? 'end' : 'start')
+  const bound = (event.currentTarget as HTMLInputElement).dataset.bound === END_BOUND_DATA_VALUE
+    ? 'end'
+    : 'start'
+  commitFreeDraft(bound)
+}
+
+function handleScorePick(side: LoopMarkerSide): void {
+  const isStartingPick = store.loopScorePickTarget !== side
+  store.startLoopScorePick(side, {
+    measureIndex: props.selection.measureIndex,
+    scoreBeat: props.selection.scoreBeat,
+  })
+  if (isStartingPick) store.setActiveTransportPopover(null)
 }
 </script>
 
@@ -137,24 +177,26 @@ function handleFreeDraftKeydown(event: KeyboardEvent): void {
         data-testid="studio-loop-mode-group"
       >
         <button
-          v-for="option in modeOptions"
+          v-for="(option, index) in modeOptions"
           :key="option.value"
           type="button"
           role="radio"
           :aria-checked="currentMode === option.value"
+          :tabindex="currentMode === option.value ? 0 : -1"
           :data-testid="`studio-loop-mode-${option.value}`"
           class="h-7 cursor-pointer rounded-[var(--rt-radius-sm)] text-xs font-medium transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           :class="currentMode === option.value
             ? 'bg-surface-overlay text-text-primary shadow-sm'
             : 'text-text-muted hover:text-text-primary'"
           @click="chooseMode(option.value)"
+          @keydown="handleModeOptionKeydown($event, index)"
         >
           {{ option.label }}
         </button>
       </div>
     </div>
 
-    <div v-if="currentMode === 'measure'" class="flex flex-col gap-2" data-testid="studio-loop-measure-fields">
+    <div v-if="currentMode === LOOP_MODES.MEASURE" class="flex flex-col gap-2" data-testid="studio-loop-measure-fields">
       <div class="grid grid-cols-2 gap-2">
         <div>
           <label for="studio-loop-measure-start" :class="labelClass">Start Measure</label>
@@ -199,36 +241,30 @@ function handleFreeDraftKeydown(event: KeyboardEvent): void {
 
     <div v-else class="flex flex-col gap-2" data-testid="studio-loop-free-fields">
       <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label for="studio-loop-free-start" :class="labelClass">Start Beat</label>
-          <input
-            id="studio-loop-free-start"
-            v-model="startDraft"
-            type="number"
-            step="any"
-            data-bound="start"
-            :class="inputClass"
-            class="rt-numeric mt-1"
-            data-testid="studio-loop-free-start"
-            @change="commitFreeDraft('start')"
-            @keydown="handleFreeDraftKeydown"
-          >
-        </div>
-        <div>
-          <label for="studio-loop-free-end" :class="labelClass">End Beat</label>
-          <input
-            id="studio-loop-free-end"
-            v-model="endDraft"
-            type="number"
-            step="any"
-            data-bound="end"
-            :class="inputClass"
-            class="rt-numeric mt-1"
-            data-testid="studio-loop-free-end"
-            @change="commitFreeDraft('end')"
-            @keydown="handleFreeDraftKeydown"
-          >
-        </div>
+        <NumberField
+          id="studio-loop-free-start"
+          label="Start Beat"
+          input-mode="decimal"
+          step="any"
+          :model-value="startDraft"
+          data-bound="start"
+          data-testid="studio-loop-free-start"
+          @update:model-value="startDraft = $event"
+          @change="commitFreeDraft('start')"
+          @keydown="handleFreeDraftKeydown"
+        />
+        <NumberField
+          id="studio-loop-free-end"
+          label="End Beat"
+          input-mode="decimal"
+          step="any"
+          :model-value="endDraft"
+          data-bound="end"
+          data-testid="studio-loop-free-end"
+          @update:model-value="endDraft = $event"
+          @change="commitFreeDraft('end')"
+          @keydown="handleFreeDraftKeydown"
+        />
       </div>
       <div class="grid grid-cols-2 gap-2">
         <Button
@@ -246,6 +282,26 @@ function handleFreeDraftKeydown(event: KeyboardEvent): void {
           @click="store.setFreeLoopBoundFromSource('end', selection.sourceSeconds)"
         >
           End at playhead
+        </Button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          :pressed="store.loopScorePickTarget === 'start'"
+          data-testid="studio-loop-pick-start-on-score"
+          @click="handleScorePick('start')"
+        >
+          Pick Start on score
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          :pressed="store.loopScorePickTarget === 'end'"
+          data-testid="studio-loop-pick-end-on-score"
+          @click="handleScorePick('end')"
+        >
+          Pick End on score
         </Button>
       </div>
       <p v-if="store.loopRegion" class="rt-numeric text-[11px] text-text-muted" data-testid="studio-loop-exact-bounds">
@@ -302,7 +358,6 @@ function handleFreeDraftKeydown(event: KeyboardEvent): void {
     <p
       v-if="store.loopNotice"
       class="flex items-start gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 py-1.5 text-[11px] text-text-primary"
-      role="status"
       data-testid="studio-loop-popover-notice"
     >
       <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
