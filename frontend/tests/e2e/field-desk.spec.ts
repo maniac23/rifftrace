@@ -666,6 +666,7 @@ test('renders Field Desk Studio hardware popovers, replace dialogs, inspector dr
   const lightSurfaceRaised = cssHexToRgb(lightTokens.surfaceRaised)
   const lightSurfaceDefault = cssHexToRgb(lightTokens.surfaceDefault)
   const lightBorderDefault = cssHexToRgb(lightTokens.borderDefault)
+  const replaceDialog = page.getByTestId('replace-dialog')
 
   const readPopoverStyle = (popover: Locator) =>
     popover.evaluate((element) => {
@@ -779,7 +780,40 @@ test('renders Field Desk Studio hardware popovers, replace dialogs, inspector dr
   await page.emulateMedia({ reducedMotion: 'no-preference' })
 
   await page.setViewportSize({ width: 1280, height: 800 })
-  const replaceDialog = page.getByTestId('replace-dialog')
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'off'
+  })
+  await inspectorToggle.click()
+  await expect(page.getByTestId('studio-inspector')).toBeVisible()
+  const motionOffDockDuration = await page
+    .getByTestId('studio-inspector-dock')
+    .evaluate((element) => getComputedStyle(element).transitionDuration)
+  expect(parseCssTimeToMs(motionOffDockDuration)).toBeLessThanOrEqual(0.01)
+  await page.getByRole('button', { name: 'Close Inspector' }).click()
+  await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
+  await page.getByTestId('studio-replace-audio').click()
+  await expect(replaceDialog).toBeVisible()
+  const motionOffCardDuration = await page
+    .locator('label.rt-replace-card', { has: page.getByTestId('replace-audio-input') })
+    .evaluate((element) => getComputedStyle(element).transitionDuration)
+  expect(parseCssTimeToMs(motionOffCardDuration)).toBeLessThanOrEqual(0.01)
+  await page.getByTestId('replace-cancel-button').click()
+  await expect(replaceDialog).toHaveCount(0)
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.motion
+  })
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await inspectorToggle.click()
+  await expect(page.getByTestId('studio-inspector')).toBeVisible()
+  const reducedMotionDockDuration = await page
+    .getByTestId('studio-inspector-dock')
+    .evaluate((element) => getComputedStyle(element).transitionDuration)
+  expect(parseCssTimeToMs(reducedMotionDockDuration)).toBeLessThanOrEqual(0.01)
+  await page.getByRole('button', { name: 'Close Inspector' }).click()
+  await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
   await page.getByTestId('studio-replace-audio').click()
   await expect(replaceDialog).toBeVisible()
   const audioDialogChrome = await replaceDialog.evaluate((element) => {
@@ -866,7 +900,9 @@ test('renders Field Desk Studio hardware popovers, replace dialogs, inspector dr
     backgroundColor: lightSurfaceDefault,
     borderRadius: '5px',
   })
-  await expect(gpPreview.locator('.rt-replace-confirm')).toHaveCSS('display', 'flex')
+  const confirmLabel = gpPreview.locator('.rt-replace-confirm')
+  await expect(confirmLabel).toHaveCSS('display', 'flex')
+  await expect(confirmLabel).toHaveCSS('min-height', '24px')
   await page.getByTestId('replace-cancel-button').click()
   await expect(replaceDialog).toHaveCount(0)
 
@@ -917,4 +953,40 @@ test('renders Field Desk Studio hardware popovers, replace dialogs, inspector dr
   ).toHaveCSS('background-color', darkSurfaceDefault)
   await page.getByTestId('replace-cancel-button').click()
   await expect(replaceDialog).toHaveCount(0)
+
+  const darkHardware = cssHexToRgb(darkTokens.hardware)
+  const darkOnHardware = cssHexToRgb(darkTokens.textOnHardware)
+  const darkBorderHardware = cssHexToRgb(darkTokens.borderHardware)
+  await page.getByTestId('studio-eq-trigger').click()
+  const darkPopover = page.getByRole('dialog', { name: 'Pocket EQ' })
+  await expect(darkPopover).toBeVisible()
+  expect(await readPopoverStyle(darkPopover)).toEqual({
+    backgroundColor: darkHardware,
+    color: darkOnHardware,
+    borderColor: darkBorderHardware,
+    borderRadius: '5px',
+  })
+  await page.keyboard.press('Escape')
+  await expect(darkPopover).toHaveCount(0)
+  await expect(page.getByTestId('studio-eq-trigger')).toBeFocused()
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  const darkDrawer = page.getByTestId('studio-inspector-drawer')
+  await expect(darkDrawer).toBeVisible()
+  const darkDrawerStyle = await darkDrawer.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      color: style.color,
+      borderLeftColor: style.borderLeftColor,
+    }
+  })
+  expect(darkDrawerStyle).toEqual({
+    backgroundColor: darkHardware,
+    color: darkOnHardware,
+    borderLeftColor: darkBorderHardware,
+  })
+  await page.keyboard.press('Escape')
+  await expect(darkDrawer).toHaveCount(0)
+  await expect(page.getByTestId('studio-inspector-toggle')).toBeFocused()
 })

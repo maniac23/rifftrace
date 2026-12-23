@@ -445,7 +445,7 @@ async function commit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="rt-dialog-frame rt-dialog-surface rt-replace-dialog w-[min(calc(100vw-2rem),760px)]"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),760px)]"
         data-testid="replace-dialog"
       >
         <div class="rt-dialog-header">
@@ -486,7 +486,7 @@ async function commit(): Promise<void> {
               <input
                 type="file"
                 :accept="PRACTICE_AUDIO_ACCEPT"
-                class="rt-replace-file-input text-xs text-text-secondary"
+                class="rt-replace-file-input"
                 data-testid="replace-audio-input"
                 @change="handleAudioChange"
               >
@@ -555,7 +555,7 @@ async function commit(): Promise<void> {
                 <input
                   type="file"
                   :accept="PRACTICE_TAB_ACCEPT"
-                  class="rt-replace-file-input text-xs text-text-secondary"
+                  class="rt-replace-file-input"
                   data-testid="replace-tab-input"
                   @change="handleTabChange"
                 >
@@ -712,7 +712,6 @@ async function commit(): Promise<void> {
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
-                  class="mt-0.5"
                   data-testid="replace-confirm-gp-review"
                 >
                 <span>
@@ -825,15 +824,15 @@ async function commit(): Promise<void> {
 
               <div class="rt-replace-table-wrap mt-3 max-h-64 overflow-y-auto">
                 <table class="rt-replace-table w-full border-collapse text-left text-small">
-                  <thead class="sticky top-0 text-text-muted">
+                  <thead class="sticky top-0">
                     <tr>
-                      <th class="px-2 py-1.5 font-medium">Exclude</th>
-                      <th class="px-2 py-1.5 font-medium">Pitch</th>
-                      <th class="px-2 py-1.5 font-medium">Start beat</th>
-                      <th class="px-2 py-1.5 font-medium">Duration</th>
-                      <th class="px-2 py-1.5 font-medium">Velocity</th>
-                      <th class="px-2 py-1.5 font-medium">Position</th>
-                      <th class="px-2 py-1.5 font-medium">Status</th>
+                      <th>Exclude</th>
+                      <th>Pitch</th>
+                      <th>Start beat</th>
+                      <th>Duration</th>
+                      <th>Velocity</th>
+                      <th>Position</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -848,7 +847,7 @@ async function commit(): Promise<void> {
                         <label class="flex min-h-6 min-w-6 cursor-pointer items-center justify-center">
                           <input
                             type="checkbox"
-                            class="h-4 w-4 cursor-pointer"
+                            class="cursor-pointer"
                             :checked="note.excluded"
                             :aria-label="`Exclude note ${midiToNoteName(note.pitch)}`"
                             :data-testid="`replace-exclude-${note.id}`"
@@ -880,7 +879,6 @@ async function commit(): Promise<void> {
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
-                  class="mt-0.5"
                   data-testid="replace-confirm-mapping"
                 >
                 <span>
@@ -956,11 +954,6 @@ async function commit(): Promise<void> {
 </template>
 
 <style scoped>
-.rt-replace-dialog {
-  background: var(--rt-surface-overlay);
-  border-color: var(--rt-border-default);
-}
-
 .rt-replace-card {
   padding: 12px;
   border: 1px solid var(--rt-border-default);
@@ -981,17 +974,17 @@ label.rt-replace-card:hover {
 }
 
 label.rt-replace-card:focus-within {
-  border-color: var(--rt-accent);
-  box-shadow: 0 0 0 1px var(--rt-accent);
+  border-color: var(--rt-focus);
+  box-shadow: 0 0 0 1px var(--rt-focus);
 }
 
-.rt-replace-dialog :deep(.rt-replace-file-input) {
+.rt-replace-file-input {
   padding: 0;
   color: var(--rt-text-secondary);
   font-size: var(--rt-text-small);
 }
 
-.rt-replace-dialog :deep(.rt-replace-file-input)::file-selector-button {
+.rt-replace-file-input::file-selector-button {
   margin-right: 8px;
   padding: 5px 9px;
   border: 1px solid var(--rt-border-default);
@@ -1004,7 +997,7 @@ label.rt-replace-card:focus-within {
   transition: border-color var(--rt-motion-fast) ease, background var(--rt-motion-fast) ease;
 }
 
-.rt-replace-dialog :deep(.rt-replace-file-input)::file-selector-button:hover {
+.rt-replace-file-input::file-selector-button:hover {
   border-color: var(--rt-accent);
 }
 
@@ -1027,6 +1020,7 @@ label.rt-replace-card:focus-within {
 .rt-replace-confirm {
   display: flex;
   align-items: flex-start;
+  min-height: 24px;
   gap: 8px;
   cursor: pointer;
 }
@@ -1057,6 +1051,7 @@ label.rt-replace-card:focus-within {
 .rt-replace-table th {
   padding: 6px 8px;
   border-bottom: 1px solid var(--rt-border-default);
+  color: var(--rt-text-muted);
   font-family: var(--rt-font-mono);
   font-size: var(--rt-text-micro);
   font-weight: 600;
@@ -1070,6 +1065,6 @@ label.rt-replace-card:focus-within {
 }
 
 .rt-replace-table__row[data-note-unmapped='true'] {
-  background: var(--rt-flag-out-subtle);
+  background: var(--rt-surface-raised);
 }
 </style>
