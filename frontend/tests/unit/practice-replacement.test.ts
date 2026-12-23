@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PracticeMeasure, PracticeProject, PracticeTempoMapEntry } from '~/lib/practice-schemas'
 import { practiceProjectSchema } from '~/lib/practice-schemas'
-import { replacementPreservesAlignment } from '~/lib/practice-replacement'
+import { replacementPreservesAlignment, type TabGridCandidate } from '~/lib/practice-replacement'
 
 const r = (numerator: number, denominator = 1) => ({ numerator, denominator })
 
@@ -99,7 +99,7 @@ function makeProject(overrides: Partial<PracticeProject> = {}): PracticeProject 
 describe('replacementPreservesAlignment', () => {
   it('preserves alignment when unrolled measure grid and written tempo map match with equivalent rationals', () => {
     const project = makeProject()
-    const candidate = {
+    const candidate: TabGridCandidate = {
       measures: [
         {
           index: 0,

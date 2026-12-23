@@ -14,6 +14,9 @@ fi
 echo "==> Design contract"
 "$ROOT/scripts/check-design-contract"
 
+echo "==> E2E helper contract"
+"$ROOT/scripts/check-e2e-helpers"
+
 echo "==> Backend"
 (
   cd "$ROOT/backend"

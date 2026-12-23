@@ -229,6 +229,82 @@ const iconTokenSize = {
   },
 }
 
+const POINTER_TARGET_MIN_PX = 24
+const TAILWIND_SPACING_PX = 4
+const RANGE_INPUT_HEIGHT_PATTERN =
+  /\b(?:min-)?h-(?:(\d+(?:\.\d+)?)|\[(\d+(?:\.\d+)?)px\])\b/g
+
+function getStaticClassText(node) {
+  for (const attribute of node.startTag.attributes) {
+    if (attribute.type !== 'VAttribute' || !attribute.value) continue
+    if (attribute.key.type === 'VIdentifier' && attribute.key.name === 'class') {
+      if (attribute.value.type === 'VLiteral') return attribute.value.value
+    }
+    if (
+      attribute.key.type === 'VDirectiveKey'
+      && attribute.key.directive === 'bind'
+      && attribute.key.argument?.type === 'VIdentifier'
+      && attribute.key.argument.name === 'class'
+      && attribute.value.type === 'VExpressionContainer'
+      && attribute.value.expression?.type === 'Literal'
+      && typeof attribute.value.expression.value === 'string'
+    ) {
+      return attribute.value.expression.value
+    }
+  }
+  return null
+}
+
+function hasPointerTargetHeight(classText) {
+  let hasTargetHeight = false
+  RANGE_INPUT_HEIGHT_PATTERN.lastIndex = 0
+  let match = RANGE_INPUT_HEIGHT_PATTERN.exec(classText)
+  while (match) {
+    const spacing = match[1] ? Number(match[1]) * TAILWIND_SPACING_PX : Number(match[2])
+    if (spacing >= POINTER_TARGET_MIN_PX) {
+      hasTargetHeight = true
+      break
+    }
+    match = RANGE_INPUT_HEIGHT_PATTERN.exec(classText)
+  }
+  return hasTargetHeight
+}
+
+const pointerTargetSize = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Require native range inputs to expose at least a 24px pointer target.',
+    },
+    messages: {
+      target:
+        'Range inputs must have a pointer target of at least 24px (for example h-6 or min-h-6).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const services = context.sourceCode.parserServices
+    if (!services?.defineTemplateBodyVisitor) return {}
+    return services.defineTemplateBodyVisitor({
+      VElement(node) {
+        if (node.rawName !== 'input') return
+        const isRange = node.startTag.attributes.some(
+          (attribute) =>
+            attribute.type === 'VAttribute'
+            && attribute.key.type === 'VIdentifier'
+            && attribute.key.name === 'type'
+            && attribute.value?.type === 'VLiteral'
+            && attribute.value.value === 'range',
+        )
+        if (!isRange) return
+        const classText = getStaticClassText(node)
+        if (classText && hasPointerTargetHeight(classText)) return
+        context.report({ node, messageId: 'target' })
+      },
+    })
+  },
+}
+
 const RAW_HEX_COLOR_PATTERN = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/g
 const FOCUS_OUTLINE_SUPPRESSION_PATTERN =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*focus(?:-visible)?:outline-none\b/g
@@ -394,6 +470,7 @@ export default withNuxt(
           'no-focus-outline-suppression': noFocusOutlineSuppression,
           'no-magic-numbers': noMagicNumbers,
           'no-raw-palette': noRawPalette,
+          'pointer-target-size': pointerTargetSize,
         },
       },
     },
@@ -403,6 +480,7 @@ export default withNuxt(
       'local/no-flag-token-misuse': 'error',
       'local/no-focus-outline-suppression': 'error',
       'local/no-raw-palette': 'error',
+      'local/pointer-target-size': 'error',
     },
   },
   {

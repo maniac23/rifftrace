@@ -355,6 +355,7 @@ describe('practice loop bounds and Sync Map resolution', () => {
       ]
       const project = makeProject({ measures })
       const region = createMeasureLoopRegion(measures, 2, 2)
+      if (!region) throw new Error('Expected a Measure loop region.')
 
       expect(preRollStartBeatForLoop(project, region.startBeat)).toEqual(r(4))
       const resolution = resolveLoopBounds(project, region, project.sourceAudio.durationSec)

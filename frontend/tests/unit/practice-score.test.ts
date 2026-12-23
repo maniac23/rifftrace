@@ -208,7 +208,7 @@ describe('studio score generation', () => {
     expect(firstNote.isLetRing).toBe(true)
     expect(firstNote.isHammerPullOrigin).toBe(true)
     expect(firstNote.slideOutType).toBe(2)
-    expect(firstNote.bendPoints.length).toBeGreaterThanOrEqual(2)
+    expect(firstNote.bendPoints?.length).toBeGreaterThanOrEqual(2)
     expect(firstNote.vibrato).toBe(1)
     expect(firstNote.accentuated).toBe(1)
     expect(firstNote.harmonicType).toBe(1)

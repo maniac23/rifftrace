@@ -46,8 +46,6 @@ const bands: EqBandDefinition[] = [
   },
 ]
 
-const sliderClass =
-  'h-6 w-full cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 const labelClass = 'text-[11px] font-medium text-text-secondary'
 const valueClass = 'rt-numeric text-[11px] text-text-primary'
 
@@ -107,7 +105,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
         :step="band.range.step"
         :value="store.pocketEq[band.field]"
         :aria-valuetext="band.format(store.pocketEq[band.field])"
-        :class="sliderClass"
+        class="h-6 w-full cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         :data-testid="band.id"
         @input="handleBandInput(band, $event)"
       >

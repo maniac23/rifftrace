@@ -413,7 +413,12 @@ describe('studio Undo History', () => {
     await store.changeTimeSignature({ numerator: 3, denominator: 4 })
     await store.changeQuantization({ enabled: false, grid: '1/8' })
     await store.quantizeProject({ enabled: true, grid: '1/16' })
-    await store.updateAnalysisSettings({ lowConfidenceThreshold: 0.7 })
+    await store.updateAnalysisSettings({
+      onsetThreshold: 0.5,
+      frameThreshold: 0.3,
+      minimumNoteLengthMs: 125,
+      lowConfidenceThreshold: 0.7,
+    })
     await store.rerunAnalysis()
 
     expect(store.undoStack).toHaveLength(8)

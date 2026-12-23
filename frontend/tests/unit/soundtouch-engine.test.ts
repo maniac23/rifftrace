@@ -85,12 +85,17 @@ class FakeBufferSource extends FakeNode {
   buffer: unknown = null
   playbackRate = {
     value: 0,
-    setValueAtTime: vi.fn((value: number) => {
-      this.value = value
-    }),
+    setValueAtTime: vi.fn(),
   }
   start = vi.fn()
   stop = vi.fn()
+
+  constructor() {
+    super()
+    this.playbackRate.setValueAtTime.mockImplementation((value: number) => {
+      this.playbackRate.value = value
+    })
+  }
 }
 
 class FakeAudioBuffer {

@@ -636,7 +636,7 @@ describe('projectToAlphaTex projection', () => {
       expect(beats.map((beat) => beat.duration)).toEqual([value, value, value])
       expect(beats.map((beat) => beat.tupletNumerator)).toEqual([3, 3, 3])
       expect(beats.map((beat) => beat.tupletDenominator)).toEqual([2, 2, 2])
-      expect(beats.every((beat) => beat.tupletGroup.isFull)).toBe(true)
+      expect(beats.every((beat) => beat.tupletGroup?.isFull === true)).toBe(true)
       expect(project.notes.map((note) => [note.startBeat, note.durationBeats])).toEqual(
         [0, 1, 2].map((index) => [index * noteBeats, noteBeats]),
       )

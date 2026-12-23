@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Reject spec-local e2e helpers that duplicate support.ts or another spec."""
+
+from __future__ import annotations
+
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+E2E_DIR = ROOT / "frontend" / "tests" / "e2e"
+SUPPORT_FILE = E2E_DIR / "support.ts"
+FUNCTION_PATTERN = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(")
+
+
+def top_level_functions(path: Path) -> set[str]:
+    names: set[str] = set()
+    for line in path.read_text().splitlines():
+        match = FUNCTION_PATTERN.match(line)
+        if match:
+            names.add(match.group(1))
+    return names
+
+
+def main() -> int:
+    support_exports = top_level_functions(SUPPORT_FILE)
+    definitions: dict[str, list[Path]] = defaultdict(list)
+    for spec in sorted(E2E_DIR.glob("*.spec.ts")):
+        for name in top_level_functions(spec):
+            definitions[name].append(spec)
+
+    errors: list[str] = []
+    for name, files in sorted(definitions.items()):
+        if name in support_exports:
+            for spec in files:
+                errors.append(
+                    f"{spec.relative_to(ROOT)} defines `{name}`, which is already exported by "
+                    f"{SUPPORT_FILE.relative_to(ROOT)}; import it from ./support instead."
+                )
+        elif len(files) > 1:
+            locations = ", ".join(str(path.relative_to(ROOT)) for path in files)
+            errors.append(
+                f"`{name}` is duplicated across specs ({locations}); move it to "
+                f"{SUPPORT_FILE.relative_to(ROOT)}."
+            )
+
+    if errors:
+        print("E2E helper contract failed:", file=sys.stderr)
+        for error in errors:
+            print(f"- {error}", file=sys.stderr)
+        return 1
+
+    print("E2E helper contract OK.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

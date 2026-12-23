@@ -15,8 +15,9 @@ import {
   updateProjectTuning,
 } from '../../app/lib/api'
 import { validateProjectTitle } from '../../app/lib/project'
+import type { Project } from '../../app/lib/schemas'
 
-const project = {
+const project: Project = {
   id: 'proj_1',
   title: 'Tight riff',
   createdAt: '2026-12-16T10:00:00.000Z',
@@ -238,7 +239,7 @@ describe('typed API client', () => {
 
   it('PATCHes manual tempo and time signature settings and returns the updated project', async () => {
     const manualTempo = { bpm: 96, source: 'manual', confidence: null }
-    const timeSignature = { numerator: 3, denominator: 4 }
+    const timeSignature: Project['timeSignature'] = { numerator: 3, denominator: 4 }
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(

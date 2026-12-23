@@ -24,3 +24,7 @@ Review-time judgement calls that are easier to state in prose than enforce mecha
 ## Live design contract sync
 
 - When implementing a component listed under Planned in `docs/design-system.md` §7 or changing Command Bar shell behavior, update §7 (move it to Implemented) and §5 current implementation status/responsive behavior in the same change. `scripts/check-design-contract` (run by `scripts/check`) enforces the mechanical slice: Command Bar components are named in §5, §7 Implemented entries have component files, §7 Planned entries do not, and every component file is accounted for as Implemented or retired.
+
+## Live repository map sync
+
+- Keep `docs/agents/repo-map.md` current in the same change: add, rename, or remove affected paths in the module lists, e2e spec list, and change-area pointers, and record new navigation seams or contract pointers. Reviewers check whether significant new, renamed, or retired files and seams are reflected; what counts as significant is a judgement call, so this stays review-time rather than a mechanical check.

@@ -246,7 +246,7 @@ describe('createSignalsmithEngine', () => {
     expect(buffers[0]).toBeInstanceOf(Float32Array)
     expect(buffers[0]!.length).toBe(128)
     expect(transfer).toEqual([buffers[0]!.buffer])
-    expect(engine.waveformPeaks.length).toBeGreaterThan(0)
+    expect(engine.waveformPeaks?.length ?? 0).toBeGreaterThan(0)
 
     expect(node.latency).toHaveBeenCalledOnce()
     expect(node.setUpdateInterval).toHaveBeenCalledWith(

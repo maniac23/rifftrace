@@ -14,7 +14,7 @@ Single-context: root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
 
 ### Repository map
 
-Key backend/frontend paths and e2e fixture locations: `docs/agents/repo-map.md`.
+Key backend/frontend paths and e2e fixture locations: `docs/agents/repo-map.md`. Update it in the same change whenever you add, rename, or retire a significant source/component/engine/test file, or introduce a new navigation seam or contract pointer.
 
 ### Verification
 

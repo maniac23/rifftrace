@@ -98,7 +98,7 @@ Rules:
 - Full keyboard operation with a visible, tokenized focus ring. Never suppress it with `focus:outline-none` or `focus-visible:outline-none`; `local/no-focus-outline-suppression` enforces this.
 - Every control has an accessible label.
 - Flags are never color-only: color + icon + label.
-- Pointer targets at least `24px`.
+- Pointer targets at least `24px`; native range inputs use at least `h-6` (`local/pointer-target-size` enforces range-input height).
 - Respect `prefers-reduced-motion`.
 - The DOM Note List / Inspector is the accessible equivalent for alphaTab and wavesurfer rendered content.
 
