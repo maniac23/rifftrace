@@ -394,3 +394,21 @@ export async function stopTestBackend({ backend, dataDir }: TestBackend): Promis
   await stopBackend(backend)
   rmSync(dataDir, { recursive: true, force: true })
 }
+
+export function trackProjectMutations(page: Page): string[] {
+  const mutations: string[] = []
+  page.on('request', (request) => {
+    const url = request.url()
+    if (!url.includes('/api/v2/')) return
+    const method = request.method()
+    if (method !== 'GET' && method !== 'HEAD') {
+      mutations.push(`${method} ${url}`)
+    }
+  })
+  return mutations
+}
+
+export async function expectStudioNotDirty(page: Page): Promise<void> {
+  // Alignment is clean; session-only transport controls never dirty Sync Map.
+  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
+}

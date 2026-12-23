@@ -92,9 +92,6 @@ export function formatPocketEqHighCut(value: number): string {
 }
 
 export interface PocketEqChain {
-  readonly lowCut: BiquadFilterNode
-  readonly midFocus: BiquadFilterNode
-  readonly highCut: BiquadFilterNode
   readonly settings: PocketEqSettings
   setInput(source: AudioNode | null): void
   setOutput(destination: AudioNode | null): void
@@ -166,9 +163,6 @@ export function createPocketEqChain(
   applySettings(settings)
 
   return {
-    lowCut,
-    midFocus,
-    highCut,
     get settings(): PocketEqSettings {
       return copyPocketEqSettings(settings)
     },

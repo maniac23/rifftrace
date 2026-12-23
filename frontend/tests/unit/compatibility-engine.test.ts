@@ -14,6 +14,7 @@ function makeEngine(
     stop: vi.fn(async () => undefined),
     seek: vi.fn(async () => undefined),
     setPlaybackSpeed: vi.fn(async () => undefined),
+    setPocketEq: vi.fn(async () => undefined),
     getSourceTime: vi.fn(() => 0),
     dispose: vi.fn(),
   }

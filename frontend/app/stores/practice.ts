@@ -400,20 +400,24 @@ export const usePracticeStore = defineStore('practice', () => {
     selectedLoopMarker.value = marker
   }
 
+  function updatePocketEq(patch: Partial<PocketEqSettings>): void {
+    pocketEq.value = { ...pocketEq.value, ...patch }
+  }
+
   function setPocketEqLowCut(value: number): void {
-    pocketEq.value = { ...pocketEq.value, lowCutHz: validatePocketEqLowCut(value) }
+    updatePocketEq({ lowCutHz: validatePocketEqLowCut(value) })
   }
 
   function setPocketEqMidGain(value: number): void {
-    pocketEq.value = { ...pocketEq.value, midGainDb: validatePocketEqMidGain(value) }
+    updatePocketEq({ midGainDb: validatePocketEqMidGain(value) })
   }
 
   function setPocketEqHighCut(value: number): void {
-    pocketEq.value = { ...pocketEq.value, highCutHz: validatePocketEqHighCut(value) }
+    updatePocketEq({ highCutHz: validatePocketEqHighCut(value) })
   }
 
   function setPocketEqBypassed(isBypassed: boolean): void {
-    pocketEq.value = { ...pocketEq.value, isBypassed }
+    updatePocketEq({ isBypassed })
   }
 
   function resetPocketEq(): void {

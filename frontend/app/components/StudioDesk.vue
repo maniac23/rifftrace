@@ -26,6 +26,7 @@ import {
   type PracticeTransportView,
 } from '~/lib/practice-transport'
 import { formatPlaybackSpeed, type PlaybackSpeed } from '~/lib/practice-speed'
+import { copyPocketEqSettings } from '~/lib/audio/pocket-eq'
 import { PROJECT_STATUS, usePracticeStore } from '~/stores/practice'
 import StudioSourceAudio from './StudioSourceAudio.vue'
 
@@ -178,7 +179,7 @@ watch(
     transport = controller
     transportView.value = controller.view
     previousLoopPhase = null
-    void controller.setPocketEq({ ...store.pocketEq })
+    void controller.setPocketEq(copyPocketEqSettings(store.pocketEq))
     void controller.setLoopPlayback(store.loopPlaybackConfig)
     void controller.initialize()
   },
@@ -206,7 +207,7 @@ watch(
 watch(
   () => store.pocketEq,
   (settings) => {
-    void transport?.setPocketEq({ ...settings })
+    void transport?.setPocketEq(copyPocketEqSettings(settings))
   },
   { deep: true },
 )

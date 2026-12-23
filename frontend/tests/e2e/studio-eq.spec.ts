@@ -1,11 +1,13 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import {
   deleteProjectFromLibrary,
+  expectStudioNotDirty,
   fetchPracticeProjectSnapshot,
   importMidiAndOpenStudioProject,
   openStudioProject,
   startTestBackend,
   stopTestBackend,
+  trackProjectMutations,
   type TestBackend,
 } from './support'
 
@@ -22,23 +24,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stopTestBackend(backend)
 })
-
-function trackProjectMutations(page: Page): string[] {
-  const mutations: string[] = []
-  page.on('request', (request) => {
-    const url = request.url()
-    if (!url.includes('/api/v2/')) return
-    const method = request.method()
-    if (method !== 'GET' && method !== 'HEAD') {
-      mutations.push(`${method} ${url}`)
-    }
-  })
-  return mutations
-}
-
-async function expectStudioNotDirty(page: Page): Promise<void> {
-  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
-}
 
 test('Pocket EQ popover shapes session-only practice audio, resets on bypass/reset and reopen, and is accessible', async ({
   page,

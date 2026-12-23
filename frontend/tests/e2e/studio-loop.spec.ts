@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   deleteProjectFromLibrary,
+  expectStudioNotDirty,
   expectStudioSourceConsistent,
   fetchPracticeProjectSnapshot,
   importMidiAndOpenStudioProject,
@@ -11,6 +12,7 @@ import {
   selectPlaybackSpeed,
   startTestBackend,
   stopTestBackend,
+  trackProjectMutations,
   type TestBackend,
 } from './support'
 
@@ -62,19 +64,6 @@ async function stopLoopLog(page: Page): Promise<LoopLogEntry[]> {
     win.__rifftraceLoopTimer = undefined
     return win.__rifftraceLoopLog
   })
-}
-
-function trackProjectMutations(page: Page): string[] {
-  const mutations: string[] = []
-  page.on('request', (request) => {
-    const url = request.url()
-    if (!url.includes('/api/v2/')) return
-    const method = request.method()
-    if (method !== 'GET' && method !== 'HEAD') {
-      mutations.push(`${method} ${url}`)
-    }
-  })
-  return mutations
 }
 
 test('Loop popover, Measure/Free modes, shared handles, single-open popovers, and reopen defaults are session-only', async ({
@@ -206,11 +195,6 @@ test('Loop popover, Measure/Free modes, shared handles, single-open popovers, an
   await page.getByTestId('back-to-library').click()
   await deleteProjectFromLibrary(page, projectName)
 })
-
-async function expectStudioNotDirty(page: Page): Promise<void> {
-  // Alignment is clean (loop/pre-roll/speed never dirty Sync Map or block leaving).
-  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Saved')
-}
 
 test('Measure loop plays one Pre-roll on entry, wraps repeatedly without replay, resumes, and honors speed and waveform seeks', async ({
   page,

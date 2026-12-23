@@ -10,21 +10,49 @@ import { usePracticeStore } from '~/stores/practice'
 
 const store = usePracticeStore()
 
+interface EqBandDefinition {
+  field: 'lowCutHz' | 'midGainDb' | 'highCutHz'
+  id: string
+  label: string
+  range: { min: number; max: number; step: number }
+  format: (value: number) => string
+  update: (value: number) => void
+}
+
+const bands: EqBandDefinition[] = [
+  {
+    field: 'lowCutHz',
+    id: 'studio-eq-low-cut',
+    label: 'Low-cut',
+    range: POCKET_EQ_RANGES.lowCutHz,
+    format: formatPocketEqLowCut,
+    update: (value) => store.setPocketEqLowCut(value),
+  },
+  {
+    field: 'midGainDb',
+    id: 'studio-eq-mid-gain',
+    label: 'Mid focus',
+    range: POCKET_EQ_RANGES.midGainDb,
+    format: formatPocketEqMidGain,
+    update: (value) => store.setPocketEqMidGain(value),
+  },
+  {
+    field: 'highCutHz',
+    id: 'studio-eq-high-cut',
+    label: 'High-cut',
+    range: POCKET_EQ_RANGES.highCutHz,
+    format: formatPocketEqHighCut,
+    update: (value) => store.setPocketEqHighCut(value),
+  },
+]
+
 const sliderClass =
-  'h-2 w-full cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+  'h-6 w-full cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 const labelClass = 'text-[11px] font-medium text-text-secondary'
 const valueClass = 'rt-numeric text-[11px] text-text-primary'
 
-function handleLowCutInput(event: Event): void {
-  store.setPocketEqLowCut(Number((event.target as HTMLInputElement).value))
-}
-
-function handleMidGainInput(event: Event): void {
-  store.setPocketEqMidGain(Number((event.target as HTMLInputElement).value))
-}
-
-function handleHighCutInput(event: Event): void {
-  store.setPocketEqHighCut(Number((event.target as HTMLInputElement).value))
+function handleBandInput(band: EqBandDefinition, event: Event): void {
+  band.update(Number((event.target as HTMLInputElement).value))
 }
 </script>
 
@@ -56,78 +84,32 @@ function handleHighCutInput(event: Event): void {
       </button>
     </div>
 
-    <div class="flex flex-col gap-1">
+    <div
+      v-for="band in bands"
+      :key="band.id"
+      class="flex flex-col gap-1"
+    >
       <div class="flex items-baseline justify-between gap-2">
-        <label for="studio-eq-low-cut" :class="labelClass">Low-cut</label>
+        <label :for="band.id" :class="labelClass">{{ band.label }}</label>
         <output
-          for="studio-eq-low-cut"
+          :for="band.id"
           :class="valueClass"
-          data-testid="studio-eq-low-cut-value"
+          :data-testid="`${band.id}-value`"
         >
-          {{ formatPocketEqLowCut(store.pocketEq.lowCutHz) }}
+          {{ band.format(store.pocketEq[band.field]) }}
         </output>
       </div>
       <input
-        id="studio-eq-low-cut"
+        :id="band.id"
         type="range"
-        :min="POCKET_EQ_RANGES.lowCutHz.min"
-        :max="POCKET_EQ_RANGES.lowCutHz.max"
-        :step="POCKET_EQ_RANGES.lowCutHz.step"
-        :value="store.pocketEq.lowCutHz"
-        :aria-valuetext="formatPocketEqLowCut(store.pocketEq.lowCutHz)"
+        :min="band.range.min"
+        :max="band.range.max"
+        :step="band.range.step"
+        :value="store.pocketEq[band.field]"
+        :aria-valuetext="band.format(store.pocketEq[band.field])"
         :class="sliderClass"
-        data-testid="studio-eq-low-cut"
-        @input="handleLowCutInput"
-      >
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <div class="flex items-baseline justify-between gap-2">
-        <label for="studio-eq-mid-gain" :class="labelClass">Mid focus</label>
-        <output
-          for="studio-eq-mid-gain"
-          :class="valueClass"
-          data-testid="studio-eq-mid-gain-value"
-        >
-          {{ formatPocketEqMidGain(store.pocketEq.midGainDb) }}
-        </output>
-      </div>
-      <input
-        id="studio-eq-mid-gain"
-        type="range"
-        :min="POCKET_EQ_RANGES.midGainDb.min"
-        :max="POCKET_EQ_RANGES.midGainDb.max"
-        :step="POCKET_EQ_RANGES.midGainDb.step"
-        :value="store.pocketEq.midGainDb"
-        :aria-valuetext="formatPocketEqMidGain(store.pocketEq.midGainDb)"
-        :class="sliderClass"
-        data-testid="studio-eq-mid-gain"
-        @input="handleMidGainInput"
-      >
-    </div>
-
-    <div class="flex flex-col gap-1">
-      <div class="flex items-baseline justify-between gap-2">
-        <label for="studio-eq-high-cut" :class="labelClass">High-cut</label>
-        <output
-          for="studio-eq-high-cut"
-          :class="valueClass"
-          data-testid="studio-eq-high-cut-value"
-        >
-          {{ formatPocketEqHighCut(store.pocketEq.highCutHz) }}
-        </output>
-      </div>
-      <input
-        id="studio-eq-high-cut"
-        type="range"
-        :min="POCKET_EQ_RANGES.highCutHz.min"
-        :max="POCKET_EQ_RANGES.highCutHz.max"
-        :step="POCKET_EQ_RANGES.highCutHz.step"
-        :value="store.pocketEq.highCutHz"
-        :aria-valuetext="formatPocketEqHighCut(store.pocketEq.highCutHz)"
-        :class="sliderClass"
-        data-testid="studio-eq-high-cut"
-        @input="handleHighCutInput"
+        :data-testid="band.id"
+        @input="handleBandInput(band, $event)"
       >
     </div>
 
