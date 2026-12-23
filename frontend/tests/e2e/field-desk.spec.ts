@@ -456,64 +456,64 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
   await expect(rowTools).toHaveCSS('opacity', '1')
 
+  const expectAmbientMotionStoppedInTheme = async () => {
+    await page.evaluate(() => {
+      document.documentElement.dataset.motion = 'off'
+    })
+    expectAmbientMotionStopped(await readAmbientMotion(page))
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.motion
+    })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expectAmbientMotionStopped(await readAmbientMotion(page))
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
+
+  const expectLibraryNarrowLayout = async (width: 375 | 320) => {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 720 })
+    await expect(page.getByTestId('library-import-module')).toBeVisible()
+    const narrowMetrics = await page.evaluate(() => {
+      const view = document.querySelector('[data-testid="library-view"]') as HTMLElement
+      const gridElement = document.querySelector('[data-testid="library-grid"]') as HTMLElement
+      const importElement = document.querySelector(
+        '[data-testid="library-import-module"]',
+      ) as HTMLElement
+      const projectsElement = document.querySelector('.rt-lib-projects') as HTMLElement
+      const searchElement = document.querySelector('.rt-lib-search') as HTMLElement
+      return {
+        documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        viewOverflow: view.scrollWidth - view.clientWidth,
+        gridColumns: getComputedStyle(gridElement).gridTemplateColumns,
+        importRight: importElement.getBoundingClientRect().right,
+        importTop: importElement.getBoundingClientRect().top,
+        projectsBottom: projectsElement.getBoundingClientRect().bottom,
+        searchWidth: searchElement.getBoundingClientRect().width,
+        projectsWidth: projectsElement.getBoundingClientRect().width,
+      }
+    })
+    expect(narrowMetrics.documentOverflow).toBeLessThanOrEqual(1)
+    expect(narrowMetrics.viewOverflow).toBeLessThanOrEqual(1)
+    expect(narrowMetrics.gridColumns.trim().split(/\s+/)).toHaveLength(1)
+    expect(narrowMetrics.importRight).toBeLessThanOrEqual(width)
+    expect(narrowMetrics.importTop).toBeGreaterThanOrEqual(narrowMetrics.projectsBottom)
+    expect(Math.abs(narrowMetrics.searchWidth - narrowMetrics.projectsWidth)).toBeLessThanOrEqual(2)
+    if (width === 375) await expect(rowTools).toHaveCSS('opacity', '1')
+  }
+
+  await expectAmbientMotionStoppedInTheme()
+  await expectLibraryNarrowLayout(375)
+  await expectLibraryNarrowLayout(320)
+  await page.setViewportSize({ width: 1280, height: 720 })
+
   await page.getByTestId('command-bar-theme-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await row.hover()
   await expect(row).toHaveCSS('background-color', 'rgb(241, 236, 226)')
   await expect(row).toHaveCSS('color', 'rgb(20, 19, 17)')
 
-  await page.evaluate(() => {
-    document.documentElement.dataset.motion = 'off'
-  })
-  expectAmbientMotionStopped(await readAmbientMotion(page))
-
-  await page.evaluate(() => {
-    delete document.documentElement.dataset.motion
-  })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  expectAmbientMotionStopped(await readAmbientMotion(page))
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-
-  await page.setViewportSize({ width: 375, height: 812 })
-  await expect(page.getByTestId('library-import-module')).toBeVisible()
-  const narrowMetrics = await page.evaluate(() => {
-    const view = document.querySelector('[data-testid="library-view"]') as HTMLElement
-    const gridElement = document.querySelector('[data-testid="library-grid"]') as HTMLElement
-    const importElement = document.querySelector('[data-testid="library-import-module"]') as HTMLElement
-    const projectsElement = document.querySelector('.rt-lib-projects') as HTMLElement
-    const searchElement = document.querySelector('.rt-lib-search') as HTMLElement
-    return {
-      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      viewOverflow: view.scrollWidth - view.clientWidth,
-      gridColumns: getComputedStyle(gridElement).gridTemplateColumns,
-      importRight: importElement.getBoundingClientRect().right,
-      importTop: importElement.getBoundingClientRect().top,
-      projectsBottom: projectsElement.getBoundingClientRect().bottom,
-      searchWidth: searchElement.getBoundingClientRect().width,
-      projectsWidth: projectsElement.getBoundingClientRect().width,
-    }
-  })
-  expect(narrowMetrics.documentOverflow).toBeLessThanOrEqual(1)
-  expect(narrowMetrics.viewOverflow).toBeLessThanOrEqual(1)
-  expect(narrowMetrics.gridColumns.trim().split(/\s+/)).toHaveLength(1)
-  expect(narrowMetrics.importRight).toBeLessThanOrEqual(375)
-  expect(narrowMetrics.importTop).toBeGreaterThanOrEqual(narrowMetrics.projectsBottom)
-  expect(Math.abs(narrowMetrics.searchWidth - narrowMetrics.projectsWidth)).toBeLessThanOrEqual(2)
-  await expect(rowTools).toHaveCSS('opacity', '1')
-
-  await page.setViewportSize({ width: 320, height: 720 })
-  const tinyMetrics = await page.evaluate(() => {
-    const view = document.querySelector('[data-testid="library-view"]') as HTMLElement
-    const importElement = document.querySelector('[data-testid="library-import-module"]') as HTMLElement
-    return {
-      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      viewOverflow: view.scrollWidth - view.clientWidth,
-      importRight: importElement.getBoundingClientRect().right,
-    }
-  })
-  expect(tinyMetrics.documentOverflow).toBeLessThanOrEqual(1)
-  expect(tinyMetrics.viewOverflow).toBeLessThanOrEqual(1)
-  expect(tinyMetrics.importRight).toBeLessThanOrEqual(320)
+  await expectAmbientMotionStoppedInTheme()
+  await expectLibraryNarrowLayout(375)
+  await expectLibraryNarrowLayout(320)
   await expectFieldDeskChromeAbsent(page)
 })
 
@@ -598,6 +598,32 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   })
   expect(scrollable).toBeGreaterThan(0)
 
+  const expectNarrowStudioLayout = async (width: 375 | 320) => {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 720 })
+    await expect(page.getByTestId('studio-inspector-drawer')).toHaveCount(0)
+    await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(width)
+    const narrowLayout = await readStudioDeskGeometry(page)
+    const narrowSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
+    expect(narrowLayout.documentOverflow).toBeLessThanOrEqual(1)
+    expect(narrowLayout.deskOverflow).toBeLessThanOrEqual(1)
+    expect(narrowLayout.source.right).toBeLessThanOrEqual(width)
+    expect(narrowLayout.scroll.right).toBeLessThanOrEqual(width)
+    expect(narrowLayout.card.width).toBeGreaterThanOrEqual(
+      narrowLayout.scroll.width * (width === 375 ? 0.95 : 0.93),
+    )
+    expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(
+      narrowLayout.card.width - SCORE_TAB_HORIZONTAL_INSET_PX,
+    )
+  }
+
+  await page.getByRole('button', { name: 'Close Inspector' }).click()
+  await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
+  await expectNarrowStudioLayout(375)
+  await expectNarrowStudioLayout(320)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByTestId('studio-inspector-toggle').click()
+  await expect(page.getByTestId('studio-inspector')).toBeVisible()
+
   await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
   await page.getByTestId('studio-theme-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -625,27 +651,8 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
 
   await page.getByRole('button', { name: 'Close Inspector' }).click()
   await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
-  await page.setViewportSize({ width: 375, height: 812 })
-  await expect(page.getByTestId('studio-inspector-drawer')).toHaveCount(0)
-  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(375)
-  const narrowLayout = await readStudioDeskGeometry(page)
-  const narrowSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
-  expect(narrowLayout.documentOverflow).toBeLessThanOrEqual(1)
-  expect(narrowLayout.deskOverflow).toBeLessThanOrEqual(1)
-  expect(narrowLayout.source.right).toBeLessThanOrEqual(375)
-  expect(narrowLayout.scroll.right).toBeLessThanOrEqual(375)
-  expect(narrowLayout.card.width).toBeGreaterThanOrEqual(narrowLayout.scroll.width * 0.95)
-  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(
-    narrowLayout.card.width - SCORE_TAB_HORIZONTAL_INSET_PX,
-  )
-
-  await page.setViewportSize({ width: 320, height: 720 })
-  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(320)
-  const tinyOverflow = await readStudioDeskGeometry(page)
-  expect(tinyOverflow.documentOverflow).toBeLessThanOrEqual(1)
-  expect(tinyOverflow.deskOverflow).toBeLessThanOrEqual(1)
-  expect(tinyOverflow.scroll.right).toBeLessThanOrEqual(320)
-  expect(tinyOverflow.card.width).toBeGreaterThanOrEqual(tinyOverflow.scroll.width * 0.93)
+  await expectNarrowStudioLayout(375)
+  await expectNarrowStudioLayout(320)
 
   await expectFieldDeskChromeAbsent(page)
   await expect(page.locator('body')).not.toContainText('Display scale')
@@ -988,5 +995,36 @@ test('renders Field Desk Studio hardware popovers, replace dialogs, inspector dr
   })
   await page.keyboard.press('Escape')
   await expect(darkDrawer).toHaveCount(0)
-  await expect(page.getByTestId('studio-inspector-toggle')).toBeFocused()
+  const darkInspectorToggle = page.getByTestId('studio-inspector-toggle')
+  await expect(darkInspectorToggle).toBeFocused()
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'off'
+  })
+  await darkInspectorToggle.click()
+  await expect(darkDrawer).toBeVisible()
+  expect(
+    parseCssTimeToMs(
+      await darkDrawer.evaluate((element) => getComputedStyle(element).animationDuration),
+    ),
+  ).toBeLessThanOrEqual(0.01)
+  await page.keyboard.press('Escape')
+  await expect(darkInspectorToggle).toBeFocused()
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.motion
+  })
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await darkInspectorToggle.click()
+  await expect(darkDrawer).toBeVisible()
+  expect(
+    parseCssTimeToMs(
+      await darkDrawer.evaluate((element) => getComputedStyle(element).animationDuration),
+    ),
+  ).toBeLessThanOrEqual(0.01)
+  await page.keyboard.press('Escape')
+  await expect(darkInspectorToggle).toBeFocused()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  await expectFieldDeskChromeAbsent(page)
 })

@@ -462,15 +462,33 @@ export async function readFieldDeskTokens(
 }
 
 export async function expectFieldDeskChromeAbsent(page: Page): Promise<void> {
-  await expect(page.locator('#pdock')).toHaveCount(0)
+  await expect(page.locator('#pdock, .pdock')).toHaveCount(0)
+  await expect(page.locator('#pdock-tabs, #pdock-state, #pdock-motion, #pdock-params')).toHaveCount(0)
+  await expect(page.locator('#ptoast, .p-toast')).toHaveCount(0)
+  await expect(
+    page.locator(
+      '[data-variant], [data-action="prev-variant"], [data-action="next-variant"], [data-action="toggle-motion"]',
+    ),
+  ).toHaveCount(0)
   await expect(page.getByLabel('Variant preview controls')).toHaveCount(0)
+  await expect(page.getByLabel('Project preview controls')).toHaveCount(0)
   await expect(page.getByLabel('Library variants')).toHaveCount(0)
+  await expect(page.getByLabel('Project variants')).toHaveCount(0)
   await expect(page.locator('svg use')).toHaveCount(0)
-  await expect(page.locator('body')).not.toContainText('Project studies')
-  await expect(page.locator('body')).not.toContainText('Motion on')
-  await expect(page.locator('body')).not.toContainText('Midnight Riff — Take 04')
-  await expect(page.locator('body')).not.toContainText('Row density')
-  await expect(page.locator('body')).not.toContainText('Hardware detail')
+  for (const text of [
+    'Project studies',
+    'Library studies',
+    'Motion on',
+    '1–5 switch · T theme',
+    'Midnight Riff — Take 04',
+    'Slow Burn Verse',
+    'Clean Bridge Study',
+    'DADGAD Drone',
+    'Row density',
+    'Hardware detail',
+  ]) {
+    await expect(page.locator('body')).not.toContainText(text)
+  }
 }
 
 export function cssHexToRgb(hex: string): string {
