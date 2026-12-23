@@ -1,4 +1,5 @@
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import { apiFetch } from '~/lib/local-api'
 import {
   assertPositivePlaybackSpeed,
   type AudioEngineOptions,
@@ -33,18 +34,22 @@ export async function createMediaElementEngine(
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     throw new Error('HTML media playback is not supported in this browser.')
   }
-  const response = await fetch(options.audioUrl)
+  const response = await apiFetch(options.audioUrl)
   if (!response.ok) {
     throw new Error(`The source audio could not be loaded (${response.status}).`)
   }
-  const decoded = decodeNormalizedMonoWav(await response.arrayBuffer())
+  const audioBytes = await response.arrayBuffer()
+  const decoded = decodeNormalizedMonoWav(audioBytes)
   const peaks = computeWaveformPeaks(decoded.samples).maximum
 
   const audio = document.createElement('audio')
   ensurePitchPreservation(audio)
   audio.preload = 'auto'
   audio.crossOrigin = 'anonymous'
-  audio.src = options.audioUrl
+  const mediaObjectUrl = URL.createObjectURL(
+    new Blob([audioBytes], { type: 'audio/wav' }),
+  )
+  audio.src = mediaObjectUrl
 
   const context = createInteractiveAudioContext()
 
@@ -117,6 +122,7 @@ export async function createMediaElementEngine(
     audio.removeEventListener('error', handleAudioError)
     context.removeEventListener('statechange', handleStateChange)
     audio.removeAttribute('src')
+    URL.revokeObjectURL(mediaObjectUrl)
     disconnectGraph()
     await closeAudioContextSafely(context)
     throw new Error(`Compatibility audio could not start. ${formatAudioError(error)}`, { cause: error })
@@ -259,6 +265,7 @@ export async function createMediaElementEngine(
       audio.removeEventListener('error', handleAudioError)
       context.removeEventListener('statechange', handleStateChange)
       audio.removeAttribute('src')
+      URL.revokeObjectURL(mediaObjectUrl)
       try {
         audio.load()
       } catch {

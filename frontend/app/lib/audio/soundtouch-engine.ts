@@ -1,6 +1,7 @@
 import { SoundTouchNode } from '@soundtouchjs/audio-worklet'
 import soundtouchProcessorUrl from '@soundtouchjs/audio-worklet/processor?url'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import { apiFetch } from '~/lib/local-api'
 import {
   assertPositivePlaybackSpeed,
   type AudioEngineOptions,
@@ -35,7 +36,7 @@ export async function createSoundTouchEngine(
     throw new Error('AudioWorklet is not supported in this browser.')
   }
 
-  const response = await fetch(options.audioUrl)
+  const response = await apiFetch(options.audioUrl)
   if (!response.ok) {
     await closeAudioContextSafely(context)
     throw new Error(`The source audio could not be loaded (${response.status}).`)

@@ -28,6 +28,40 @@ const overLimitTex = `\\title "Over Limit GP8"
 ${overLimitBars.join('\n|\n')}
 `
 
+const practiceJourneyRhythmBars = [
+  '(0.6 2.5 2.4)',
+  '(3.6 2.5 0.4)',
+  '(5.6 7.5 7.4)',
+  '(3.5 2.4 0.3)',
+  '(0.6 2.5 2.4)',
+  '(3.6 2.5 0.4)',
+  '(5.6 7.5 7.4)',
+  '(0.6 2.5 2.4)',
+].map((chord) => `${chord}.4 ${chord}.4 ${chord}.4 ${chord}.4`)
+
+const practiceJourneyTex = `\\title "Practice Journey"
+\\tempo (100)
+\\ts (4 4)
+\\track "Lead Guitar"
+\\staff {tabs}
+\\tuning (E4 B3 G3 D3 A2 E2)
+\\voice
+${Array.from({ length: 8 }, (_, index) => {
+  const notes = ['0.6.4 2.6.4 4.6.4 2.6.4', '3.6.4 5.6.4 7.6.4 5.6.4']
+  return notes[index % notes.length]
+}).join('\n|\n')}
+\\track "Rhythm Guitar"
+\\staff {tabs}
+\\tuning (E4 B3 G3 D3 A2 E2)
+\\voice
+${practiceJourneyRhythmBars.join('\n|\n')}
+\\track "Bass"
+\\staff {tabs}
+\\tuning (G2 D2 A1 E1)
+\\voice
+${Array.from({ length: 8 }, () => '0.4.4 0.4.4 0.4.4 0.4.4').join('\n|\n')}
+`
+
 const fixtures = {
   complex: `\\title "Complex Fixture"
 \\tempo (120)
@@ -115,6 +149,7 @@ const fixtures = {
 0.6.4 2.5.4 2.4.4 0.3.4
 `,
   overLimit: overLimitTex,
+  practiceJourney: practiceJourneyTex,
 }
 
 for (const [name, tex] of Object.entries(fixtures)) {

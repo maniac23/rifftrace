@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rifftrace-check-prod.XXXXXX")"
+LAUNCHER_PID=""
+
+cleanup() {
+  if [[ -n "$LAUNCHER_PID" ]] && kill -0 "$LAUNCHER_PID" 2>/dev/null; then
+    kill -TERM "$LAUNCHER_PID" 2>/dev/null || true
+    wait "$LAUNCHER_PID" 2>/dev/null || true
+  fi
+  rm -rf "$DATA_DIR"
+}
+trap cleanup EXIT INT TERM
+
+NVM_SH="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+if [[ -s "$NVM_SH" ]]; then
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  # shellcheck source=/dev/null
+  source "$NVM_SH"
+  nvm use --silent "$(cat "$ROOT/frontend/.nvmrc")" >/dev/null
+fi
+
+echo "==> Production build"
+(
+  cd "$ROOT/frontend"
+  env -u NUXT_PUBLIC_API_BASE pnpm generate
+)
+
+echo "==> Production serving smoke"
+"$ROOT/scripts/rifftrace" --no-build --no-browser --data-dir "$DATA_DIR" \
+  >"$DATA_DIR/launcher.log" 2>&1 &
+LAUNCHER_PID=$!
+LOCK_FILE="$DATA_DIR/launcher.lock"
+
+if ! PROD_URL="$(node - "$LOCK_FILE" "$LAUNCHER_PID" <<'NODE'
+const fs = require('node:fs')
+const [lockPath, pidText] = process.argv.slice(2)
+const pid = Number(pidText)
+const deadline = Date.now() + 30_000
+while (Date.now() < deadline) {
+  try {
+    const payload = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+    if (typeof payload.url === 'string' && payload.url) {
+      console.log(payload.url)
+      process.exit(0)
+    }
+  } catch {
+    // The launcher clears or is still writing the lock while starting.
+  }
+  try {
+    process.kill(pid, 0)
+  } catch {
+    console.error('Launcher exited before publishing a URL.')
+    process.exit(1)
+  }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+}
+console.error('Timed out waiting for the production server to start.')
+process.exit(1)
+NODE
+)"; then
+  cat "$DATA_DIR/launcher.log" >&2 || true
+  exit 1
+fi
+
+echo "Production server: $PROD_URL"
+if ! (
+  cd "$ROOT/frontend"
+  RIFFTRACE_PROD_URL="$PROD_URL" pnpm exec playwright test --config playwright.prod.config.ts
+); then
+  cat "$DATA_DIR/launcher.log" >&2 || true
+  exit 1
+fi

@@ -15,6 +15,7 @@ FIXTURES = {
     'malformed': ('malformed-repeat-gpx.gpx', '6', 'GP6'),
     'pickupTempo': ('pickup-tempo-gp8.gp', '8.1.3', 'GP8'),
     'overLimit': ('over-limit-gp8.gp', '8.1.3', 'GP8'),
+    'practiceJourney': ('practice-journey-gp8.gp', '8.1.3', 'GP8'),
 }
 
 for name, (filename, version, description) in FIXTURES.items():

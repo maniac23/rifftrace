@@ -16,3 +16,5 @@ echo "==> Frontend E2E"
   cd "$ROOT/frontend"
   pnpm test:e2e
 )
+
+"$ROOT/scripts/check-prod"

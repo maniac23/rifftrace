@@ -17,6 +17,7 @@ const EXPECTED_FIXTURES = {
   'multi-track-gpx.gpx': { sourceFormat: 'gp6', title: 'Multi Track GPX' },
   'over-limit-gp8.gp': { sourceFormat: 'gp8', title: 'Over Limit GP8' },
   'pickup-tempo-gp8.gp': { sourceFormat: 'gp8', title: 'Pickup Tempo GP8' },
+  'practice-journey-gp8.gp': { sourceFormat: 'gp8', title: 'Practice Journey' },
   'standard-gp7.gp': { sourceFormat: 'gp7', title: 'Standard GP7' },
 } as const
 

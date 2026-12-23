@@ -1,5 +1,6 @@
 import type { AnalysisThresholds } from '~/lib/analysis'
 import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
+import { apiFetch } from '~/lib/local-api'
 import {
   exportOption,
   fallbackExportFilename,
@@ -65,7 +66,7 @@ const INVALID_PROJECT_LIST_MESSAGE = 'The server returned an invalid project lis
 
 async function request(url: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
+    return await apiFetch(url, init)
   } catch {
     throw new ApiRequestError(
       NETWORK_ERROR_STATUS,

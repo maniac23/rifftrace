@@ -12,7 +12,7 @@ dist/
 frontend/.nuxt/
 frontend/.output/
 frontend/.data/
-frontend/dist/
+frontend/dist
 frontend/.nitro/
 frontend/.cache/
 

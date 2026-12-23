@@ -24,6 +24,14 @@ ERROR_STATUS_CODES: dict[str, int] = {
     "REPORT_REQUIRED": 409,
     "ACTIVE_TRACK_REQUIRED": 422,
     "REQUEST_TOO_LARGE": 413,
+    "METHOD_NOT_ALLOWED": 405,
+    "INVALID_HOST": 400,
+    "INVALID_ORIGIN": 403,
+    "AUTH_REQUIRED": 401,
+    "INVALID_API_TOKEN": 403,
+    "API_ROUTE_NOT_FOUND": 404,
+    "ASSET_NOT_FOUND": 404,
+    "FRONTEND_NOT_BUILT": 503,
     "STORAGE_ERROR": 500,
     "ANALYSIS_FAILED": 500,
     "INTERNAL_ERROR": 500,
@@ -46,6 +54,14 @@ ERROR_MESSAGES: dict[str, str] = {
     "REPORT_REQUIRED": "An import review report is required before commit.",
     "ACTIVE_TRACK_REQUIRED": "Choose an active guitar track before commit.",
     "REQUEST_TOO_LARGE": "The request is larger than the allowed limit.",
+    "METHOD_NOT_ALLOWED": "Method not allowed.",
+    "INVALID_HOST": "Requests must target the local loopback host.",
+    "INVALID_ORIGIN": "Requests must come from the same local origin.",
+    "AUTH_REQUIRED": "An API token is required.",
+    "INVALID_API_TOKEN": "The API token is invalid.",
+    "API_ROUTE_NOT_FOUND": "API route not found.",
+    "ASSET_NOT_FOUND": "The requested built asset was not found.",
+    "FRONTEND_NOT_BUILT": "The built frontend bundle is not available.",
     "STORAGE_ERROR": "The project could not be written to local storage.",
     "ANALYSIS_FAILED": "Audio analysis failed.",
     "INTERNAL_ERROR": "An unexpected server error occurred.",
@@ -127,6 +143,8 @@ def install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = "PROJECT_NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR"
+        if exc.status_code == 405:
+            code = "METHOD_NOT_ALLOWED"
         if exc.status_code == 422:
             code = "VALIDATION_ERROR"
         message = None if exc.detail is None else str(exc.detail)

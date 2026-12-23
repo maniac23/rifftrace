@@ -822,15 +822,15 @@ def test_alignment_update_round_trip_validation_and_conflicts(
 
 
 def test_default_data_dir_uses_os_app_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr("app.main.sys.platform", "linux")
+    monkeypatch.setattr("app.data_dir.sys.platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     assert default_data_dir() == tmp_path / "xdg" / "rifftrace"
 
-    monkeypatch.setattr("app.main.sys.platform", "win32")
+    monkeypatch.setattr("app.data_dir.sys.platform", "win32")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     assert default_data_dir() == tmp_path / "appdata" / "RiffTrace"
 
-    monkeypatch.setattr("app.main.sys.platform", "darwin")
+    monkeypatch.setattr("app.data_dir.sys.platform", "darwin")
     assert default_data_dir() == Path.home() / "Library" / "Application Support" / "RiffTrace"
 
 

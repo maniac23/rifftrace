@@ -35,6 +35,29 @@ Run the backend and frontend checks with:
 ```
 
 Playwright E2E runs separately with `./scripts/check-e2e` or `cd frontend && pnpm test:e2e`.
+`./scripts/check-e2e` runs the dev two-server suite and then `./scripts/check-prod`, which
+builds the static SPA and runs a production-serving smoke test against the launcher.
+
+## Local app
+
+Run the local Practice app with the launcher:
+
+```bash
+./scripts/rifftrace
+```
+
+The launcher builds the static Nuxt bundle with `pnpm generate` (skip with `--no-build`),
+starts FastAPI serving the app and `/api` from one same-origin loopback address on an
+OS-assigned port, waits for health, and opens the default browser. Use `--no-browser` to
+skip opening the browser and `--data-dir <path>` (or `RIFFTRACE_DATA_DIR`) to choose the
+practice data directory. A per-data-directory lock records the running URL; launching
+again for the same data directory opens the existing instance, and Ctrl-C stops the server
+cleanly.
+
+The launcher generates a per-launch API token injected only into the same-origin app
+bootstrap. Every `/api` request must include that token header, and requests must use a
+strict loopback Host/Origin. The existing two-server dev loop and Playwright tests run
+without a token (dev/e2e mode); set `NUXT_PUBLIC_API_BASE` only for that dev override.
 
 Enable the Git hooks once per clone:
 

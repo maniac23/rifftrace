@@ -12,6 +12,7 @@ import {
 import { StretchTimeTracker } from './stretch-time-tracker'
 import { wrapSourceTime, LOOP_MIN_SOURCE_SPAN_SECONDS } from '~/lib/loop-source-time'
 import type { PracticeTransportEngine } from '~/lib/practice-transport'
+import { apiFetch } from '~/lib/local-api'
 import {
   assertPositivePlaybackSpeed,
   closeAudioContextSafely,
@@ -52,7 +53,7 @@ export async function createSignalsmithEngine(
     throw new Error('AudioWorklet is not supported in this browser.')
   }
 
-  const response = await fetch(options.audioUrl)
+  const response = await apiFetch(options.audioUrl)
   if (!response.ok) {
     throw new Error(`The source audio could not be loaded (${response.status}).`)
   }

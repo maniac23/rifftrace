@@ -1,4 +1,5 @@
 import { ERROR_CODES, HTTP_STATUS, NETWORK_ERROR_STATUS } from '~/lib/constants'
+import { apiFetch } from '~/lib/local-api'
 import { ApiRequestError, formatApiError } from '~/lib/api'
 import { errorEnvelopeSchema } from '~/lib/schemas'
 import {
@@ -43,7 +44,7 @@ function parseErrorResponse(status: number, bodyText: string): ApiRequestError {
 
 async function request(url: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
+    return await apiFetch(url, init)
   } catch {
     throw new ApiRequestError(
       NETWORK_ERROR_STATUS,

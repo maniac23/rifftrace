@@ -189,6 +189,13 @@ describe('createMediaElementEngine', () => {
     vi.unstubAllGlobals()
   })
 
+  it('loads the source through an authenticated fetch into a local object URL', async () => {
+    const engine = await createMediaElementEngine(baseOptions)
+    expect(fetchMock).toHaveBeenCalledWith(baseOptions.audioUrl)
+    expect(audio.src).toMatch(/^blob:/)
+    engine.dispose()
+  })
+
   it('creates a pitch-preserved media graph with a post-stretch insert and gain staging', async () => {
     const engine = await createMediaElementEngine(baseOptions)
     const context = FakeAudioContext.instances[0]!
@@ -199,7 +206,7 @@ describe('createMediaElementEngine', () => {
     expect(context.options).toMatchObject({ sampleRate: 44100, latencyHint: 'interactive' })
     expect(audio.preservesPitch).toBe(true)
     expect(audio.crossOrigin).toBe('anonymous')
-    expect(audio.src).toBe(baseOptions.audioUrl)
+    expect(audio.src).toMatch(/^blob:/)
     expect(audio.preload).toBe('auto')
     expect(context.gainNodes.map((node) => node.gain.value)).toEqual([SOURCE_GAIN])
     const [lowCut, midFocus, highCut] = context.biquadNodes
