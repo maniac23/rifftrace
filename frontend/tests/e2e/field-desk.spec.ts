@@ -2,7 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { THEME_STORAGE_KEY } from '../../app/lib/constants'
 import {
   expectFieldDeskChromeAbsent,
-  expectRenderedScoreSurfaceWidthAtMost,
   importAndOpenStudioProject,
   importGuitarProProject,
   readFieldDeskTokens,
@@ -99,6 +98,71 @@ async function readHardwareFocus(page: Page): Promise<{
   expect(probeStyle.outlineStyle).toBe('solid')
   expect(Number.parseFloat(probeStyle.outlineWidth)).toBeGreaterThanOrEqual(2)
   return probeStyle
+}
+
+function cssHexToRgb(hex: string): string {
+  const value = hex.replace('#', '')
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
+  return `rgb(${channels.join(', ')})`
+}
+
+async function readStudioDeskGeometry(page: Page) {
+  return page.evaluate(() => {
+    const query = (selector: string) => document.querySelector(selector) as HTMLElement
+    const queryOptional = (selector: string) => document.querySelector<HTMLElement>(selector)
+    const rect = (selector: string) => {
+      const box = query(selector).getBoundingClientRect()
+      return {
+        left: box.left,
+        top: box.top,
+        right: box.right,
+        bottom: box.bottom,
+        width: box.width,
+        height: box.height,
+      }
+    }
+    const source = query('[data-testid="studio-source-audio"]')
+    const score = query('[data-testid="studio-score"]')
+    const scoreHeader = query('[data-testid="studio-score"] header')
+    const scroll = query('[data-testid="studio-score-scroll"]')
+    const card = query('[data-testid="studio-score-card"]')
+    const desk = query('[data-testid="studio-desk"]')
+    const dock = queryOptional('[data-testid="studio-inspector-dock"]')
+    const cursor = queryOptional('[data-testid="studio-score-cursor"]')
+    const cursorCap = queryOptional('[data-testid="studio-score-cursor-cap"]')
+    const sourceStyle = getComputedStyle(source)
+    const cursorStyle = cursor ? getComputedStyle(cursor) : null
+    const capStyle = cursorCap ? getComputedStyle(cursorCap) : null
+    const dockBox = dock?.getBoundingClientRect()
+
+    return {
+      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      deskOverflow: desk.scrollWidth - desk.clientWidth,
+      bar: rect('[data-testid="command-bar"]'),
+      source: rect('[data-testid="studio-source-audio"]'),
+      score: rect('[data-testid="studio-score"]'),
+      scroll: rect('[data-testid="studio-score-scroll"]'),
+      card: rect('[data-testid="studio-score-card"]'),
+      dock: dockBox ? { left: dockBox.left, width: dockBox.width } : null,
+      scoreBackground: getComputedStyle(score).backgroundColor,
+      sourceBackground: sourceStyle.backgroundColor,
+      sourceAccentEdge: sourceStyle.borderLeftWidth,
+      sourceAccentColor: sourceStyle.borderLeftColor,
+      scoreHeaderBackground: getComputedStyle(scoreHeader).backgroundColor,
+      scoreCardBackground: getComputedStyle(card).backgroundColor,
+      scrollOverflowX: getComputedStyle(scroll).overflowX,
+      scrollOverflowY: getComputedStyle(scroll).overflowY,
+      scrollHeight: scroll.scrollHeight,
+      scrollClientHeight: scroll.clientHeight,
+      cursorBackground: cursorStyle?.backgroundColor ?? '',
+      cursorWidth: cursor?.getBoundingClientRect().width ?? 0,
+      cursorRadius: cursorStyle?.borderRadius ?? '',
+      capWidth: cursorCap?.getBoundingClientRect().width ?? 0,
+      capHeight: cursorCap?.getBoundingClientRect().height ?? 0,
+      capBackground: capStyle?.backgroundColor ?? '',
+      capRadius: capStyle?.borderRadius ?? '',
+    }
+  })
 }
 
 test('defaults to Field Desk light, wins with saved preference, and preserves pre-paint theme and tokens', async ({
@@ -488,69 +552,38 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   await expect(page.getByTestId('studio-score-cursor')).toBeVisible()
   await expect(page.getByTestId('studio-score-cursor-cap')).toBeVisible()
 
-  const wideLayout = await page.evaluate(() => {
-    const query = (selector: string) => document.querySelector(selector) as HTMLElement
-    const rect = (selector: string) => {
-      const box = query(selector).getBoundingClientRect()
-      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height }
-    }
-    const scroll = query('[data-testid="studio-score-scroll"]')
-    const card = query('[data-testid="studio-score-card"]')
-    const source = query('[data-testid="studio-source-audio"]')
-    const scoreHeader = query('[data-testid="studio-score"] header')
-    const cursor = query('[data-testid="studio-score-cursor"]')
-    const cursorCap = query('[data-testid="studio-score-cursor-cap"]')
-    const cursorStyle = getComputedStyle(cursor)
-    const capStyle = getComputedStyle(cursorCap)
-    return {
-      bar: rect('[data-testid="command-bar"]'),
-      source: rect('[data-testid="studio-source-audio"]'),
-      score: rect('[data-testid="studio-score"]'),
-      scroll: rect('[data-testid="studio-score-scroll"]'),
-      card: rect('[data-testid="studio-score-card"]'),
-      dock: rect('[data-testid="studio-inspector-dock"]'),
-      sourceBackground: getComputedStyle(source).backgroundColor,
-      sourceAccentEdge: getComputedStyle(source).borderLeftWidth,
-      sourceAccentColor: getComputedStyle(source).borderLeftColor,
-      scoreHeaderBackground: getComputedStyle(scoreHeader).backgroundColor,
-      scoreCardBackground: getComputedStyle(card).backgroundColor,
-      scrollOverflowX: getComputedStyle(scroll).overflowX,
-      scrollOverflowY: getComputedStyle(scroll).overflowY,
-      scrollHeight: scroll.scrollHeight,
-      scrollClientHeight: scroll.clientHeight,
-      cursorBackground: cursorStyle.backgroundColor,
-      cursorWidth: cursor.getBoundingClientRect().width,
-      cursorRadius: cursorStyle.borderRadius,
-      capWidth: cursorCap.getBoundingClientRect().width,
-      capHeight: cursorCap.getBoundingClientRect().height,
-      capBackground: capStyle.backgroundColor,
-      capRadius: capStyle.borderRadius,
-    }
-  })
+  const lightTokens = await readFieldDeskTokens(page)
+  const lightSourceBackground = cssHexToRgb(lightTokens.surfaceDefault)
+  const lightSourceAccent = cssHexToRgb(lightTokens.accentFill)
+  const lightScoreSurface = cssHexToRgb(lightTokens.scoreSurface)
+  const lightScoreCursor = cssHexToRgb(lightTokens.scoreCursor)
+  const wideLayout = await readStudioDeskGeometry(page)
   expect(wideLayout.bar.height).toBe(58)
-  expect(wideLayout.sourceBackground).toBe('rgb(244, 240, 232)')
+  expect(wideLayout.sourceBackground).toBe(lightSourceBackground)
   expect(wideLayout.sourceAccentEdge).toBe('4px')
-  expect(wideLayout.sourceAccentColor).toBe('rgb(240, 90, 36)')
+  expect(wideLayout.sourceAccentColor).toBe(lightSourceAccent)
   expect(wideLayout.source.left).toBe(0)
   expect(wideLayout.source.top).toBeGreaterThanOrEqual(wideLayout.bar.bottom - 1)
   expect(wideLayout.score.top).toBeGreaterThanOrEqual(wideLayout.source.bottom - 1)
-  expect(Math.round(wideLayout.dock.width)).toBe(360)
-  expect(wideLayout.score.right).toBeLessThanOrEqual(wideLayout.dock.left + 1)
-  expect(wideLayout.scoreHeaderBackground).toBe('rgb(248, 244, 236)')
-  expect(wideLayout.scoreCardBackground).toBe('rgb(248, 244, 236)')
+  expect(wideLayout.dock).not.toBeNull()
+  expect(Math.round(wideLayout.dock?.width ?? 0)).toBe(360)
+  expect(wideLayout.score.right).toBeLessThanOrEqual((wideLayout.dock?.left ?? 0) + 1)
+  expect(wideLayout.scoreBackground).toBe(lightScoreSurface)
+  expect(wideLayout.scoreHeaderBackground).toBe(lightScoreSurface)
+  expect(wideLayout.scoreCardBackground).toBe(lightScoreSurface)
   expect(wideLayout.scrollOverflowX).toBe('auto')
   expect(wideLayout.scrollOverflowY).toBe('auto')
   expect(wideLayout.card.width).toBeGreaterThanOrEqual(wideLayout.scroll.width * 0.98)
   const wideSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
   expect(wideSurfaceWidth).toBeGreaterThanOrEqual(wideLayout.card.width - 2)
   expect(wideLayout.scrollHeight).toBeGreaterThan(wideLayout.scrollClientHeight)
-  expect(wideLayout.cursorBackground).toBe('rgb(194, 61, 18)')
+  expect(wideLayout.cursorBackground).toBe(lightScoreCursor)
   expect(Math.round(wideLayout.cursorWidth)).toBe(2)
   expect(wideLayout.cursorRadius).toBe('0px')
   expect(wideLayout.capWidth).toBe(8)
   expect(wideLayout.capHeight).toBe(8)
   expect(wideLayout.capRadius).toBe('0px')
-  expect(wideLayout.capBackground).toBe('rgb(194, 61, 18)')
+  expect(wideLayout.capBackground).toBe(lightScoreCursor)
   await expect(page.getByTestId('studio-score-measure-highlight')).toBeVisible()
   await expect(page.getByTestId('studio-measure-1')).toHaveAttribute('aria-pressed', 'true')
   const scrollable = await page.getByTestId('studio-score-scroll').evaluate((element) => {
@@ -567,69 +600,38 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
       page.getByTestId('studio-score-cursor').evaluate((element) => getComputedStyle(element).backgroundColor),
     )
     .toBe('rgb(255, 107, 47)')
-  const darkStudio = await page.evaluate(() => {
-    const query = (selector: string) => document.querySelector(selector) as HTMLElement
-    const cursor = query('[data-testid="studio-score-cursor"]')
-    const cap = query('[data-testid="studio-score-cursor-cap"]')
-    return {
-      cardBackground: getComputedStyle(query('[data-testid="studio-score-card"]')).backgroundColor,
-      headerBackground: getComputedStyle(query('[data-testid="studio-score"] header')).backgroundColor,
-      cursorBackground: getComputedStyle(cursor).backgroundColor,
-      capBackground: getComputedStyle(cap).backgroundColor,
-    }
-  })
-  expect(darkStudio.cardBackground).toBe('rgb(43, 39, 33)')
-  expect(darkStudio.headerBackground).toBe('rgb(43, 39, 33)')
-  expect(darkStudio.cursorBackground).toBe('rgb(255, 107, 47)')
-  expect(darkStudio.capBackground).toBe('rgb(255, 107, 47)')
+  const darkTokens = await readFieldDeskTokens(page)
+  const darkScoreSurface = cssHexToRgb(darkTokens.scoreSurface)
+  const darkScoreCursor = cssHexToRgb(darkTokens.scoreCursor)
+  const darkStudio = await readStudioDeskGeometry(page)
+  expect(darkStudio.scoreBackground).toBe(darkScoreSurface)
+  expect(darkStudio.scoreHeaderBackground).toBe(darkScoreSurface)
+  expect(darkStudio.scoreCardBackground).toBe(darkScoreSurface)
+  expect(darkStudio.cursorBackground).toBe(darkScoreCursor)
+  expect(darkStudio.capBackground).toBe(darkScoreCursor)
   await expect(page.getByTestId('studio-theme-toggle')).toBeVisible()
 
   await page.getByRole('button', { name: 'Close Inspector' }).click()
   await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
   await page.setViewportSize({ width: 375, height: 812 })
   await expect(page.getByTestId('studio-inspector-drawer')).toHaveCount(0)
-  await expectRenderedScoreSurfaceWidthAtMost(page, 375)
-  const narrowLayout = await page.evaluate(() => {
-    const query = (selector: string) => document.querySelector(selector) as HTMLElement
-    const desk = query('[data-testid="studio-desk"]')
-    const source = query('[data-testid="studio-source-audio"]')
-    const scroll = query('[data-testid="studio-score-scroll"]')
-    const card = query('[data-testid="studio-score-card"]')
-    return {
-      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      deskOverflow: desk.scrollWidth - desk.clientWidth,
-      sourceRight: source.getBoundingClientRect().right,
-      scrollRight: scroll.getBoundingClientRect().right,
-      cardWidth: card.getBoundingClientRect().width,
-      scrollWidth: scroll.getBoundingClientRect().width,
-    }
-  })
+  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(375)
+  const narrowLayout = await readStudioDeskGeometry(page)
   const narrowSurfaceWidth = await readRenderedScoreSurfaceWidth(page)
   expect(narrowLayout.documentOverflow).toBeLessThanOrEqual(1)
   expect(narrowLayout.deskOverflow).toBeLessThanOrEqual(1)
-  expect(narrowLayout.sourceRight).toBeLessThanOrEqual(375)
-  expect(narrowLayout.scrollRight).toBeLessThanOrEqual(375)
-  expect(narrowLayout.cardWidth).toBeGreaterThanOrEqual(narrowLayout.scrollWidth * 0.95)
-  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(narrowLayout.cardWidth - 2)
+  expect(narrowLayout.source.right).toBeLessThanOrEqual(375)
+  expect(narrowLayout.scroll.right).toBeLessThanOrEqual(375)
+  expect(narrowLayout.card.width).toBeGreaterThanOrEqual(narrowLayout.scroll.width * 0.95)
+  expect(narrowSurfaceWidth).toBeGreaterThanOrEqual(narrowLayout.card.width - 2)
 
   await page.setViewportSize({ width: 320, height: 720 })
-  await expectRenderedScoreSurfaceWidthAtMost(page, 320)
-  const tinyOverflow = await page.evaluate(() => {
-    const desk = document.querySelector('[data-testid="studio-desk"]') as HTMLElement
-    const scroll = document.querySelector('[data-testid="studio-score-scroll"]') as HTMLElement
-    const card = document.querySelector('[data-testid="studio-score-card"]') as HTMLElement
-    return {
-      documentOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      deskOverflow: desk.scrollWidth - desk.clientWidth,
-      scrollRight: scroll.getBoundingClientRect().right,
-      cardWidth: card.getBoundingClientRect().width,
-      scrollWidth: scroll.getBoundingClientRect().width,
-    }
-  })
+  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(320)
+  const tinyOverflow = await readStudioDeskGeometry(page)
   expect(tinyOverflow.documentOverflow).toBeLessThanOrEqual(1)
   expect(tinyOverflow.deskOverflow).toBeLessThanOrEqual(1)
-  expect(tinyOverflow.scrollRight).toBeLessThanOrEqual(320)
-  expect(tinyOverflow.cardWidth).toBeGreaterThanOrEqual(tinyOverflow.scrollWidth * 0.93)
+  expect(tinyOverflow.scroll.right).toBeLessThanOrEqual(320)
+  expect(tinyOverflow.card.width).toBeGreaterThanOrEqual(tinyOverflow.scroll.width * 0.93)
 
   await expectFieldDeskChromeAbsent(page)
   await expect(page.locator('body')).not.toContainText('Display scale')

@@ -57,7 +57,6 @@ const HIDDEN_SCORE_NOTATION_ELEMENTS = [
   alphaTab.NotationElement.ScoreCopyright,
   alphaTab.NotationElement.GuitarTuning,
   alphaTab.NotationElement.TrackNames,
-  alphaTab.NotationElement.ChordDiagrams,
 ] as const
 const RENDERING_RESOURCE_TOKENS = [
   ['staffLineColor', '--rt-score-line'],
@@ -794,12 +793,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-canvas"
+    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-score-surface"
     aria-labelledby="studio-score-heading"
     data-testid="studio-score"
   >
-    <header class="shrink-0 border-b border-border-subtle bg-score-surface px-4 pb-2.5 pt-3 text-score-ink sm:px-5">
-      <div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-2.5">
+    <header class="shrink-0 border-b border-border-subtle bg-score-surface px-4 pb-3 pt-3 text-score-ink sm:px-6">
+      <div class="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <Icon :icon="FileMusic" :size="16" class="text-accent" />
@@ -809,7 +808,7 @@ onBeforeUnmount(() => {
               Imported Tab
             </span>
             <span
-              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-small font-medium text-accent"
+              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-accent/40 bg-accent/10 px-2 py-1 text-small font-medium text-accent"
             >
               <Icon :icon="ShieldCheck" :size="16" />
               Authoritative
@@ -907,7 +906,7 @@ onBeforeUnmount(() => {
         </div>
       </dl>
 
-      <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <span
           class="font-mono text-micro font-semibold uppercase tracking-[0.06em] text-score-ink-muted"
         >
@@ -932,7 +931,7 @@ onBeforeUnmount(() => {
     </header>
 
     <div
-      class="rt-scrollbar min-h-0 flex-1 overflow-auto px-1 pb-24 pt-0"
+      class="rt-scrollbar min-h-0 flex-1 overflow-auto px-1 pb-20 pt-0"
       data-testid="studio-score-scroll"
     >
       <div

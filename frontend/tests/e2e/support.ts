@@ -157,13 +157,6 @@ export async function readRenderedScoreSurfaceWidth(page: Page): Promise<number>
   })
 }
 
-export async function expectRenderedScoreSurfaceWidthAtMost(
-  page: Page,
-  maxWidth: number,
-): Promise<void> {
-  await expect.poll(() => readRenderedScoreSurfaceWidth(page)).toBeLessThanOrEqual(maxWidth)
-}
-
 export async function importAndOpenStudioProject(
   page: Page,
   name: string,

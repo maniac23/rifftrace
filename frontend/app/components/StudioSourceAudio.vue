@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="rt-studio-source shrink-0 border-b border-border-subtle bg-surface-default px-4 py-3"
+    class="shrink-0 border-l-4 border-l-accent-fill border-b border-b-border-subtle bg-surface-default px-4 py-3"
     aria-labelledby="studio-source-audio-heading"
     data-testid="studio-source-audio"
   >
@@ -439,16 +439,16 @@ onBeforeUnmount(() => {
             Source Audio
           </h2>
         </div>
-        <p class="mt-0.5 max-w-full truncate font-mono text-micro text-text-muted">
+        <p class="mt-1 max-w-full truncate text-micro text-text-muted">
           {{ project.sourceAudio.originalFilename }}
           <span aria-hidden="true"> · </span>
-          <span class="rt-numeric" data-testid="studio-audio-duration">
+          <span class="rt-numeric font-mono" data-testid="studio-audio-duration">
             {{ formatStudioTime(duration) }}
           </span>
         </p>
       </div>
 
-      <div class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+      <div class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         <Button
           variant="secondary"
           size="sm"
@@ -504,8 +504,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-      <div class="flex shrink-0 flex-row items-baseline gap-2 sm:w-24 sm:flex-col sm:items-start sm:gap-0.5">
+    <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+      <div class="flex shrink-0 flex-row items-baseline gap-2 sm:w-24 sm:flex-col sm:items-start sm:gap-1">
         <span class="font-mono text-micro font-semibold uppercase tracking-[0.07em] text-text-muted">
           Source Time
         </span>
@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
                 :class="marker.selected ? 'border-accent' : 'border-text-muted'"
               />
               <span
-                class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-2 py-1 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
                 :class="marker.selected ? 'opacity-100' : 'opacity-0'"
               >
                 {{ marker.label }}
@@ -596,7 +596,7 @@ onBeforeUnmount(() => {
                   aria-hidden="true"
                 />
                 <span
-                  class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                  class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-2 py-1 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
                   :class="isLoopSideSelected(side) ? 'opacity-100' : 'opacity-0'"
                   :data-testid="`studio-loop-handle-label-${side}`"
                 >
@@ -615,7 +615,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-muted">
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-muted">
           <p>
             <template v-if="store.isSyncMode">
               Sync mode is on. Click the waveform to seek and pin the selected beat to that Source Time.

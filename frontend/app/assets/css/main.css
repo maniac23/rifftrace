@@ -1730,11 +1730,6 @@ html[data-motion='off'] *::after {
   scroll-behavior: auto !important;
 }
 
-/* Studio Desk source strip — static Field Desk accent edge on paper. */
-.rt-studio-source {
-  border-left: 4px solid var(--rt-accent-fill);
-}
-
 /* alphaTab surface integration — theme-bound Score Surface */
 .rt-score-surface {
   background: var(--rt-score-surface);
