@@ -31,7 +31,7 @@ const themeLabel = computed(() =>
     >
       <div class="flex items-center gap-2">
         <Icon :icon="Link2" :size="16" class="text-accent" />
-        <h2 class="text-[13px] font-semibold text-text-primary">Inspector</h2>
+        <h2 class="text-ui font-semibold text-text-primary">Inspector</h2>
       </div>
       <div class="flex items-center gap-1">
         <Tooltip :content="themeLabel" side="bottom">

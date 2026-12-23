@@ -46,8 +46,8 @@ const bands: EqBandDefinition[] = [
   },
 ]
 
-const labelClass = 'text-[11px] font-medium text-text-secondary'
-const valueClass = 'rt-numeric text-[11px] text-text-primary'
+const labelClass = 'text-small font-medium text-text-secondary'
+const valueClass = 'rt-numeric text-small text-text-primary'
 
 function handleBandInput(band: EqBandDefinition, event: Event): void {
   band.update(Number((event.target as HTMLInputElement).value))
@@ -62,7 +62,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5">
         <Icon :icon="SlidersHorizontal" :size="16" class="text-accent" />
-        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
+        <p class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary">
           Pocket EQ
         </p>
       </div>
@@ -111,7 +111,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
       >
     </div>
 
-    <p class="text-[11px] text-text-muted">
+    <p class="text-small text-text-muted">
       Session-only listening curve. Does not change stored audio or timeline data.
     </p>
 

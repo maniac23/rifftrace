@@ -38,7 +38,7 @@ RiffTrace presents itself as a **Field Desk studio instrument panel, not a SaaS 
 - Use **tabular numerals** for BPM, exact beats, Source Time, string/fret, counts, and numeric fields.
 - Notation: alphaTab's bundled music font.
 - No new webfont dependency; the prototype stacks rely on locally available fonts and their fallbacks.
-- Define font-family and type-scale tokens so the display/UI and mono faces can be swapped later without touching components.
+- Define font-family and type-scale tokens so the display/UI and mono faces can be swapped later without touching components. `local/no-arbitrary-type-size` rejects arbitrary `text-[<length>]` utilities in favor of the type-scale classes (`text-micro`, `text-small`, `text-helper`, `text-ui`, `text-body`, `text-title`, `text-display`).
 
 ## 4. Spacing and density
 
@@ -97,8 +97,20 @@ Field Desk adds semantic roles for its material split:
 Rules:
 
 - Components use semantic tokens exclusively, never raw palette values. `local/no-raw-palette` enforces this mechanically for active `app/**/*.{ts,vue}` code; token definitions in `app/assets/css/main.css` are the exception.
+- `scripts/check-design-contract` parses the §10 palette tables and verifies exact light/dark parity with `app/assets/css/main.css`, plus WCAG contrast for text roles (`≥4.5:1`), control outlines (`border.default ≥3:1` on paper surfaces), and focus rings (`≥3:1` on their respective paper/hardware surfaces). Update the §10 tables and tokens together.
 - The active theme is selected by root `data-theme`.
 - Flag tokens always pair with icon and label, never color alone. Field Desk accent orange is not a flag token.
+
+### Base-control anatomy
+
+| Surface / control | Contract |
+|---|---|
+| Form fields (`NumberField`, dialog inputs/selects, Library search) | Background `surface.default`, border `border.default`, radius `--rt-radius-xs` (2px), `text-ui` text. Focus retains the global `focus` ring and changes the border to `accent`; validation/error text uses `danger.text`. |
+| Field labels (`.rt-field-label`) | Mono `--rt-font-mono`, `--rt-text-small` (11px), weight 600, line-height 1.3, tracking `0.01em`, normal case (`text-transform: none`), secondary text color. |
+| Buttons | Primary/accent use `accent.fill` + `on-accent` with `accent.fill-hover` on hover; secondary uses `surface.raised` + `text.primary` + `border.default` with `border.strong`/`surface.sunken` hover; ghost uses `text.secondary` with `surface.raised` hover; danger uses `danger` + `on-danger` with `danger.hover`. Heights are `28px` (`sm`) / `32px` (`md`) in dense chrome (`36px` for `lg`); radii are 3px (`sm`) / 4px (`md`). Focus uses the surface-appropriate `focus` token. |
+| Icon buttons, tooltips, and popovers | Icon buttons use `28px`/`32px` squares and the button token mappings. Tooltips and paper popovers use `surface.overlay`, `border.default`, `--rt-radius-lg` (5px), and `shadow.panel`; hardware popovers pass hardware surface tokens through `Popover`’s `contentClass`. Tooltip keycaps use `.rt-kbd` (mono, tabular). |
+| Dialogs | Shared classes `.rt-dialog-overlay`, `.rt-dialog-frame`, `.rt-dialog-surface`, `.rt-dialog-header`, `.rt-dialog-title`, `.rt-dialog-description`, `.rt-dialog-body`, and `.rt-dialog-footer`. Confirm, rename, delete, and dirty-replacement guards use `min(calc(100vw - 2rem), 440px)`; import and replace dialogs use `min(calc(100vw - 2rem), 760px)`. Header/footer are `surface.raised` bands separated by `border.subtle` with `space.4` padding (`space.3`/`space.4` in the footer); title is `text-title` (17px, 600, `-0.02em`); description is `text-helper` (12px, muted); dialog surface radius is `--rt-radius-lg` (5px) with the hardware scrim overlay. |
+| Technical readouts | `.rt-numeric` enforces tabular numerals on times, counts, BPM, beats, and numeric fields; `.rt-kbd` uses mono/tabular keycaps. Mono is reserved for technical readouts, keycaps, and measurement labels. |
 
 ## 7. Component inventory
 
@@ -118,8 +130,8 @@ Field Desk’s presentational motifs — the Library six-string tab strip/playhe
 
 **WCAG 2.2 AA**:
 
-- Body text contrast `≥ 4.5:1`.
-- Full keyboard operation with a visible, tokenized focus ring. Never suppress it with `focus:outline-none` or `focus-visible:outline-none`; `local/no-focus-outline-suppression` enforces this. Focus rings must remain visible on both paper and dark hardware surfaces (`focus` / `focus.on-hardware`).
+- Body text contrast `≥ 4.5:1`; control-boundary outlines (`border.default`) and focus rings (`focus` on paper, `focus.on-hardware` on hardware) `≥ 3:1`, validated by `scripts/check-design-contract`.
+- Full keyboard operation with a visible, tokenized focus ring. Never suppress it with `focus:outline-none`, `focus-visible:outline-none`, or plain `outline-none` on native interactive elements (`input`, `select`, `textarea`, `button`, `a`); `local/no-focus-outline-suppression` enforces both. Non-interactive dialog/popover containers may keep `outline-none` only while their focusable children retain visible focus rings. Focus rings must remain visible on both paper and dark hardware surfaces (`focus` / `focus.on-hardware`).
 - Every control has an accessible label.
 - Flags are never color-only: color + icon + label.
 - Pointer targets at least `24px`; native range inputs use at least `h-6` (`local/pointer-target-size` enforces range-input height).

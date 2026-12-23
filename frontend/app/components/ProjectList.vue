@@ -59,7 +59,7 @@ function openDelete(project: PracticeProjectSummary): void {
           type="search"
           placeholder="Search projects…"
           aria-label="Search projects"
-          class="h-8 w-48 max-w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default pl-8 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
+          class="h-8 w-48 max-w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default pl-8 text-ui text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
           :class="searchQuery ? 'pr-8' : 'pr-2'"
           data-testid="project-search"
         >

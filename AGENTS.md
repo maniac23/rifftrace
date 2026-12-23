@@ -24,6 +24,6 @@ When hooks are enabled (`git config core.hooksPath .githooks`), `.githooks/pre-c
 
 Before implementing or reviewing v2 practice, API, persistence, audio, or UI work, read `GLOSSARY.md` and the relevant ADR-0011–0016 records in `docs/adr/`. `docs/design-system.md` remains live for design tokens, accessibility, and the active component inventory; legacy editor sections are retired by ADR-0016. `docs/api.md`, `docs/data-model.md`, `docs/architecture.md`, and `docs/product-spec.md` are live v2 Practice Project contracts. Review-time judgement calls live in `CODING_STANDARDS.md`.
 
-For UI or component work, read `docs/design-system.md` in full before editing — especially layout (§5), component inventory (§7), Inspector motion (§9), and icon sizes (§11).
+For UI or component work, read `docs/design-system.md` in full before editing — especially layout (§5), token architecture and base-control anatomy (§6), component inventory (§7), accessibility (§8), Inspector motion (§9), palette (§10), and icon sizes (§11).
 
 Root `DESIGN.md` and `PRODUCT.md` are historical seed documents; `prototype-design-record.md` and `prototype-notes.md` are historical prototype context, not production requirements.

@@ -44,7 +44,7 @@ const modeOptions = [
 
 const inputClass =
   'h-8 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
-const labelClass = 'block text-[11px] font-medium text-text-secondary'
+const labelClass = 'block text-small font-medium text-text-secondary'
 
 function decimalForBeat(beat: { numerator: number; denominator: number }): string {
   const value = Math.round(rationalToNumber(beat) * HIGHEST_DECIMAL_PLACES) / HIGHEST_DECIMAL_PLACES
@@ -148,7 +148,7 @@ function handleScorePick(side: LoopMarkerSide): void {
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-1.5">
         <Icon :icon="Repeat" :size="16" class="text-accent" />
-        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
+        <p class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary">
           Loop Region
         </p>
       </div>
@@ -169,7 +169,7 @@ function handleScorePick(side: LoopMarkerSide): void {
     </div>
 
     <div>
-      <p id="studio-loop-mode-label" class="mb-1.5 text-[11px] font-medium text-text-secondary">Mode</p>
+      <p id="studio-loop-mode-label" class="mb-1.5 text-small font-medium text-text-secondary">Mode</p>
       <div
         role="radiogroup"
         aria-labelledby="studio-loop-mode-label"
@@ -304,19 +304,19 @@ function handleScorePick(side: LoopMarkerSide): void {
           Pick End on score
         </Button>
       </div>
-      <p v-if="store.loopRegion" class="rt-numeric text-[11px] text-text-muted" data-testid="studio-loop-exact-bounds">
+      <p v-if="store.loopRegion" class="rt-numeric text-small text-text-muted" data-testid="studio-loop-exact-bounds">
         Exact Beats: {{ formatRational(store.loopRegion.startBeat) }} → {{ formatRational(store.loopRegion.endBeat) }}
       </p>
     </div>
 
     <div class="rounded-[var(--rt-radius-md)] border border-border-subtle bg-surface-sunken px-2.5 py-2" data-testid="studio-loop-bounds-summary">
-      <p class="text-[11px] text-text-secondary" data-testid="studio-loop-bounds-readout">
+      <p class="text-small text-text-secondary" data-testid="studio-loop-bounds-readout">
         <span v-if="store.loopRegion">
           Beat {{ formatRational(store.loopRegion.startBeat) }} → {{ formatRational(store.loopRegion.endBeat) }}
         </span>
         <span v-else>No Loop Region set</span>
       </p>
-      <p v-if="bounds" class="rt-numeric mt-0.5 text-[11px] text-text-primary" data-testid="studio-loop-source-bounds">
+      <p v-if="bounds" class="rt-numeric mt-0.5 text-small text-text-primary" data-testid="studio-loop-source-bounds">
         Source {{ formatStudioSourceClock(bounds.startSeconds) }} → {{ formatStudioSourceClock(bounds.endSeconds) }}
       </p>
     </div>
@@ -339,10 +339,10 @@ function handleScorePick(side: LoopMarkerSide): void {
           {{ store.isPreRollEnabled ? 'On' : 'Off' }}
         </button>
       </div>
-      <p class="text-[11px] text-text-muted">
+      <p class="text-small text-text-muted">
         Plays one Measure before the loop once on entry, then loops without replaying it.
       </p>
-      <p v-if="bounds" class="rt-numeric text-[11px] text-text-secondary" data-testid="studio-loop-pre-roll-context">
+      <p v-if="bounds" class="rt-numeric text-small text-text-secondary" data-testid="studio-loop-pre-roll-context">
         <template v-if="store.isPreRollEnabled && bounds.hasPreRollContext">
           Entry Pre-roll: Source {{ formatStudioSourceClock(bounds.preRollStartSeconds) }} → {{ formatStudioSourceClock(bounds.startSeconds) }}
         </template>
@@ -357,7 +357,7 @@ function handleScorePick(side: LoopMarkerSide): void {
 
     <p
       v-if="store.loopNotice"
-      class="flex items-start gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 py-1.5 text-[11px] text-text-primary"
+      class="flex items-start gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 py-1.5 text-small text-text-primary"
       data-testid="studio-loop-popover-notice"
     >
       <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />

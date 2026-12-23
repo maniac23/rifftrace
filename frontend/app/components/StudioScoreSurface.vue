@@ -786,12 +786,12 @@ onBeforeUnmount(() => {
           <div class="flex flex-wrap items-center gap-2">
             <Icon :icon="FileMusic" :size="16" class="text-accent" />
             <span
-              class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary"
+              class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary"
             >
               Imported Tab
             </span>
             <span
-              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent"
+              class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-0.5 text-small font-medium text-accent"
             >
               <Icon :icon="ShieldCheck" :size="16" />
               Authoritative
@@ -817,13 +817,13 @@ onBeforeUnmount(() => {
           aria-label="Written score metadata"
         >
           <div class="min-w-0">
-            <dt class="text-[11px] font-medium text-text-muted">Tuning</dt>
+            <dt class="text-small font-medium text-text-muted">Tuning</dt>
             <dd class="mt-0.5 text-text-primary" data-testid="studio-score-tuning">
               {{ view.tuningName }} · {{ view.tuningLabels.join(' ') }}
             </dd>
           </div>
           <div>
-            <dt class="text-[11px] font-medium text-text-muted">Written tempo</dt>
+            <dt class="text-small font-medium text-text-muted">Written tempo</dt>
             <dd
               class="rt-numeric mt-0.5 text-text-primary"
               data-testid="studio-score-tempo"
@@ -832,7 +832,7 @@ onBeforeUnmount(() => {
               <span data-testid="studio-score-tempo-value">{{ formatTempo(view.initialBpm) }}</span>
               <span
                 v-if="view.tempoChanges.length > 1"
-                class="ml-1 text-[11px] font-normal text-text-secondary"
+                class="ml-1 text-small font-normal text-text-secondary"
                 data-testid="studio-score-tempo-changes"
               >
                 · {{ view.tempoChanges.length }} changes
@@ -840,7 +840,7 @@ onBeforeUnmount(() => {
             </dd>
           </div>
           <div>
-            <dt class="text-[11px] font-medium text-text-muted">Meter</dt>
+            <dt class="text-small font-medium text-text-muted">Meter</dt>
             <dd
               class="rt-numeric mt-0.5 text-text-primary"
               data-testid="studio-score-meter"
@@ -850,7 +850,7 @@ onBeforeUnmount(() => {
             </dd>
           </div>
           <div>
-            <dt class="text-[11px] font-medium text-text-muted">Measures</dt>
+            <dt class="text-small font-medium text-text-muted">Measures</dt>
             <dd
               class="rt-numeric mt-0.5 text-text-primary"
               data-testid="studio-score-measures"
@@ -862,7 +862,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span class="text-[11px] font-medium text-text-muted">Unrolled measures</span>
+        <span class="text-small font-medium text-text-muted">Unrolled measures</span>
         <nav aria-label="Score measures" class="flex flex-wrap items-center gap-1.5">
           <Button
             v-for="measure in measures"
@@ -888,7 +888,7 @@ onBeforeUnmount(() => {
           Replace tab
         </Button>
         <span
-          class="rt-numeric rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-[11px] text-text-secondary"
+          class="rt-numeric rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-sunken px-2 py-0.5 text-small text-text-secondary"
           data-testid="studio-score-selection"
         >
           {{ formatStudioSelection(selection) }}
@@ -989,7 +989,7 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
               <span
-                class="pointer-events-none absolute -top-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                class="pointer-events-none absolute -top-6 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
                 :class="store.selectedLoopMarker === side ? 'opacity-100' : 'opacity-0'"
                 :data-testid="`studio-score-loop-handle-label-${side}`"
               >
@@ -1001,7 +1001,7 @@ onBeforeUnmount(() => {
 
         <div
           v-if="isScoreLoading && !scoreError"
-          class="pointer-events-none absolute right-3 top-3 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-raised px-2.5 py-1 text-[11px] text-text-secondary shadow-sm"
+          class="pointer-events-none absolute right-3 top-3 rounded-[var(--rt-radius-pill)] border border-border-subtle bg-surface-raised px-2.5 py-1 text-small text-text-secondary shadow-sm"
           role="status"
           data-testid="studio-score-loading"
         >

@@ -193,21 +193,21 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
           <div class="flex items-baseline gap-1.5">
-            <span class="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+            <span class="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
               Source Time
             </span>
             <output
-              class="rt-numeric text-[13px] font-semibold text-text-primary"
+              class="rt-numeric text-ui font-semibold text-text-primary"
               data-testid="studio-transport-source-time"
             >
               {{ formatStudioSourceClock(sourceSeconds) }}
             </output>
-            <span class="rt-numeric text-[10px] text-text-muted">
+            <span class="rt-numeric text-micro text-text-muted">
               / {{ formatStudioTime(durationSeconds) }}
             </span>
           </div>
           <div class="flex items-baseline gap-1.5">
-            <span class="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted">
+            <span class="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
               Score
             </span>
             <span
@@ -296,7 +296,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
           </template>
           <p
             id="studio-speed-title"
-            class="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted"
+            class="px-2 pb-1.5 pt-1 text-micro font-semibold uppercase tracking-[0.08em] text-text-muted"
           >
             Playback Speed
           </p>
@@ -331,7 +331,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
         </Popover>
 
         <kbd
-          class="hidden shrink-0 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 py-0.5 text-[10px] text-text-muted sm:inline-block"
+          class="hidden shrink-0 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 py-0.5 text-micro text-text-muted sm:inline-block"
           aria-hidden="true"
         >
           Space
@@ -340,7 +340,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 
       <p
         v-if="store.loopNotice"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="flex items-start gap-1.5 px-1 text-small text-text-secondary"
         role="status"
         data-testid="studio-loop-notice"
       >
@@ -349,7 +349,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
       </p>
       <p
         v-if="loopScorePickHint"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="flex items-start gap-1.5 px-1 text-small text-text-secondary"
         role="status"
         data-testid="studio-loop-score-pick-status"
       >
@@ -359,7 +359,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 
       <p
         v-if="isCompatibilityMode"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="flex items-start gap-1.5 px-1 text-small text-text-secondary"
         role="status"
         data-testid="studio-transport-compatibility"
       >
@@ -369,7 +369,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 
       <p
         v-if="isLoading"
-        class="flex items-center gap-1.5 px-1 text-[11px] text-text-muted"
+        class="flex items-center gap-1.5 px-1 text-small text-text-muted"
         role="status"
         data-testid="studio-transport-loading"
       >
@@ -377,7 +377,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
       </p>
       <p
         v-else-if="isUnavailable"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-flag-out-text"
+        class="flex items-start gap-1.5 px-1 text-small text-flag-out-text"
         role="alert"
         data-testid="studio-transport-unavailable"
       >

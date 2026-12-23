@@ -37,7 +37,7 @@ const measureLabel = computed(() => formatMeasureCount(props.project.measureCoun
       <span class="min-w-0 flex-1">
         <span class="flex items-start justify-between gap-2">
           <span
-            class="line-clamp-2 min-w-0 break-words text-[13px] font-semibold leading-5 text-text-primary"
+            class="line-clamp-2 min-w-0 break-words text-ui font-semibold leading-5 text-text-primary"
             :title="props.project.name"
           >
             {{ props.project.name }}
@@ -53,7 +53,7 @@ const measureLabel = computed(() => formatMeasureCount(props.project.measureCoun
           <span>{{ props.project.tuningName }}</span>
           <span>{{ noteLabel }}</span>
         </span>
-        <span class="mt-1 block text-[11px] text-text-muted">
+        <span class="mt-1 block text-small text-text-muted">
           Updated {{ formatTimestamp(props.project.updatedAt) }}
         </span>
       </span>

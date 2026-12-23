@@ -410,7 +410,7 @@ async function commit(): Promise<void> {
                 v-model="name"
                 type="text"
                 :maxlength="PROJECT_TITLE_MAX_LENGTH"
-                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-ui text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
                 placeholder="My riff"
                 data-testid="import-name-input"
               >
@@ -422,7 +422,7 @@ async function commit(): Promise<void> {
               <select
                 id="import-tuning-select"
                 v-model="tuningId"
-                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors focus:border-accent"
+                class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-ui text-text-primary transition-colors focus:border-accent"
                 data-testid="import-tuning-select"
                 @change="handleTuningChange"
               >
@@ -442,7 +442,7 @@ async function commit(): Promise<void> {
                 <Icon :icon="FileAudio" :size="16" class="text-accent" />
                 Source Audio
               </span>
-              <span class="text-[11px] leading-4 text-text-muted">
+              <span class="text-small leading-4 text-text-muted">
                 {{ PRACTICE_AUDIO_FORMAT_SUMMARY }}. Normalized to mono 44.1 kHz 16-bit WAV.
               </span>
               <input
@@ -452,10 +452,10 @@ async function commit(): Promise<void> {
                 data-testid="import-audio-input"
                 @change="handleAudioChange"
               >
-              <span v-if="audioFile" class="truncate text-[11px] text-text-secondary">
+              <span v-if="audioFile" class="truncate text-small text-text-secondary">
                 {{ audioSizeLabel }}
               </span>
-              <span v-else class="text-[11px] text-text-muted">Max {{ PRACTICE_MAX_AUDIO_MB }} MB</span>
+              <span v-else class="text-small text-text-muted">Max {{ PRACTICE_MAX_AUDIO_MB }} MB</span>
             </label>
 
             <label
@@ -465,7 +465,7 @@ async function commit(): Promise<void> {
                 <Icon :icon="FileMusic" :size="16" class="text-accent" />
                 MIDI or Guitar Pro tab
               </span>
-              <span class="text-[11px] leading-4 text-text-muted">
+              <span class="text-small leading-4 text-text-muted">
                 Standard MIDI (.mid/.midi) or Guitar Pro 3–8 (.gp3/.gp4/.gp5/.gpx/.gp). Guitar Pro is parsed in your browser.
               </span>
               <input
@@ -475,7 +475,7 @@ async function commit(): Promise<void> {
                 data-testid="import-tab-input"
                 @change="handleTabChange"
               >
-              <span v-if="tabFile" class="truncate text-[11px] text-text-secondary">
+              <span v-if="tabFile" class="truncate text-small text-text-secondary">
                 {{ tabFile.name }}
               </span>
             </label>
@@ -498,7 +498,7 @@ async function commit(): Promise<void> {
                 {{ encoding }}
               </option>
             </select>
-            <span class="text-[11px] text-text-muted">
+            <span class="text-small text-text-muted">
               Defaults to windows-1252 for GP3–GP5. Changing it re-parses before commit.
             </span>
           </div>
@@ -515,7 +515,7 @@ async function commit(): Promise<void> {
               <Icon :icon="Upload" :size="16" />
               {{ previewButtonLabel }}
             </Button>
-            <span class="text-[11px] text-text-muted">
+            <span class="text-small text-text-muted">
               {{ previewHint }}
             </span>
           </div>
@@ -547,7 +547,7 @@ async function commit(): Promise<void> {
                 </p>
               </div>
               <span
-                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-small text-text-secondary"
               >
                 <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                 {{ gpPreview.parser }} {{ gpPreview.parserVersion }}
@@ -604,7 +604,7 @@ async function commit(): Promise<void> {
                   {{ track.name }} ({{ formatNoteCount(track.notes.length) }})
                 </option>
               </select>
-              <span class="text-[11px] text-text-muted">
+              <span class="text-small text-text-muted">
                 Supported six-string guitar tracks: <span class="rt-numeric">{{ gpDraft?.draft.tracks.length ?? 0 }}</span>
               </span>
             </div>
@@ -618,7 +618,7 @@ async function commit(): Promise<void> {
                 <Icon :icon="AlertTriangle" :size="16" class="text-danger-text" />
                 Import warnings
               </p>
-              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                 <li v-for="warning in gpPreview.importReport.warnings" :key="warning.code + warning.message">
                   {{ warning.message }} [{{ warning.code }}] ({{ warning.count }})
                 </li>
@@ -631,7 +631,7 @@ async function commit(): Promise<void> {
               data-testid="import-losses"
             >
               <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
-              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                 <li v-for="loss in gpPreview.importReport.losses" :key="loss.code">
                   {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                 </li>
@@ -670,7 +670,7 @@ async function commit(): Promise<void> {
                 </p>
               </div>
               <span
-                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+                class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-small text-text-secondary"
               >
                 <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                 Derived · unlocked
@@ -729,7 +729,7 @@ async function commit(): Promise<void> {
                 <Icon :icon="AlertTriangle" :size="16" class="text-danger-text" />
                 Import warnings
               </p>
-              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                 <li v-for="warning in preview.importReport.warnings" :key="warning.code">
                   {{ warning.message }} ({{ warning.count }})
                 </li>
@@ -742,7 +742,7 @@ async function commit(): Promise<void> {
               data-testid="import-losses"
             >
               <p class="text-xs font-medium text-text-primary">Import loss report</p>
-              <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+              <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                 <li v-for="loss in preview.importReport.losses" :key="loss.code">
                   {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                 </li>
@@ -762,7 +762,7 @@ async function commit(): Promise<void> {
             </div>
 
             <div class="mt-3 max-h-64 overflow-y-auto rounded-[var(--rt-radius-sm)] border border-border-subtle">
-              <table class="w-full border-collapse text-left text-[11px]">
+              <table class="w-full border-collapse text-left text-small">
                 <thead class="sticky top-0 bg-surface-raised text-text-muted">
                   <tr>
                     <th class="px-2 py-1.5 font-medium">Exclude</th>

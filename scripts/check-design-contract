@@ -12,8 +12,58 @@ DESIGN_SYSTEM = ROOT / "docs" / "design-system.md"
 COMMAND_BAR = ROOT / "frontend" / "app" / "components" / "CommandBar.vue"
 COMPONENTS = ROOT / "frontend" / "app" / "components"
 BASE_COMPONENTS = COMPONENTS / "base"
+MAIN_CSS = ROOT / "frontend" / "app" / "assets" / "css" / "main.css"
 # Primitive icon renderer, not a shell component named in the §5 status prose.
 IGNORED_COMMAND_BAR_COMPONENTS = {"Icon"}
+
+PAPER_SURFACES = (
+    "surface.canvas",
+    "surface.default",
+    "surface.raised",
+    "surface.overlay",
+    "surface.sunken",
+)
+HARDWARE_SURFACES = (
+    "surface.hardware",
+    "surface.hardware-raised",
+    "surface.hardware-overlay",
+)
+TEXT_CONTRAST_PAIRS = [
+    *(
+        (role, surface)
+        for role in ("text.primary", "text.secondary", "text.muted", "accent", "danger.text")
+        for surface in PAPER_SURFACES
+    ),
+    *(
+        (role, surface)
+        for role in ("text.on-hardware", "text.on-hardware-muted")
+        for surface in HARDWARE_SURFACES
+    ),
+    ("on-accent", "accent.fill"),
+    ("on-accent", "accent.fill-hover"),
+    ("on-danger", "danger"),
+    ("on-danger", "danger.hover"),
+    ("danger.text", "danger.surface"),
+    ("score.ink", "score.surface"),
+    ("score.ink-muted", "score.surface"),
+    ("flag.low.text", "flag.low.subtle"),
+    ("flag.out.text", "flag.out.subtle"),
+    ("flag.overlap.text", "flag.overlap.subtle"),
+]
+CONTROL_CONTRAST_PAIRS = [
+    *(
+        (role, surface)
+        for role in ("border.default", "focus")
+        for surface in PAPER_SURFACES
+    ),
+    *(
+        ("focus.on-hardware", surface)
+        for surface in HARDWARE_SURFACES
+    ),
+]
+TEXT_CONTRAST_MINIMUM = 4.5
+CONTROL_CONTRAST_MINIMUM = 3.0
+VAR_REFERENCE_PATTERN = re.compile(r"^var\(\s*(--[a-z0-9-]+)\s*\)$", flags=re.IGNORECASE)
 
 
 def section(text: str, number: int) -> str:
@@ -86,11 +136,294 @@ def component_exists(name: str) -> bool:
     return (COMPONENTS / f"{name}.vue").exists() or (BASE_COMPONENTS / f"{name}.vue").exists()
 
 
+def markdown_tables(text: str) -> list[tuple[list[str], list[list[str]]]]:
+    tables: list[tuple[list[str], list[list[str]]]] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        if not lines[index].strip().startswith("|"):
+            index += 1
+            continue
+        block: list[str] = []
+        while index < len(lines) and lines[index].strip().startswith("|"):
+            block.append(lines[index].strip())
+            index += 1
+        if len(block) < 3:
+            continue
+        headers = [cell.strip() for cell in block[0].strip("|").split("|")]
+        separator = [cell.strip() for cell in block[1].strip("|").split("|")]
+        if not all(re.fullmatch(r":?-{3,}:?", cell) for cell in separator):
+            continue
+        rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in block[2:]]
+        tables.append((headers, rows))
+    return tables
+
+
+def extract_code_values(cell: str) -> list[str]:
+    return [value.strip() for value in re.findall(r"`([^`]+)`", cell)]
+
+
+def normalize_css_value(value: str) -> str:
+    return re.sub(r"\s+", "", value.strip()).lower()
+
+
+def parse_documented_palette(section_ten: str) -> dict[str, dict[str, str]]:
+    documented: dict[str, dict[str, str]] = {"light": {}, "dark": {}}
+    saw_token_table = False
+    saw_flag_table = False
+    for headers, rows in markdown_tables(section_ten):
+        if not headers:
+            continue
+        normalized_headers = [header.lower() for header in headers]
+        if headers[0] in {"Semantic token", "Token"}:
+            light_index = next(
+                (index for index, header in enumerate(normalized_headers) if header.startswith("light")),
+                None,
+            )
+            dark_index = next(
+                (index for index, header in enumerate(normalized_headers) if header.startswith("dark")),
+                None,
+            )
+            if light_index is None or dark_index is None:
+                continue
+            saw_token_table = True
+            for row in rows:
+                if len(row) <= max(light_index, dark_index):
+                    raise ValueError(f"Malformed palette row in §10: {row!r}")
+                token_values = extract_code_values(row[0])
+                light_values = extract_code_values(row[light_index])
+                dark_values = extract_code_values(row[dark_index])
+                if len(token_values) != 1 or len(light_values) != 1 or len(dark_values) != 1:
+                    raise ValueError(f"Malformed palette row in §10: {row!r}")
+                documented["light"][token_values[0]] = normalize_css_value(light_values[0])
+                documented["dark"][token_values[0]] = normalize_css_value(dark_values[0])
+        elif headers[0] == "Flag" and len(headers) > 3 and "Token prefix" in headers[1]:
+            saw_flag_table = True
+            dark_index = next(
+                (index for index, header in enumerate(normalized_headers) if header.startswith("dark")),
+                None,
+            )
+            light_index = next(
+                (index for index, header in enumerate(normalized_headers) if header.startswith("light")),
+                None,
+            )
+            if light_index is None or dark_index is None:
+                continue
+            for row in rows:
+                if len(row) <= max(light_index, dark_index):
+                    raise ValueError(f"Malformed flag palette row in §10: {row!r}")
+                prefixes = extract_code_values(row[1])
+                light_values = extract_code_values(row[light_index])
+                dark_values = extract_code_values(row[dark_index])
+                if len(prefixes) != 1 or len(light_values) != 3 or len(dark_values) != 3:
+                    raise ValueError(f"Malformed flag palette row in §10: {row!r}")
+                for suffix, light_value, dark_value in zip(
+                    ("base", "subtle", "text"),
+                    light_values,
+                    dark_values,
+                    strict=True,
+                ):
+                    token = f"{prefixes[0]}.{suffix}"
+                    documented["light"][token] = normalize_css_value(light_value)
+                    documented["dark"][token] = normalize_css_value(dark_value)
+    if not saw_token_table or not saw_flag_table:
+        raise ValueError("Could not find the expected token and flag palette tables in §10.")
+    return documented
+
+
+def css_blocks(css_text: str) -> list[tuple[str, str]]:
+    text = re.sub(r"/\*.*?\*/", "", css_text, flags=re.DOTALL)
+    blocks: list[tuple[str, str]] = []
+    depth = 0
+    header_start = 0
+    block_body_start = 0
+    header = ""
+    quote: str | None = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in {'"', "'"}:
+            quote = char
+        elif char == "{":
+            if depth == 0:
+                header = text[header_start:index].strip()
+                block_body_start = index + 1
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                raise ValueError("Unbalanced closing brace in CSS.")
+            depth -= 1
+            if depth == 0:
+                blocks.append((header, text[block_body_start:index]))
+                header_start = index + 1
+        elif char == ";" and depth == 0:
+            header_start = index + 1
+        index += 1
+    if depth != 0:
+        raise ValueError("Unbalanced opening brace in CSS.")
+    return blocks
+
+
+def css_declarations(body: str) -> dict[str, str]:
+    declarations: dict[str, str] = {}
+    for match in re.finditer(r"(--[A-Za-z0-9-]+)\s*:\s*([^;]+)", body):
+        declarations[match.group(1)] = match.group(2).strip()
+    return declarations
+
+
+def css_theme_values(css_text: str) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    primitives: dict[str, str] = {}
+    themes: dict[str, dict[str, str]] = {"light": {}, "dark": {}}
+    for header, body in css_blocks(css_text):
+        declarations = css_declarations(body)
+        if re.search(r"\[data-theme=['\"]light['\"]\]", header):
+            themes["light"].update(declarations)
+        elif re.search(r"\[data-theme=['\"]dark['\"]\]", header):
+            themes["dark"].update(declarations)
+        elif header == ":root":
+            primitives.update(declarations)
+    return primitives, themes
+
+
+def resolve_css_value(
+    value: str,
+    variables: dict[str, str],
+    seen: frozenset[str] = frozenset(),
+) -> str:
+    current = value.strip()
+    match = VAR_REFERENCE_PATTERN.fullmatch(current)
+    if not match:
+        return normalize_css_value(current)
+    variable = match.group(1)
+    if variable in seen:
+        raise ValueError(f"Cyclic CSS variable reference at {variable}.")
+    if variable not in variables:
+        raise ValueError(f"Unknown CSS variable {variable}.")
+    return resolve_css_value(variables[variable], variables, seen | {variable})
+
+
+def palette_contract_errors(design_text: str, css_text: str) -> list[str]:
+    try:
+        documented = parse_documented_palette(section(design_text, 10))
+        primitives, theme_variables = css_theme_values(css_text)
+    except ValueError as error:
+        return [f"Design palette contract could not be read: {error}"]
+
+    errors: list[str] = []
+    resolved_values: dict[str, dict[str, str]] = {"light": {}, "dark": {}}
+    for theme, tokens in documented.items():
+        variables = {**primitives, **theme_variables[theme]}
+        for token, expected in tokens.items():
+            variable = f"--rt-{token.replace('.', '-')}"
+            if variable not in variables:
+                errors.append(
+                    f"Palette token `{token}` ({theme}) is documented in "
+                    f"{DESIGN_SYSTEM.relative_to(ROOT)} §10 but `{variable}` is missing from "
+                    f"{MAIN_CSS.relative_to(ROOT)}."
+                )
+                continue
+            try:
+                actual = resolve_css_value(variables[variable], variables)
+            except ValueError as error:
+                errors.append(f"Palette token `{token}` ({theme}) could not resolve: {error}")
+                continue
+            resolved_values[theme][token] = actual
+            if actual != expected:
+                errors.append(
+                    f"Palette token `{token}` ({theme}) is `{actual}` in "
+                    f"{MAIN_CSS.relative_to(ROOT)} but `{expected}` in "
+                    f"{DESIGN_SYSTEM.relative_to(ROOT)} §10."
+                )
+
+    for theme, tokens in documented.items():
+        for foreground, background in TEXT_CONTRAST_PAIRS:
+            errors.extend(
+                contrast_errors(
+                    theme,
+                    tokens,
+                    foreground,
+                    background,
+                    TEXT_CONTRAST_MINIMUM,
+                )
+            )
+        for foreground, background in CONTROL_CONTRAST_PAIRS:
+            errors.extend(
+                contrast_errors(
+                    theme,
+                    tokens,
+                    foreground,
+                    background,
+                    CONTROL_CONTRAST_MINIMUM,
+                )
+            )
+    return errors
+
+
+def parse_color(value: str) -> tuple[float, float, float]:
+    normalized = normalize_css_value(value)
+    hex_match = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{6})", normalized)
+    if hex_match:
+        digits = hex_match.group(1)
+        if len(digits) == 3:
+            digits = "".join(character * 2 for character in digits)
+        return tuple(int(digits[index : index + 2], 16) / 255 for index in (0, 2, 4))
+    rgb_match = re.fullmatch(r"rgba?\(([^)]+)\)", normalized)
+    if rgb_match:
+        components = rgb_match.group(1).split(",")
+        if len(components) not in {3, 4}:
+            raise ValueError(f"Unsupported color value {value!r}.")
+        if len(components) == 4 and float(components[3]) < 1:
+            raise ValueError(f"Translucent color {value!r} cannot be checked for contrast.")
+        return tuple(float(component) / 255 for component in components[:3])
+    raise ValueError(f"Unsupported color value {value!r}.")
+
+
+def relative_luminance(rgb: tuple[float, float, float]) -> float:
+    channels = [
+        channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in rgb
+    ]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+
+
+def contrast_ratio(foreground: tuple[float, float, float], background: tuple[float, float, float]) -> float:
+    lighter = max(relative_luminance(foreground), relative_luminance(background))
+    darker = min(relative_luminance(foreground), relative_luminance(background))
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def contrast_errors(
+    theme: str,
+    tokens: dict[str, str],
+    foreground: str,
+    background: str,
+    minimum: float,
+) -> list[str]:
+    if foreground not in tokens or background not in tokens:
+        return []
+    try:
+        ratio = contrast_ratio(parse_color(tokens[foreground]), parse_color(tokens[background]))
+    except ValueError as error:
+        return [f"Contrast for `{foreground}` on `{background}` ({theme}) could not be computed: {error}"]
+    if ratio + 1e-9 >= minimum:
+        return []
+    return [
+        f"Contrast for `{foreground}` on `{background}` ({theme}) is {ratio:.2f}:1 "
+        f"but must be at least {minimum:.1f}:1 ({DESIGN_SYSTEM.relative_to(ROOT)} §8/§10)."
+    ]
+
+
 def main() -> int:
     design_text = DESIGN_SYSTEM.read_text()
     section_five = section(design_text, 5)
     section_seven = section(design_text, 7)
-    errors: list[str] = []
+    errors: list[str] = palette_contract_errors(design_text, MAIN_CSS.read_text())
 
     status_text = current_implementation_status(section_five)
     for name in command_bar_components():

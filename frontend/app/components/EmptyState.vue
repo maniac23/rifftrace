@@ -25,7 +25,7 @@ const props = withDefaults(
       <Icon :icon="props.icon" :size="props.compact ? 16 : 20" />
     </div>
     <p class="text-sm font-medium text-text-primary">{{ props.title }}</p>
-    <p v-if="props.description" class="mt-1 max-w-[420px] text-[13px] leading-relaxed text-text-muted">
+    <p v-if="props.description" class="mt-1 max-w-[420px] text-ui leading-relaxed text-text-muted">
       {{ props.description }}
     </p>
     <div v-if="$slots.default" class="mt-4 flex flex-wrap items-center justify-center gap-2">

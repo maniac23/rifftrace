@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
         <Icon :icon="AudioLines" :size="16" class="text-accent" />
         <h2
           id="studio-source-audio-heading"
-          class="text-[11px] font-semibold uppercase tracking-[0.08em] text-text-secondary"
+          class="text-small font-semibold uppercase tracking-[0.08em] text-text-secondary"
         >
           Source Audio
         </h2>
@@ -443,7 +443,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex items-center gap-2">
-        <span class="text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+        <span class="text-small font-medium uppercase tracking-[0.06em] text-text-muted">
           Source Time
         </span>
         <output
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
         </Button>
         <span
           v-if="store.isSyncMode"
-          class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent"
+          class="inline-flex items-center gap-1 rounded-[var(--rt-radius-pill)] border border-accent/40 bg-accent/10 px-2 py-1 text-small font-medium text-accent"
           data-testid="studio-sync-mode-indicator"
         >
           <Icon :icon="Pin" :size="16" />
@@ -563,7 +563,7 @@ onBeforeUnmount(() => {
               :class="marker.selected ? 'border-accent' : 'border-text-muted'"
             />
             <span
-              class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+              class="pointer-events-none absolute left-1/2 top-1.5 -translate-x-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
               :class="marker.selected ? 'opacity-100' : 'opacity-0'"
             >
               {{ marker.label }}
@@ -589,7 +589,7 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
               <span
-                class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-[10px] text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
+                class="pointer-events-none absolute bottom-1 left-1/2 whitespace-nowrap rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-overlay px-1.5 py-0.5 text-micro text-text-primary transition-opacity duration-[var(--rt-motion-fast)] group-hover:opacity-100 group-focus:opacity-100"
                 :class="isLoopSideSelected(side) ? 'opacity-100' : 'opacity-0'"
                 :data-testid="`studio-loop-handle-label-${side}`"
               >
@@ -606,7 +606,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-text-muted">
+      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small text-text-muted">
         <p>
           <template v-if="store.isSyncMode">
             Sync mode is on. Click the waveform to seek and pin the selected beat to that Source Time.

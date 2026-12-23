@@ -234,6 +234,15 @@ const TAILWIND_SPACING_PX = 4
 const RANGE_INPUT_HEIGHT_PATTERN =
   /\b(?:min-)?h-(?:(\d+(?:\.\d+)?)|\[(\d+(?:\.\d+)?)px\])\b/g
 
+function isBoundClassAttribute(attribute) {
+  return attribute.type === 'VAttribute'
+    && attribute.value
+    && attribute.key.type === 'VDirectiveKey'
+    && attribute.key.name?.name === 'bind'
+    && attribute.key.argument?.type === 'VIdentifier'
+    && attribute.key.argument.name === 'class'
+}
+
 function getStaticClassText(node) {
   for (const attribute of node.startTag.attributes) {
     if (attribute.type !== 'VAttribute' || !attribute.value) continue
@@ -241,10 +250,7 @@ function getStaticClassText(node) {
       if (attribute.value.type === 'VLiteral') return attribute.value.value
     }
     if (
-      attribute.key.type === 'VDirectiveKey'
-      && attribute.key.directive === 'bind'
-      && attribute.key.argument?.type === 'VIdentifier'
-      && attribute.key.argument.name === 'class'
+      isBoundClassAttribute(attribute)
       && attribute.value.type === 'VExpressionContainer'
       && attribute.value.expression?.type === 'Literal'
       && typeof attribute.value.expression.value === 'string'
@@ -308,6 +314,10 @@ const pointerTargetSize = {
 const RAW_HEX_COLOR_PATTERN = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F])/g
 const FOCUS_OUTLINE_SUPPRESSION_PATTERN =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*focus(?:-visible)?:outline-none\b/g
+const PLAIN_OUTLINE_NONE_PATTERN = /(?<![\w:-])outline-none\b/
+const INTERACTIVE_TAG_NAMES = new Set(['a', 'button', 'input', 'select', 'textarea'])
+const ARBITRARY_TYPE_SIZE_PATTERN =
+  /(?:^|[\s'"`])(?:[a-z0-9-]+:)*text-\[(?:length:)?-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|pt|pc|in|cm|mm|q|ch|ex|vw|vh|vmin|vmax|lh|rlh|%)(?:\/[\d.]+)?\]/g
 const FLAG_TOKEN_PATTERN =
   /\b(?:bg|border|text|ring)-flag-(?:low|out|overlap)-(?:base|subtle|text)(?:\/[0-9]+)?\b/g
 // Existing Flag markers and semantic alert/destructive controls may use flag
@@ -332,6 +342,29 @@ function isInsideComment(sourceCode, index) {
 function isFlagTokenFileAllowed(filename) {
   const normalized = filename.replaceAll('\\', '/')
   return [...FLAG_TOKEN_ALLOWED_FILES].some((allowed) => normalized.endsWith(`/${allowed}`))
+}
+
+function getClassAttributeTexts(node, sourceCode) {
+  const texts = []
+  for (const attribute of node.startTag.attributes) {
+    if (attribute.type !== 'VAttribute' || !attribute.value) continue
+    if (
+      attribute.key.type === 'VIdentifier'
+      && attribute.key.name === 'class'
+      && attribute.value.type === 'VLiteral'
+    ) {
+      texts.push({ attribute, text: attribute.value.value })
+      continue
+    }
+    if (
+      isBoundClassAttribute(attribute)
+      && attribute.value.type === 'VExpressionContainer'
+      && attribute.value.expression
+    ) {
+      texts.push({ attribute, text: sourceCode.getText(attribute.value.expression) })
+    }
+  }
+  return texts
 }
 
 const noRawPalette = {
@@ -376,7 +409,8 @@ const noFocusOutlineSuppression = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Forbid focus:outline-none utilities that remove keyboard focus indicators.',
+      description:
+        'Forbid focus:outline-none utilities and plain outline-none on native interactive elements.',
     },
     messages: {
       suppression:
@@ -386,7 +420,8 @@ const noFocusOutlineSuppression = {
   },
   create(context) {
     const sourceCode = context.sourceCode
-    return {
+    const services = sourceCode.parserServices
+    const scriptVisitors = {
       Program() {
         const text = sourceCode.text
         FOCUS_OUTLINE_SUPPRESSION_PATTERN.lastIndex = 0
@@ -404,6 +439,57 @@ const noFocusOutlineSuppression = {
             })
           }
           match = FOCUS_OUTLINE_SUPPRESSION_PATTERN.exec(text)
+        }
+      },
+    }
+    if (!services?.defineTemplateBodyVisitor) return scriptVisitors
+    return services.defineTemplateBodyVisitor(
+      {
+        VElement(node) {
+          if (!INTERACTIVE_TAG_NAMES.has(node.rawName)) return
+          for (const { attribute, text } of getClassAttributeTexts(node, sourceCode)) {
+            if (!PLAIN_OUTLINE_NONE_PATTERN.test(text)) continue
+            context.report({ node: attribute, messageId: 'suppression' })
+          }
+        },
+      },
+      scriptVisitors,
+    )
+  },
+}
+
+const noArbitraryTypeSize = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Forbid arbitrary font-size utilities in favor of type-scale tokens.',
+    },
+    messages: {
+      size: 'Arbitrary font size `{{size}}` is forbidden; use a type-scale token (text-micro, text-small, text-helper, text-ui, text-body, text-title, or text-display).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const sourceCode = context.sourceCode
+    return {
+      Program() {
+        const text = sourceCode.text
+        ARBITRARY_TYPE_SIZE_PATTERN.lastIndex = 0
+        let match = ARBITRARY_TYPE_SIZE_PATTERN.exec(text)
+        while (match) {
+          const value = match[0].trimStart()
+          const start = match.index + (match[0].length - value.length)
+          if (!isInsideComment(sourceCode, start)) {
+            context.report({
+              loc: {
+                start: sourceCode.getLocFromIndex(start),
+                end: sourceCode.getLocFromIndex(start + value.length),
+              },
+              messageId: 'size',
+              data: { size: value },
+            })
+          }
+          match = ARBITRARY_TYPE_SIZE_PATTERN.exec(text)
         }
       },
     }
@@ -462,6 +548,7 @@ export default withNuxt(
         rules: {
           'boolean-name-prefix': booleanNamePrefix,
           'icon-token-size': iconTokenSize,
+          'no-arbitrary-type-size': noArbitraryTypeSize,
           'no-flag-token-misuse': noFlagTokenMisuse,
           'no-focus-outline-suppression': noFocusOutlineSuppression,
           'no-magic-numbers': noMagicNumbers,
@@ -473,6 +560,7 @@ export default withNuxt(
     rules: {
       'local/boolean-name-prefix': 'error',
       'local/icon-token-size': 'error',
+      'local/no-arbitrary-type-size': 'error',
       'local/no-flag-token-misuse': 'error',
       'local/no-focus-outline-suppression': 'error',
       'local/no-raw-palette': 'error',

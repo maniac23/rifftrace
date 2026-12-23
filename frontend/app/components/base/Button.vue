@@ -41,7 +41,7 @@ const VARIANT_CLASSES: Record<Variant, string> = {
 
 const SIZE_CLASSES: Record<Size, string> = {
   sm: 'h-7 justify-center px-2.5 text-xs rounded-[var(--rt-radius-sm)]',
-  md: 'h-8 justify-center px-3 text-[13px] rounded-[var(--rt-radius-md)]',
+  md: 'h-8 justify-center px-3 text-ui rounded-[var(--rt-radius-md)]',
   lg: 'h-9 justify-center px-4 text-sm rounded-[var(--rt-radius-md)]',
   auto: 'h-auto w-full justify-between px-2 py-2 text-left text-xs rounded-[var(--rt-radius-sm)]',
 }

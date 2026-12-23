@@ -67,12 +67,12 @@ const activeSummary = computed(() => {
           <span class="hidden text-text-muted md:inline" aria-hidden="true">/</span>
           <span
             v-if="store.activeProject"
-            class="min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-text-primary"
+            class="min-w-0 truncate text-ui font-semibold tracking-[-0.01em] text-text-primary"
             data-testid="command-bar-project-name"
           >
             {{ store.activeProject.name }}
           </span>
-          <span v-else class="min-w-0 truncate text-[13px] text-text-muted">Project</span>
+          <span v-else class="min-w-0 truncate text-ui text-text-muted">Project</span>
         </template>
       </div>
 

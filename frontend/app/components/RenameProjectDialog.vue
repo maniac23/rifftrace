@@ -130,7 +130,7 @@ async function submit(): Promise<void> {
               v-model="name"
               type="text"
               :maxlength="PROJECT_TITLE_MAX_LENGTH"
-              class="mt-1 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
+              class="mt-1 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-ui text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
               placeholder="Project name"
               data-testid="rename-input"
               @blur="isTouched = true"

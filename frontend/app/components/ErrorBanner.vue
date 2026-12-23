@@ -35,7 +35,7 @@ const toneClasses = computed(() => {
   >
     <Icon :icon="icon" :size="16" class="mt-0.5" />
     <div class="min-w-0 flex-1">
-      <p class="break-words text-[13px] font-medium leading-5">{{ props.title }}</p>
+      <p class="break-words text-ui font-medium leading-5">{{ props.title }}</p>
       <p v-if="props.message" class="mt-0.5 break-words text-xs leading-relaxed opacity-90">
         {{ props.message }}
       </p>
