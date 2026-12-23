@@ -81,9 +81,3 @@ class Tempo(ApiModel):
         if not math.isfinite(value):
             raise ValueError("bpm must be finite")
         return value
-
-
-class HealthResponse(ApiModel):
-    status: Literal["ok"] = "ok"
-    ffmpeg: bool
-    version: str

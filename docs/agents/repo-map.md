@@ -29,7 +29,8 @@ Key code and test locations for implementation and review work.
 - `backend/app/services/guitar_pro_import.py` — Guitar Pro report validation, repeat/alternate-ending unrolling and fallback, expansion limits, exact rational timeline/tempo/meter maps, notation preservation, and active-track/tuning validation.
 - `backend/app/services/practice_limits.py` — configurable audio, request, measure/note, and JSON limits.
 - `backend/app/api/health_routes.py` — `GET /api/health` returning `{status, ffmpeg, version}` with no transcription runtime status.
-- `backend/app/models/shared.py` — retained shared strict models (`Tuning`, `TuningString`, `TimeSignature`, `Tempo`, `HealthResponse`).
+- `backend/app/models/shared.py` — retained shared strict models (`ApiModel`, `Tuning`, `TuningString`, `TimeSignature`, `Tempo`).
+- `backend/app/models/health.py` — `GET /api/health` response model (`{status, ffmpeg, version}`).
 - `backend/app/storage/practice.py` — staged atomic v2 bundle storage under `${RIFFTRACE_DATA_DIR}/projects/<id>/`, per-project locking around read/mutate/swap, staged bundle promotion for create and replace with `expectedAnchorRevision`/`updatedAt` re-check at promotion, rollback and orphaned-backup recovery, manifest SHA-256 verification, alignment save/revision conflict handling, legacy/invalid bundle skipping, newer-schema rejection.
 - `backend/app/services/audio.py` — FFmpeg normalization/integrity checks and audio filename/MIME helpers.
 - `backend/app/services/tunings.py` — built-in six-string tunings and Tuning model conversion.

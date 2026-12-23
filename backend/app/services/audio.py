@@ -7,7 +7,6 @@ from pathlib import Path
 
 from app.errors import ApiError
 
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_DURATION_SECONDS = 60.0
 SUPPORTED_FORMATS = frozenset({"wav", "mp3", "m4a", "ogg", "flac"})
 

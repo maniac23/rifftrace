@@ -3,9 +3,17 @@ from __future__ import annotations
 import math
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from app.models.shared import TimeSignature, Tuning
+from app.models.shared import (
+    ApiModel,
+    TimeSignature,
+    Tuning,
+    _reject_bool,
+    _require_integer,
+)
+
+PracticeModel = ApiModel
 
 PARSER_NAME = "rifftrace-midi"
 PARSER_VERSION = "1.0.0"
@@ -17,22 +25,6 @@ GP_FILE_EXTENSIONS = frozenset({".gp", ".gp3", ".gp4", ".gp5", ".gpx"})
 HandTechnique = Literal["none", "origin", "destination", "both"]
 
 
-class PracticeModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-def _reject_bool(value: object, field_name: str) -> object:
-    if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a number, not a boolean")
-    return value
-
-
-def _require_int(value: object) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("must be an integer")
-    return value
-
-
 class Rational(PracticeModel):
     numerator: int
     denominator: int = Field(ge=1)
@@ -40,7 +32,7 @@ class Rational(PracticeModel):
     @field_validator("numerator", "denominator", mode="before")
     @classmethod
     def require_integer(cls, value: object) -> int:
-        return _require_int(value)
+        return _require_integer(value)
 
     @model_validator(mode="after")
     def require_reduced(self) -> Rational:
@@ -104,7 +96,7 @@ class Position(PracticeModel):
     @field_validator("string", "fret", mode="before")
     @classmethod
     def require_integer(cls, value: object) -> int:
-        return _require_int(value)
+        return _require_integer(value)
 
 
 class SourceAudioMetadata(PracticeModel):
@@ -231,7 +223,7 @@ class ImportedNote(PracticeModel):
     @field_validator("velocity", mode="before")
     @classmethod
     def require_integer(cls, value: object) -> int:
-        return _require_int(value)
+        return _require_integer(value)
 
     @model_validator(mode="after")
     def validate_timing(self) -> ImportedNote:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-def test_health_reports_service_and_runtime_readiness(client):
+def test_health_reports_service_and_ffmpeg_readiness(client):
     response = client.get("/api/health")
 
     assert response.status_code == 200

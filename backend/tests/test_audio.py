@@ -3,11 +3,13 @@ from __future__ import annotations
 import pytest
 
 from app.errors import ApiError
+from app.services import audio
 from app.services.audio import (
     audio_format_from_filename,
     default_mime_type,
     sanitize_filename,
     validate_audio_filename,
+    validate_duration,
 )
 
 
@@ -34,3 +36,14 @@ def test_default_mime_type_falls_back_for_generic_uploads() -> None:
     assert default_mime_type("wav", "audio/custom") == "audio/custom"
     assert default_mime_type("wav", "application/octet-stream") == "audio/wav"
     assert default_mime_type("flac", None) == "audio/flac"
+
+
+def test_validate_duration_accepts_up_to_the_limit_and_rejects_long_audio(monkeypatch, tmp_path):
+    path = tmp_path / "take.wav"
+    monkeypatch.setattr(audio, "probe_duration_seconds", lambda _path: 60.0)
+    assert validate_duration(path) == 60.0
+
+    monkeypatch.setattr(audio, "probe_duration_seconds", lambda _path: 60.01)
+    with pytest.raises(ApiError) as exc_info:
+        validate_duration(path)
+    assert exc_info.value.code == "AUDIO_TOO_LONG"

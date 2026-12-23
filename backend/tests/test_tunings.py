@@ -4,7 +4,12 @@ import pytest
 from pydantic import ValidationError
 
 from app.models.shared import Tuning
-from app.services.tunings import builtin_tuning, default_tuning, to_tuning_strings
+from app.services.tunings import (
+    BUILTIN_TUNING_IDS,
+    builtin_tuning,
+    default_tuning,
+    to_tuning_strings,
+)
 
 BUILTIN_CASES = [
     ("standard", "Standard E", [40, 45, 50, 55, 59, 64]),
@@ -38,6 +43,7 @@ def test_builtin_tunings_are_canonical(tuning_id: str, name: str, open_pitches: 
 
 
 def test_unknown_tuning_returns_none_and_default_is_standard() -> None:
+    assert BUILTIN_TUNING_IDS == ("standard", "drop-d", "half-step-down", "dadgad", "open-g")
     assert builtin_tuning("unknown") is None
     assert default_tuning() == builtin_tuning("standard")
 

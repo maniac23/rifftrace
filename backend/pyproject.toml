@@ -53,7 +53,6 @@ ignore_decorators = [
 # Retained generic audio/tempo/tuning foundations for verification work; covered by
 # backend/tests/test_audio.py, test_tempo.py, and test_tunings.py.
 ignore_names = [
-  "MAX_UPLOAD_BYTES",
   "validate_duration",
   "TempoDetector",
   "detect_tempo",
