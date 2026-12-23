@@ -406,6 +406,7 @@ const FIELD_DESK_TOKENS = {
   canvas: '--rt-surface-canvas',
   surfaceDefault: '--rt-surface-default',
   surfaceOverlay: '--rt-surface-overlay',
+  surfaceRaised: '--rt-surface-raised',
   surfaceSunken: '--rt-surface-sunken',
   borderDefault: '--rt-border-default',
   textMuted: '--rt-text-muted',
@@ -470,6 +471,19 @@ export async function expectFieldDeskChromeAbsent(page: Page): Promise<void> {
   await expect(page.locator('body')).not.toContainText('Midnight Riff — Take 04')
   await expect(page.locator('body')).not.toContainText('Row density')
   await expect(page.locator('body')).not.toContainText('Hardware detail')
+}
+
+export function cssHexToRgb(hex: string): string {
+  const value = hex.replace('#', '')
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
+  return `rgb(${channels.join(', ')})`
+}
+
+export function parseCssTimeToMs(value: string): number {
+  const trimmed = value.trim()
+  if (trimmed.endsWith('ms')) return Number.parseFloat(trimmed)
+  if (trimmed.endsWith('s')) return Number.parseFloat(trimmed) * 1000
+  return 0
 }
 
 export function trackProjectMutations(page: Page): string[] {

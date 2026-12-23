@@ -445,7 +445,7 @@ async function commit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),760px)]"
+        class="rt-dialog-frame rt-dialog-surface rt-replace-dialog w-[min(calc(100vw-2rem),760px)]"
         data-testid="replace-dialog"
       >
         <div class="rt-dialog-header">
@@ -474,7 +474,7 @@ async function commit(): Promise<void> {
         <div class="rt-scrollbar rt-dialog-body">
           <div v-if="isAudioReplacement" class="grid gap-3">
             <label
-              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
+              class="rt-replace-card flex min-w-0 cursor-pointer flex-col gap-2"
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileAudio" :size="16" class="text-accent" />
@@ -486,7 +486,7 @@ async function commit(): Promise<void> {
               <input
                 type="file"
                 :accept="PRACTICE_AUDIO_ACCEPT"
-                class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                class="rt-replace-file-input text-xs text-text-secondary"
                 data-testid="replace-audio-input"
                 @change="handleAudioChange"
               >
@@ -498,7 +498,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="audioFile && store.activeProject"
-              class="min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 text-xs text-text-secondary"
+              class="rt-replace-card rt-replace-preview min-w-0 text-xs text-text-secondary"
               aria-label="Source Audio replacement review"
               data-testid="replace-audio-review"
             >
@@ -543,7 +543,7 @@ async function commit(): Promise<void> {
               </div>
 
               <label
-                class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
+                class="rt-replace-card flex min-w-0 cursor-pointer flex-col gap-2"
               >
                 <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                   <Icon :icon="FileMusic" :size="16" class="text-accent" />
@@ -555,7 +555,7 @@ async function commit(): Promise<void> {
                 <input
                   type="file"
                   :accept="PRACTICE_TAB_ACCEPT"
-                  class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                  class="rt-replace-file-input text-xs text-text-secondary"
                   data-testid="replace-tab-input"
                   @change="handleTabChange"
                 >
@@ -604,7 +604,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="gpPreview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
+              class="rt-replace-card rt-replace-preview mt-4 min-w-0"
               aria-labelledby="replace-gp-preview-heading"
               data-testid="replace-gp-preview"
             >
@@ -621,7 +621,7 @@ async function commit(): Promise<void> {
                   </p>
                 </div>
                 <span
-                  class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-small text-text-secondary"
+                  class="rt-replace-badge inline-flex items-center gap-1 px-2 py-1 text-small text-text-secondary"
                 >
                   <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                   {{ gpPreview.parser }} {{ gpPreview.parserVersion }}
@@ -678,7 +678,7 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="gpPreview.importReport.warnings.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-warnings"
               >
                 <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
@@ -697,7 +697,7 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="gpPreview.importReport.losses.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-losses"
               >
                 <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
@@ -708,7 +708,7 @@ async function commit(): Promise<void> {
                 </ul>
               </div>
 
-              <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <label class="rt-replace-confirm mt-3 text-xs text-text-secondary">
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
@@ -723,7 +723,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="preview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3"
+              class="rt-replace-preview mt-4 min-w-0"
               aria-labelledby="replace-preview-heading"
               data-testid="replace-preview"
             >
@@ -739,7 +739,7 @@ async function commit(): Promise<void> {
                   </p>
                 </div>
                 <span
-                  class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-small text-text-secondary"
+                  class="rt-replace-badge inline-flex items-center gap-1 px-2 py-1 text-small text-text-secondary"
                 >
                   <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                   Derived · unlocked
@@ -787,7 +787,7 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="preview.importReport.warnings.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-warnings"
               >
                 <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
@@ -803,7 +803,7 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="preview.importReport.losses.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-losses"
               >
                 <p class="text-xs font-medium text-text-primary">Import loss report</p>
@@ -823,9 +823,9 @@ async function commit(): Promise<void> {
                 data-testid="replace-unmapped-warning"
               />
 
-              <div class="mt-3 max-h-64 overflow-y-auto rounded-[var(--rt-radius-sm)] border border-border-subtle">
-                <table class="w-full border-collapse text-left text-small">
-                  <thead class="sticky top-0 bg-surface-raised text-text-muted">
+              <div class="rt-replace-table-wrap mt-3 max-h-64 overflow-y-auto">
+                <table class="rt-replace-table w-full border-collapse text-left text-small">
+                  <thead class="sticky top-0 text-text-muted">
                     <tr>
                       <th class="px-2 py-1.5 font-medium">Exclude</th>
                       <th class="px-2 py-1.5 font-medium">Pitch</th>
@@ -840,7 +840,7 @@ async function commit(): Promise<void> {
                     <tr
                       v-for="note in notes"
                       :key="note.id"
-                      class="border-t border-border-subtle text-text-secondary"
+                      class="rt-replace-table__row border-t text-text-secondary"
                       :data-note-id="note.id"
                       :data-note-unmapped="note.unmapped ? 'true' : 'false'"
                     >
@@ -876,7 +876,7 @@ async function commit(): Promise<void> {
                 </table>
               </div>
 
-              <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <label class="rt-replace-confirm mt-3 text-xs text-text-secondary">
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
@@ -900,7 +900,7 @@ async function commit(): Promise<void> {
 
           <div
             v-if="isAudioReplacement || candidateTab"
-            class="mt-4 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 text-xs"
+            class="rt-replace-card rt-replace-alignment mt-4 text-xs"
             :data-alignment-mode="isAlignmentResetRequired ? 'reset' : 'preserve'"
             data-testid="replace-alignment-notice"
           >
@@ -954,3 +954,122 @@ async function commit(): Promise<void> {
     @confirm="confirmResetAndCommit"
   />
 </template>
+
+<style scoped>
+.rt-replace-dialog {
+  background: var(--rt-surface-overlay);
+  border-color: var(--rt-border-default);
+}
+
+.rt-replace-card {
+  padding: 12px;
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-lg);
+  background: var(--rt-surface-default);
+}
+
+.rt-replace-preview {
+  border-color: var(--rt-border-subtle);
+}
+
+label.rt-replace-card {
+  transition: border-color var(--rt-motion-fast) ease, background var(--rt-motion-fast) ease;
+}
+
+label.rt-replace-card:hover {
+  border-color: var(--rt-border-strong);
+}
+
+label.rt-replace-card:focus-within {
+  border-color: var(--rt-accent);
+  box-shadow: 0 0 0 1px var(--rt-accent);
+}
+
+.rt-replace-dialog :deep(.rt-replace-file-input) {
+  padding: 0;
+  color: var(--rt-text-secondary);
+  font-size: var(--rt-text-small);
+}
+
+.rt-replace-dialog :deep(.rt-replace-file-input)::file-selector-button {
+  margin-right: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-raised);
+  color: var(--rt-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--rt-motion-fast) ease, background var(--rt-motion-fast) ease;
+}
+
+.rt-replace-dialog :deep(.rt-replace-file-input)::file-selector-button:hover {
+  border-color: var(--rt-accent);
+}
+
+.rt-replace-badge {
+  border: 1px solid var(--rt-accent);
+  border-radius: var(--rt-radius-sm);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rt-replace-report {
+  padding: 8px;
+  border: 1px solid var(--rt-border-subtle);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-raised);
+}
+
+.rt-replace-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.rt-replace-confirm input[type='checkbox'],
+.rt-replace-table input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--rt-accent-fill);
+  cursor: pointer;
+}
+
+.rt-replace-confirm input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.rt-replace-table-wrap {
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-default);
+}
+
+.rt-replace-table thead {
+  background: var(--rt-surface-raised);
+}
+
+.rt-replace-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rt-border-default);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rt-replace-table__row {
+  border-color: var(--rt-border-subtle);
+}
+
+.rt-replace-table__row[data-note-unmapped='true'] {
+  background: var(--rt-flag-out-subtle);
+}
+</style>

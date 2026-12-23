@@ -39,6 +39,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 const PRACTICE_AUDIO_CACHE_BUST_PARAM = 'generation'
+const INSPECTOR_UNMOUNT_FALLBACK_MS = 400
 
 const store = usePracticeStore()
 const studioRoot = ref<HTMLElement | null>(null)
@@ -49,12 +50,16 @@ const isWideViewport = ref(
 )
 const selection = ref<StudioSelection | null>(null)
 const transportView = ref<PracticeTransportView | null>(null)
+const isInspectorContentMounted = ref(
+  isWideViewport.value && store.isStudioInspectorOpen === true,
+)
 const liveStatus = ref('')
 let transport: PracticeTransport | null = null
 let playbackFrame: number | null = null
 let seekRevision = 0
 let previousLoopPhase: LoopPlaybackPhase | null = null
 let wideQuery: MediaQueryList | null = null
+let inspectorUnmountTimer: ReturnType<typeof setTimeout> | null = null
 
 const project = computed<PracticeProject | null>(() => store.displayedProject)
 const isInspectorOpen = computed(() => store.isStudioInspectorOpen === true)
@@ -225,12 +230,43 @@ function handlePendingReplacementOpenChange(isNextOpen: boolean): void {
   if (!isNextOpen) store.cancelPendingReplacement()
 }
 
-watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
-  if (!wide && open) {
-    await nextTick()
-    drawerPanel.value?.focus()
-  }
-})
+function cancelInspectorUnmount(): void {
+  if (inspectorUnmountTimer === null) return
+  clearTimeout(inspectorUnmountTimer)
+  inspectorUnmountTimer = null
+}
+
+function finishInspectorCollapse(): void {
+  cancelInspectorUnmount()
+  if (!isInspectorOpen.value) isInspectorContentMounted.value = false
+}
+
+function handleInspectorDockTransitionEnd(event: TransitionEvent): void {
+  if (event.target !== event.currentTarget || event.propertyName !== 'width') return
+  finishInspectorCollapse()
+}
+
+watch(
+  [isWideViewport, isInspectorOpen],
+  async ([wide, open]) => {
+    cancelInspectorUnmount()
+    if (wide && open) {
+      isInspectorContentMounted.value = true
+      return
+    }
+    if (!wide) {
+      isInspectorContentMounted.value = false
+      if (open) {
+        await nextTick()
+        drawerPanel.value?.focus()
+      }
+      return
+    }
+    if (!isInspectorContentMounted.value) return
+    inspectorUnmountTimer = setTimeout(finishInspectorCollapse, INSPECTOR_UNMOUNT_FALLBACK_MS)
+  },
+  { immediate: true },
+)
 
 async function seekTransport(sourceSeconds: number): Promise<void> {
   const controller = transport
@@ -458,6 +494,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposeTransport()
+  cancelInspectorUnmount()
   wideQuery?.removeEventListener('change', syncWideViewport)
   wideQuery = null
   if (typeof document !== 'undefined') {
@@ -528,8 +565,9 @@ onBeforeUnmount(() => {
           :aria-hidden="isInspectorOpen ? undefined : 'true'"
           aria-label="Studio Inspector"
           data-testid="studio-inspector-dock"
+          @transitionend="handleInspectorDockTransitionEnd"
         >
-          <div v-if="isInspectorOpen" class="rt-inspector-inner h-full">
+          <div v-if="isInspectorContentMounted" class="rt-inspector-inner h-full">
             <StudioInspector
               :project="project"
               :selection="selection"
@@ -549,7 +587,7 @@ onBeforeUnmount(() => {
         <aside
           id="studio-inspector"
           ref="drawerPanel"
-          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,calc(100vw-30px))] border-l border-border-hardware bg-surface-hardware text-on-hardware shadow-2xl"
+          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,calc(100vw-30px))] border-l border-border-hardware bg-surface-hardware text-text-on-hardware shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label="Studio Inspector"

@@ -1,9 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { THEME_STORAGE_KEY } from '../../app/lib/constants'
 import {
+  cssHexToRgb,
   expectFieldDeskChromeAbsent,
+  gpFixture,
   importAndOpenStudioProject,
   importGuitarProProject,
+  makeWavBuffer,
+  parseCssTimeToMs,
   readFieldDeskTokens,
   readRenderedScoreSurfaceWidth,
   startTestBackend,
@@ -101,12 +105,6 @@ async function readHardwareFocus(page: Page): Promise<{
   expect(probeStyle.outlineStyle).toBe('solid')
   expect(Number.parseFloat(probeStyle.outlineWidth)).toBeGreaterThanOrEqual(2)
   return probeStyle
-}
-
-function cssHexToRgb(hex: string): string {
-  const value = hex.replace('#', '')
-  const channels = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
-  return `rgb(${channels.join(', ')})`
 }
 
 async function readStudioDeskGeometry(page: Page) {
@@ -320,13 +318,6 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(html).toHaveAttribute('data-boot-theme', 'light')
 })
-
-function parseCssTimeToMs(value: string): number {
-  const trimmed = value.trim()
-  if (trimmed.endsWith('ms')) return Number.parseFloat(trimmed)
-  if (trimmed.endsWith('s')) return Number.parseFloat(trimmed) * 1000
-  return 0
-}
 
 type AmbientMotion = {
   riffHead: { duration: string; iterations: string; name: string }
@@ -660,4 +651,270 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   await expect(page.locator('body')).not.toContainText('Display scale')
   await expect(page.locator('body')).not.toContainText('Previous variant')
   await expect(page.getByRole('button', { name: 'Next variant' })).toHaveCount(0)
+})
+
+test('renders Field Desk Studio hardware popovers, replace dialogs, inspector drawer, and state-driven motion', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await importAndOpenStudioProject(page, 'Field Desk Hardware Studio', 'complex-gp8.gp', 30)
+  const lightTokens = await readFieldDeskTokens(page)
+  const lightHardware = cssHexToRgb(lightTokens.hardware)
+  const lightOnHardware = cssHexToRgb(lightTokens.textOnHardware)
+  const lightBorderHardware = cssHexToRgb(lightTokens.borderHardware)
+  const lightSurfaceOverlay = cssHexToRgb(lightTokens.surfaceOverlay)
+  const lightSurfaceRaised = cssHexToRgb(lightTokens.surfaceRaised)
+  const lightSurfaceDefault = cssHexToRgb(lightTokens.surfaceDefault)
+  const lightBorderDefault = cssHexToRgb(lightTokens.borderDefault)
+
+  const readPopoverStyle = (popover: Locator) =>
+    popover.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        backgroundColor: style.backgroundColor,
+        color: style.color,
+        borderColor: style.borderColor,
+        borderRadius: style.borderRadius,
+      }
+    })
+
+  for (const [triggerTestId, popoverName] of [
+    ['studio-eq-trigger', 'Pocket EQ'],
+    ['studio-loop-trigger', 'Loop Region'],
+    ['studio-speed-trigger', 'Playback Speed'],
+  ] as const) {
+    const trigger = page.getByTestId(triggerTestId)
+    await trigger.click()
+    const popover = page.getByRole('dialog', { name: popoverName })
+    await expect(popover).toBeVisible()
+    expect(await readPopoverStyle(popover)).toEqual({
+      backgroundColor: lightHardware,
+      color: lightOnHardware,
+      borderColor: lightBorderHardware,
+      borderRadius: '5px',
+    })
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  }
+
+  const dock = page.getByTestId('studio-inspector-dock')
+  const dockTransition = await dock.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      duration: style.transitionDuration,
+      timingFunction: style.transitionTimingFunction,
+    }
+  })
+  expect(parseCssTimeToMs(dockTransition.duration)).toBe(280)
+  expect(dockTransition.timingFunction).toBe('cubic-bezier(0.77, 0, 0.175, 1)')
+  const collapseSnapshot = await page.evaluate(async () => {
+    const close = document.querySelector<HTMLButtonElement>('button[aria-label="Close Inspector"]')
+    close?.click()
+    await new Promise(requestAnimationFrame)
+    const dockElement = document.querySelector<HTMLElement>('[data-testid="studio-inspector-dock"]')
+    const inner = dockElement?.querySelector('.rt-inspector-inner')
+    return {
+      collapsed: dockElement?.dataset.collapsed ?? '',
+      innerMounted: Boolean(inner),
+      width: dockElement ? getComputedStyle(dockElement).width : '',
+    }
+  })
+  expect(collapseSnapshot.collapsed).toBe('true')
+  expect(collapseSnapshot.innerMounted).toBe(true)
+  expect(collapseSnapshot.width).not.toBe('0px')
+  await expect(page.getByTestId('studio-inspector')).toHaveCount(0)
+  await expect(dock).toHaveAttribute('data-collapsed', 'true')
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  const inspectorToggle = page.getByTestId('studio-inspector-toggle')
+  const drawer = page.getByTestId('studio-inspector-drawer')
+  await inspectorToggle.click()
+  await expect(drawer).toBeVisible()
+  const drawerStyle = await drawer.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      color: style.color,
+      borderLeftColor: style.borderLeftColor,
+      animationName: style.animationName,
+      animationDuration: style.animationDuration,
+    }
+  })
+  expect(drawerStyle.backgroundColor).toBe(lightHardware)
+  expect(drawerStyle.color).toBe(lightOnHardware)
+  expect(drawerStyle.borderLeftColor).toBe(lightBorderHardware)
+  expect(drawerStyle.animationName).toContain('rt-reveal')
+  expect(parseCssTimeToMs(drawerStyle.animationDuration)).toBe(160)
+  await page.keyboard.press('Escape')
+  await expect(drawer).toHaveCount(0)
+  await expect(inspectorToggle).toBeFocused()
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.motion = 'off'
+  })
+  await inspectorToggle.click()
+  await expect(drawer).toBeVisible()
+  expect(
+    parseCssTimeToMs(
+      await drawer.evaluate((element) => getComputedStyle(element).animationDuration),
+    ),
+  ).toBeLessThanOrEqual(0.01)
+  await page.keyboard.press('Escape')
+  await expect(inspectorToggle).toBeFocused()
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.motion
+  })
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await inspectorToggle.click()
+  await expect(drawer).toBeVisible()
+  expect(
+    parseCssTimeToMs(
+      await drawer.evaluate((element) => getComputedStyle(element).animationDuration),
+    ),
+  ).toBeLessThanOrEqual(0.01)
+  await page.keyboard.press('Escape')
+  await expect(inspectorToggle).toBeFocused()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const replaceDialog = page.getByTestId('replace-dialog')
+  await page.getByTestId('studio-replace-audio').click()
+  await expect(replaceDialog).toBeVisible()
+  const audioDialogChrome = await replaceDialog.evaluate((element) => {
+    const header = element.querySelector('.rt-dialog-header')
+    const footer = element.querySelector('.rt-dialog-footer')
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderRadius: style.borderRadius,
+      headerBackground: header ? getComputedStyle(header).backgroundColor : '',
+      footerBackground: footer ? getComputedStyle(footer).backgroundColor : '',
+    }
+  })
+  expect(audioDialogChrome).toEqual({
+    backgroundColor: lightSurfaceOverlay,
+    borderColor: lightBorderDefault,
+    borderRadius: '5px',
+    headerBackground: lightSurfaceRaised,
+    footerBackground: lightSurfaceRaised,
+  })
+  const audioCard = page.locator('label.rt-replace-card', {
+    has: page.getByTestId('replace-audio-input'),
+  })
+  const audioCardStyle = await audioCard.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderRadius: style.borderRadius,
+      padding: style.padding,
+    }
+  })
+  expect(audioCardStyle).toEqual({
+    backgroundColor: lightSurfaceDefault,
+    borderColor: lightBorderDefault,
+    borderRadius: '5px',
+    padding: '12px',
+  })
+  await page.getByTestId('replace-audio-input').setInputFiles({
+    name: 'field-desk-replace.wav',
+    mimeType: 'audio/wav',
+    buffer: makeWavBuffer(7, 330),
+  })
+  const audioReview = page.getByTestId('replace-audio-review')
+  await expect(audioReview).toBeVisible()
+  const audioReviewStyle = await audioReview.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderRadius: style.borderRadius,
+    }
+  })
+  expect(audioReviewStyle).toEqual({
+    backgroundColor: lightSurfaceDefault,
+    borderRadius: '5px',
+  })
+  await expect(page.getByTestId('replace-alignment-notice')).toHaveCSS(
+    'background-color',
+    lightSurfaceDefault,
+  )
+  await page.getByTestId('replace-cancel-button').click()
+  await expect(replaceDialog).toHaveCount(0)
+
+  await page.getByTestId('studio-replace-tab').click()
+  await expect(replaceDialog).toBeVisible()
+  const tabCard = page.locator('label.rt-replace-card', {
+    has: page.getByTestId('replace-tab-input'),
+  })
+  await expect(tabCard).toHaveCSS('background-color', lightSurfaceDefault)
+  await expect(tabCard).toHaveCSS('border-radius', '5px')
+  await page.getByTestId('replace-tab-input').setInputFiles(gpFixture('legacy-gp5.gp5'))
+  await page.getByTestId('replace-preview-button').click()
+  const gpPreview = page.getByTestId('replace-gp-preview')
+  await expect(gpPreview).toBeVisible()
+  const gpPreviewStyle = await gpPreview.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderRadius: style.borderRadius,
+    }
+  })
+  expect(gpPreviewStyle).toEqual({
+    backgroundColor: lightSurfaceDefault,
+    borderRadius: '5px',
+  })
+  await expect(gpPreview.locator('.rt-replace-confirm')).toHaveCSS('display', 'flex')
+  await page.getByTestId('replace-cancel-button').click()
+  await expect(replaceDialog).toHaveCount(0)
+
+  await page.getByTestId('studio-inspector-toggle').click()
+  await expect(page.getByTestId('studio-inspector')).toBeVisible()
+  await page.getByTestId('studio-sync-pin-measure-1').click()
+  await expect(page.getByTestId('studio-sync-dirty')).toHaveText('Unsaved')
+  await page.getByTestId('studio-replace-audio').click()
+  const dirtyDialog = page.getByTestId('replace-dirty-dialog')
+  await expect(dirtyDialog).toBeVisible()
+  const dirtyDialogChrome = await dirtyDialog.evaluate((element) => {
+    const header = element.querySelector('.rt-dialog-header')
+    const footer = element.querySelector('.rt-dialog-footer')
+    const style = getComputedStyle(element)
+    return {
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderRadius: style.borderRadius,
+      width: element.getBoundingClientRect().width,
+      headerBackground: header ? getComputedStyle(header).backgroundColor : '',
+      footerBackground: footer ? getComputedStyle(footer).backgroundColor : '',
+    }
+  })
+  expect(dirtyDialogChrome).toEqual({
+    backgroundColor: lightSurfaceOverlay,
+    borderColor: lightBorderDefault,
+    borderRadius: '5px',
+    width: 440,
+    headerBackground: lightSurfaceRaised,
+    footerBackground: lightSurfaceRaised,
+  })
+  await page.getByTestId('replace-dirty-discard').click()
+  await expect(dirtyDialog).toHaveCount(0)
+  await expect(replaceDialog).toBeVisible()
+  await page.getByTestId('replace-cancel-button').click()
+  await expect(replaceDialog).toHaveCount(0)
+
+  await page.getByTestId('studio-theme-toggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const darkTokens = await readFieldDeskTokens(page)
+  const darkSurfaceOverlay = cssHexToRgb(darkTokens.surfaceOverlay)
+  const darkSurfaceDefault = cssHexToRgb(darkTokens.surfaceDefault)
+  await page.getByTestId('studio-replace-audio').click()
+  await expect(replaceDialog).toBeVisible()
+  await expect(replaceDialog).toHaveCSS('background-color', darkSurfaceOverlay)
+  await expect(
+    page.locator('label.rt-replace-card', { has: page.getByTestId('replace-audio-input') }),
+  ).toHaveCSS('background-color', darkSurfaceDefault)
+  await page.getByTestId('replace-cancel-button').click()
+  await expect(replaceDialog).toHaveCount(0)
 })
