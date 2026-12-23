@@ -54,19 +54,21 @@ function cancel(): void {
 <template>
   <AlertDialogRoot :open="props.isOpen" @update:open="handleOpenChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         :data-testid="props.testId"
       >
-        <AlertDialogTitle class="text-sm font-semibold text-text-primary">
-          {{ props.title }}
-        </AlertDialogTitle>
-        <AlertDialogDescription class="mt-1 text-helper text-text-muted">
-          {{ props.description }}
-        </AlertDialogDescription>
+        <div class="rt-dialog-header">
+          <AlertDialogTitle class="rt-dialog-title">
+            {{ props.title }}
+          </AlertDialogTitle>
+          <AlertDialogDescription class="rt-dialog-description">
+            {{ props.description }}
+          </AlertDialogDescription>
+        </div>
 
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <div class="rt-dialog-footer">
           <Button
             variant="secondary"
             size="md"

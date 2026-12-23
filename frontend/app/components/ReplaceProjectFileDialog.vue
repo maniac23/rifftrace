@@ -443,17 +443,17 @@ async function commit(): Promise<void> {
 <template>
   <DialogRoot :open="true" @update:open="handleDialogOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),760px)]"
         data-testid="replace-dialog"
       >
-        <div class="flex items-start justify-between gap-3 border-b border-border-subtle p-4">
+        <div class="rt-dialog-header">
           <div class="min-w-0">
-            <DialogTitle class="text-sm font-semibold text-text-primary">
+            <DialogTitle class="rt-dialog-title">
               {{ dialogTitle }}
             </DialogTitle>
-            <DialogDescription class="mt-1 text-helper text-text-muted">
+            <DialogDescription class="rt-dialog-description">
               {{ dialogDescription }}
             </DialogDescription>
           </div>
@@ -471,34 +471,34 @@ async function commit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+        <div class="rt-scrollbar rt-dialog-body">
           <div v-if="isAudioReplacement" class="grid gap-3">
             <label
-              class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+              class="rt-replace-card flex min-w-0 cursor-pointer flex-col gap-2"
             >
               <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                 <Icon :icon="FileAudio" :size="16" class="text-accent" />
                 New Source Audio
               </span>
-              <span class="text-[11px] leading-4 text-text-muted">
+              <span class="text-small leading-4 text-text-muted">
                 {{ PRACTICE_AUDIO_FORMAT_SUMMARY }}. Normalized to mono 44.1 kHz 16-bit WAV.
               </span>
               <input
                 type="file"
                 :accept="PRACTICE_AUDIO_ACCEPT"
-                class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                class="rt-replace-file-input"
                 data-testid="replace-audio-input"
                 @change="handleAudioChange"
               >
-              <span v-if="audioFile" class="truncate text-[11px] text-text-secondary" data-testid="replace-audio-summary">
+              <span v-if="audioFile" class="truncate text-small text-text-secondary" data-testid="replace-audio-summary">
                 {{ audioSizeLabel }}
               </span>
-              <span v-else class="text-[11px] text-text-muted">Max {{ PRACTICE_MAX_AUDIO_MB }} MB</span>
+              <span v-else class="text-small text-text-muted">Max {{ PRACTICE_MAX_AUDIO_MB }} MB</span>
             </label>
 
             <section
               v-if="audioFile && store.activeProject"
-              class="min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 text-xs text-text-secondary"
+              class="rt-replace-card rt-replace-preview min-w-0 text-xs text-text-secondary"
               aria-label="Source Audio replacement review"
               data-testid="replace-audio-review"
             >
@@ -515,7 +515,7 @@ async function commit(): Promise<void> {
                   <dd class="truncate text-text-primary">{{ audioFile.name }}</dd>
                 </div>
               </dl>
-              <p class="mt-2 text-[11px] text-text-muted">
+              <p class="mt-2 text-small text-text-muted">
                 The Imported Tab, active track, title, creation date, and original tab snapshot stay unchanged.
               </p>
             </section>
@@ -524,13 +524,13 @@ async function commit(): Promise<void> {
           <template v-else>
             <div class="grid gap-3 sm:grid-cols-2">
               <div v-if="!isGuitarPro" class="min-w-0">
-                <label class="block text-xs font-medium text-text-secondary" for="replace-tuning-select">
+                <label class="rt-field-label block text-text-secondary" for="replace-tuning-select">
                   Tuning
                 </label>
                 <select
                   id="replace-tuning-select"
                   v-model="tuningId"
-                  class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2.5 text-[13px] text-text-primary outline-none transition-colors focus:border-accent"
+                  class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-ui text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-tuning-select"
                   :disabled="isPreviewing"
                   @change="handleTuningChange"
@@ -543,23 +543,23 @@ async function commit(): Promise<void> {
               </div>
 
               <label
-                class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong"
+                class="rt-replace-card flex min-w-0 cursor-pointer flex-col gap-2"
               >
                 <span class="flex items-center gap-2 text-xs font-medium text-text-primary">
                   <Icon :icon="FileMusic" :size="16" class="text-accent" />
                   New MIDI or Guitar Pro tab
                 </span>
-                <span class="text-[11px] leading-4 text-text-muted">
+                <span class="text-small leading-4 text-text-muted">
                   Standard MIDI (.mid/.midi) or Guitar Pro 3–8 (.gp3/.gp4/.gp5/.gpx/.gp).
                 </span>
                 <input
                   type="file"
                   :accept="PRACTICE_TAB_ACCEPT"
-                  class="text-xs text-text-secondary file:mr-2 file:rounded-[var(--rt-radius-sm)] file:border-0 file:bg-surface-raised file:px-2 file:py-1 file:text-xs file:text-text-primary"
+                  class="rt-replace-file-input"
                   data-testid="replace-tab-input"
                   @change="handleTabChange"
                 >
-                <span v-if="tabFile" class="truncate text-[11px] text-text-secondary">
+                <span v-if="tabFile" class="truncate text-small text-text-secondary">
                   {{ tabFile.name }}
                 </span>
               </label>
@@ -569,11 +569,11 @@ async function commit(): Promise<void> {
               v-if="isGuitarPro && isLegacyGp"
               class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
             >
-              <label for="replace-encoding-select" class="font-medium">Legacy text encoding</label>
+              <label for="replace-encoding-select" class="rt-field-label text-text-secondary">Legacy text encoding</label>
               <select
                 id="replace-encoding-select"
                 v-model="gpEncoding"
-                class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                 data-testid="replace-encoding-select"
                 :disabled="isPreviewing"
                 @change="handleEncodingChange"
@@ -582,7 +582,7 @@ async function commit(): Promise<void> {
                   {{ encoding }}
                 </option>
               </select>
-              <span class="text-[11px] text-text-muted">
+              <span class="text-small text-text-muted">
                 Defaults to windows-1252 for GP3–GP5. Changing it re-parses before commit.
               </span>
             </div>
@@ -599,12 +599,12 @@ async function commit(): Promise<void> {
                 <Icon :icon="Upload" :size="16" />
                 {{ previewButtonLabel }}
               </Button>
-              <span class="text-[11px] text-text-muted">{{ previewHint }}</span>
+              <span class="text-small text-text-muted">{{ previewHint }}</span>
             </div>
 
             <section
               v-if="gpPreview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+              class="rt-replace-card rt-replace-preview mt-4 min-w-0"
               aria-labelledby="replace-gp-preview-heading"
               data-testid="replace-gp-preview"
             >
@@ -621,7 +621,7 @@ async function commit(): Promise<void> {
                   </p>
                 </div>
                 <span
-                  class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+                  class="rt-replace-badge inline-flex items-center gap-1 px-2 py-1 text-small text-text-secondary"
                 >
                   <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                   {{ gpPreview.parser }} {{ gpPreview.parserVersion }}
@@ -632,19 +632,19 @@ async function commit(): Promise<void> {
                 <span v-if="gpPrimaryTempo">
                   Tempo:
                   <span class="rt-numeric">{{ formatRationalNumber(gpPrimaryTempo.bpm) }} BPM</span>
-                  ({{ gpPreview.writtenTempoMap.length }}
+                  (<span class="rt-numeric">{{ gpPreview.writtenTempoMap.length }}</span>
                   {{ gpPreview.writtenTempoMap.length === 1 ? 'entry' : 'entries' }})
                 </span>
                 <span v-if="gpPrimaryTimeSignature">
-                  Time signature: {{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}
+                  Time signature: <span class="rt-numeric">{{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}</span>
                 </span>
                 <span>Tuning: {{ gpPreview.tuning.name }}</span>
                 <span>
-                  Measures: {{ gpPreview.sourceMeasureCount }} source →
-                  {{ gpPreview.measures.length }} expanded
-                  ({{ gpPreview.repeatExpansionCount }} repeat expansion)
+                  Measures: <span class="rt-numeric">{{ gpPreview.sourceMeasureCount }}</span> source →
+                  <span class="rt-numeric">{{ gpPreview.measures.length }}</span> expanded
+                  (<span class="rt-numeric">{{ gpPreview.repeatExpansionCount }}</span> repeat expansion)
                 </span>
-                <span>Notes: {{ formatNoteCount(gpPreview.noteCount) }}</span>
+                <span>Notes: <span class="rt-numeric">{{ formatNoteCount(gpPreview.noteCount) }}</span></span>
                 <span>Encoding used: {{ gpPreview.encoding }}</span>
               </div>
 
@@ -658,11 +658,11 @@ async function commit(): Promise<void> {
               />
 
               <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                <label for="replace-active-track-select" class="font-medium">Active track</label>
+                <label for="replace-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
                 <select
                   id="replace-active-track-select"
                   v-model="activeTrackId"
-                  class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                  class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-active-track-select"
                   :disabled="isPreviewing"
                   @change="handleActiveTrackChange"
@@ -671,21 +671,21 @@ async function commit(): Promise<void> {
                     {{ track.name }} ({{ formatNoteCount(track.notes.length) }})
                   </option>
                 </select>
-                <span class="text-[11px] text-text-muted">
-                  Supported six-string guitar tracks: {{ gpDraft?.draft.tracks.length ?? 0 }}
+                <span class="text-small text-text-muted">
+                  Supported six-string guitar tracks: <span class="rt-numeric">{{ gpDraft?.draft.tracks.length ?? 0 }}</span>
                 </span>
               </div>
 
               <div
                 v-if="gpPreview.importReport.warnings.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-warnings"
               >
                 <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
                   <Icon :icon="AlertTriangle" :size="16" class="text-text-muted" />
                   Import warnings
                 </p>
-                <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                   <li
                     v-for="warning in gpPreview.importReport.warnings"
                     :key="warning.code + warning.message"
@@ -697,22 +697,21 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="gpPreview.importReport.losses.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-losses"
               >
                 <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
-                <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                   <li v-for="loss in gpPreview.importReport.losses" :key="loss.code">
-                    {{ loss.message }} ({{ loss.count }})
+                    {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                   </li>
                 </ul>
               </div>
 
-              <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <label class="rt-replace-confirm mt-3 text-xs text-text-secondary">
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
-                  class="mt-0.5"
                   data-testid="replace-confirm-gp-review"
                 >
                 <span>
@@ -723,7 +722,7 @@ async function commit(): Promise<void> {
 
             <section
               v-if="preview"
-              class="mt-4 min-w-0 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3"
+              class="rt-replace-preview mt-4 min-w-0"
               aria-labelledby="replace-preview-heading"
               data-testid="replace-preview"
             >
@@ -739,7 +738,7 @@ async function commit(): Promise<void> {
                   </p>
                 </div>
                 <span
-                  class="inline-flex items-center gap-1 rounded-[var(--rt-radius-sm)] border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
+                  class="rt-replace-badge inline-flex items-center gap-1 px-2 py-1 text-small text-text-secondary"
                 >
                   <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
                   Derived · unlocked
@@ -770,11 +769,11 @@ async function commit(): Promise<void> {
                 v-if="preview.tracks.length > 1"
                 class="mt-3 flex flex-wrap items-center gap-2 text-xs text-text-secondary"
               >
-                <label for="replace-midi-active-track-select" class="font-medium">Active track</label>
+                <label for="replace-midi-active-track-select" class="rt-field-label text-text-secondary">Active track</label>
                 <select
                   id="replace-midi-active-track-select"
                   v-model="activeTrackId"
-                  class="h-8 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-xs text-text-primary outline-none transition-colors focus:border-accent"
+                  class="h-8 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-xs text-text-primary transition-colors focus:border-accent"
                   data-testid="replace-active-track-select"
                   :disabled="isPreviewing"
                   @change="handleActiveTrackChange"
@@ -787,29 +786,29 @@ async function commit(): Promise<void> {
 
               <div
                 v-if="preview.importReport.warnings.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-warnings"
               >
                 <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
                   <Icon :icon="AlertTriangle" :size="16" class="text-text-muted" />
                   Import warnings
                 </p>
-                <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                   <li v-for="warning in preview.importReport.warnings" :key="warning.code">
-                    {{ warning.message }} ({{ warning.count }})
+                    {{ warning.message }} (<span class="rt-numeric">{{ warning.count }}</span>)
                   </li>
                 </ul>
               </div>
 
               <div
                 v-if="preview.importReport.losses.length > 0"
-                class="mt-3 rounded-[var(--rt-radius-sm)] border border-border-subtle p-2"
+                class="rt-replace-report mt-3"
                 data-testid="replace-losses"
               >
                 <p class="text-xs font-medium text-text-primary">Import loss report</p>
-                <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
+                <ul class="mt-1 list-disc space-y-1 pl-5 text-small text-text-secondary">
                   <li v-for="loss in preview.importReport.losses" :key="loss.code">
-                    {{ loss.message }} ({{ loss.count }})
+                    {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                   </li>
                 </ul>
               </div>
@@ -823,24 +822,24 @@ async function commit(): Promise<void> {
                 data-testid="replace-unmapped-warning"
               />
 
-              <div class="mt-3 max-h-64 overflow-y-auto rounded-[var(--rt-radius-sm)] border border-border-subtle">
-                <table class="w-full border-collapse text-left text-[11px]">
-                  <thead class="sticky top-0 bg-surface-raised text-text-muted">
+              <div class="rt-replace-table-wrap mt-3 max-h-64 overflow-y-auto">
+                <table class="rt-replace-table w-full border-collapse text-left text-small">
+                  <thead class="sticky top-0">
                     <tr>
-                      <th class="px-2 py-1.5 font-medium">Exclude</th>
-                      <th class="px-2 py-1.5 font-medium">Pitch</th>
-                      <th class="px-2 py-1.5 font-medium">Start beat</th>
-                      <th class="px-2 py-1.5 font-medium">Duration</th>
-                      <th class="px-2 py-1.5 font-medium">Velocity</th>
-                      <th class="px-2 py-1.5 font-medium">Position</th>
-                      <th class="px-2 py-1.5 font-medium">Status</th>
+                      <th>Exclude</th>
+                      <th>Pitch</th>
+                      <th>Start beat</th>
+                      <th>Duration</th>
+                      <th>Velocity</th>
+                      <th>Position</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr
                       v-for="note in notes"
                       :key="note.id"
-                      class="border-t border-border-subtle text-text-secondary"
+                      class="rt-replace-table__row border-t text-text-secondary"
                       :data-note-id="note.id"
                       :data-note-unmapped="note.unmapped ? 'true' : 'false'"
                     >
@@ -848,7 +847,7 @@ async function commit(): Promise<void> {
                         <label class="flex min-h-6 min-w-6 cursor-pointer items-center justify-center">
                           <input
                             type="checkbox"
-                            class="h-4 w-4 cursor-pointer"
+                            class="cursor-pointer"
                             :checked="note.excluded"
                             :aria-label="`Exclude note ${midiToNoteName(note.pitch)}`"
                             :data-testid="`replace-exclude-${note.id}`"
@@ -876,11 +875,10 @@ async function commit(): Promise<void> {
                 </table>
               </div>
 
-              <label class="mt-3 flex items-start gap-2 text-xs text-text-secondary">
+              <label class="rt-replace-confirm mt-3 text-xs text-text-secondary">
                 <input
                   v-model="isConfirmed"
                   type="checkbox"
-                  class="mt-0.5"
                   data-testid="replace-confirm-mapping"
                 >
                 <span>
@@ -900,7 +898,7 @@ async function commit(): Promise<void> {
 
           <div
             v-if="isAudioReplacement || candidateTab"
-            class="mt-4 rounded-[var(--rt-radius-md)] border border-border-default bg-surface-sunken p-3 text-xs"
+            class="rt-replace-card rt-replace-alignment mt-4 text-xs"
             :data-alignment-mode="isAlignmentResetRequired ? 'reset' : 'preserve'"
             data-testid="replace-alignment-notice"
           >
@@ -912,7 +910,7 @@ async function commit(): Promise<void> {
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle p-4">
+        <div class="rt-dialog-footer justify-between">
           <span class="text-xs text-text-muted">{{ footerHint }}</span>
           <div class="flex items-center gap-2">
             <Button
@@ -954,3 +952,119 @@ async function commit(): Promise<void> {
     @confirm="confirmResetAndCommit"
   />
 </template>
+
+<style scoped>
+.rt-replace-card {
+  padding: 12px;
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-lg);
+  background: var(--rt-surface-default);
+}
+
+.rt-replace-preview {
+  border-color: var(--rt-border-subtle);
+}
+
+label.rt-replace-card {
+  transition: border-color var(--rt-motion-fast) ease, background var(--rt-motion-fast) ease;
+}
+
+label.rt-replace-card:hover {
+  border-color: var(--rt-border-strong);
+}
+
+label.rt-replace-card:focus-within {
+  border-color: var(--rt-focus);
+  box-shadow: 0 0 0 1px var(--rt-focus);
+}
+
+.rt-replace-file-input {
+  padding: 0;
+  color: var(--rt-text-secondary);
+  font-size: var(--rt-text-small);
+}
+
+.rt-replace-file-input::file-selector-button {
+  margin-right: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-raised);
+  color: var(--rt-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--rt-motion-fast) ease, background var(--rt-motion-fast) ease;
+}
+
+.rt-replace-file-input::file-selector-button:hover {
+  border-color: var(--rt-accent);
+}
+
+.rt-replace-badge {
+  border: 1px solid var(--rt-accent);
+  border-radius: var(--rt-radius-sm);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rt-replace-report {
+  padding: 8px;
+  border: 1px solid var(--rt-border-subtle);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-raised);
+}
+
+.rt-replace-confirm {
+  display: flex;
+  align-items: flex-start;
+  min-height: 24px;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.rt-replace-confirm input[type='checkbox'],
+.rt-replace-table input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--rt-accent-fill);
+  cursor: pointer;
+}
+
+.rt-replace-confirm input[type='checkbox'] {
+  margin-top: 2px;
+}
+
+.rt-replace-table-wrap {
+  border: 1px solid var(--rt-border-default);
+  border-radius: var(--rt-radius-sm);
+  background: var(--rt-surface-default);
+}
+
+.rt-replace-table thead {
+  background: var(--rt-surface-raised);
+}
+
+.rt-replace-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rt-border-default);
+  color: var(--rt-text-muted);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rt-replace-table__row {
+  border-color: var(--rt-border-subtle);
+}
+
+.rt-replace-table__row[data-note-unmapped='true'] {
+  background: var(--rt-surface-raised);
+}
+</style>

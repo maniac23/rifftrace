@@ -150,6 +150,13 @@ export async function openStudioProject(page: Page, projectName: string): Promis
   await expect(page.getByTestId('studio-score-loading')).toHaveCount(0)
 }
 
+export async function readRenderedScoreSurfaceWidth(page: Page): Promise<number> {
+  return page.getByTestId('studio-score-renderer').evaluate((element) => {
+    const surface = element.querySelector<SVGSVGElement>('.at-surface')
+    return surface?.getBoundingClientRect().width ?? 0
+  })
+}
+
 export async function importAndOpenStudioProject(
   page: Page,
   name: string,
@@ -393,6 +400,108 @@ export async function startTestBackend(): Promise<TestBackend> {
 export async function stopTestBackend({ backend, dataDir }: TestBackend): Promise<void> {
   await stopBackend(backend)
   rmSync(dataDir, { recursive: true, force: true })
+}
+
+const FIELD_DESK_TOKENS = {
+  canvas: '--rt-surface-canvas',
+  surfaceDefault: '--rt-surface-default',
+  surfaceOverlay: '--rt-surface-overlay',
+  surfaceRaised: '--rt-surface-raised',
+  surfaceSunken: '--rt-surface-sunken',
+  borderDefault: '--rt-border-default',
+  textMuted: '--rt-text-muted',
+  accent: '--rt-accent',
+  accentFill: '--rt-accent-fill',
+  accentFillHover: '--rt-accent-fill-hover',
+  onAccent: '--rt-on-accent',
+  focus: '--rt-focus',
+  focusOnHardware: '--rt-focus-on-hardware',
+  hardware: '--rt-surface-hardware',
+  hardwareRaised: '--rt-surface-hardware-raised',
+  hardwareOverlay: '--rt-surface-hardware-overlay',
+  borderHardware: '--rt-border-hardware',
+  borderHardwareSubtle: '--rt-border-hardware-subtle',
+  textOnHardware: '--rt-text-on-hardware',
+  textOnHardwareMuted: '--rt-text-on-hardware-muted',
+  scoreSurface: '--rt-score-surface',
+  scoreInk: '--rt-score-ink',
+  scoreLine: '--rt-score-line',
+  scoreCursor: '--rt-score-cursor',
+  flagOutBase: '--rt-flag-out-base',
+  flagOutText: '--rt-flag-out-text',
+  fontUi: '--rt-font-ui',
+  fontMono: '--rt-font-mono',
+  radiusXs: '--rt-radius-xs',
+  radiusSm: '--rt-radius-sm',
+  radiusMd: '--rt-radius-md',
+  radiusLg: '--rt-radius-lg',
+  space1: '--rt-space-1',
+  space2: '--rt-space-2',
+  space3: '--rt-space-3',
+  space4: '--rt-space-4',
+  space6: '--rt-space-6',
+  space8: '--rt-space-8',
+  space12: '--rt-space-12',
+  motionFast: '--rt-motion-fast',
+  motionCollapse: '--rt-motion-collapse',
+} as const
+
+export type FieldDeskTokenName = keyof typeof FIELD_DESK_TOKENS
+
+export async function readFieldDeskTokens(
+  page: Page,
+): Promise<Record<FieldDeskTokenName, string>> {
+  return page.evaluate((tokenMap) => {
+    const rootStyle = getComputedStyle(document.documentElement)
+    const entries = Object.entries(tokenMap).map(([key, cssName]) => [
+      key,
+      rootStyle.getPropertyValue(cssName).trim().toLowerCase(),
+    ])
+    return Object.fromEntries(entries) as Record<string, string>
+  }, FIELD_DESK_TOKENS) as Promise<Record<FieldDeskTokenName, string>>
+}
+
+export async function expectFieldDeskChromeAbsent(page: Page): Promise<void> {
+  await expect(page.locator('#pdock, .pdock')).toHaveCount(0)
+  await expect(page.locator('#pdock-tabs, #pdock-state, #pdock-motion, #pdock-params')).toHaveCount(0)
+  await expect(page.locator('#ptoast, .p-toast')).toHaveCount(0)
+  await expect(
+    page.locator(
+      '[data-variant], [data-action="prev-variant"], [data-action="next-variant"], [data-action="toggle-motion"]',
+    ),
+  ).toHaveCount(0)
+  await expect(page.getByLabel('Variant preview controls')).toHaveCount(0)
+  await expect(page.getByLabel('Project preview controls')).toHaveCount(0)
+  await expect(page.getByLabel('Library variants')).toHaveCount(0)
+  await expect(page.getByLabel('Project variants')).toHaveCount(0)
+  await expect(page.locator('svg use')).toHaveCount(0)
+  for (const text of [
+    'Project studies',
+    'Library studies',
+    'Motion on',
+    '1–5 switch · T theme',
+    'Midnight Riff — Take 04',
+    'Slow Burn Verse',
+    'Clean Bridge Study',
+    'DADGAD Drone',
+    'Row density',
+    'Hardware detail',
+  ]) {
+    await expect(page.locator('body')).not.toContainText(text)
+  }
+}
+
+export function cssHexToRgb(hex: string): string {
+  const value = hex.replace('#', '')
+  const channels = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16))
+  return `rgb(${channels.join(', ')})`
+}
+
+export function parseCssTimeToMs(value: string): number {
+  const trimmed = value.trim()
+  if (trimmed.endsWith('ms')) return Number.parseFloat(trimmed)
+  if (trimmed.endsWith('s')) return Number.parseFloat(trimmed) * 1000
+  return 0
 }
 
 export function trackProjectMutations(page: Page): string[] {

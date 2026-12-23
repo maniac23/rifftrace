@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 E2E_DIR = ROOT / "frontend" / "tests" / "e2e"
 SUPPORT_FILE = E2E_DIR / "support.ts"
 FUNCTION_PATTERN = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(")
+TEST_BLOCK_START_PATTERN = re.compile(r"^test(?:\.(?:only|skip|fixme))?\s*\(")
+TEST_BLOCK_END_PATTERN = re.compile(r"^\}\)\s*$")
 
 
 def top_level_functions(path: Path) -> set[str]:
@@ -21,6 +23,36 @@ def top_level_functions(path: Path) -> set[str]:
         if match:
             names.add(match.group(1))
     return names
+
+
+def top_level_test_blocks(text: str) -> list[str]:
+    blocks: list[str] = []
+    lines = text.splitlines(keepends=True)
+    block_start: int | None = None
+    offset = 0
+    for line in lines:
+        if block_start is None:
+            if TEST_BLOCK_START_PATTERN.match(line):
+                block_start = offset
+        elif TEST_BLOCK_END_PATTERN.match(line.rstrip("\r\n")):
+            blocks.append(text[block_start : offset + len(line)])
+            block_start = None
+        offset += len(line)
+    if block_start is not None:
+        blocks.append(text[block_start:])
+    return blocks
+
+
+def spec_local_helpers_shared_across_tests(path: Path) -> list[str]:
+    text = path.read_text()
+    blocks = top_level_test_blocks(text)
+    helpers: list[str] = []
+    for name in sorted(top_level_functions(path)):
+        call_pattern = re.compile(rf"(?<![\w$]){re.escape(name)}\s*\(")
+        test_count = sum(1 for block in blocks if call_pattern.search(block))
+        if test_count >= 2:
+            helpers.append(name)
+    return helpers
 
 
 def main() -> int:
@@ -43,6 +75,12 @@ def main() -> int:
             errors.append(
                 f"`{name}` is duplicated across specs ({locations}); move it to "
                 f"{SUPPORT_FILE.relative_to(ROOT)}."
+            )
+    for spec in sorted(E2E_DIR.glob("*.spec.ts")):
+        for name in spec_local_helpers_shared_across_tests(spec):
+            errors.append(
+                f"{spec.relative_to(ROOT)} uses spec-local helper `{name}` in multiple tests; "
+                f"move it to {SUPPORT_FILE.relative_to(ROOT)}."
             )
 
     if errors:

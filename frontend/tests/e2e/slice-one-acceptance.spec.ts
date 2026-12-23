@@ -508,7 +508,7 @@ test('Slice 1 accessibility, responsive, theme, and deferred-feature surface aud
     await expect(transport).toBeVisible()
     await expect(deck).toBeVisible()
     const dockBox = await deck.boundingBox()
-    expect(Math.round(dockBox!.width)).toBe(360)
+    expect(Math.round(dockBox!.width)).toBe(340)
     const themeBackground = await page.locator('body').evaluate(
       (element) => getComputedStyle(element).backgroundColor,
     )

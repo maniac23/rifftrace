@@ -72,38 +72,40 @@ async function confirmDelete(): Promise<void> {
 <template>
   <AlertDialogRoot :open="props.isOpen" @update:open="handleOpenChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+      <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),420px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         data-testid="delete-dialog"
       >
-        <AlertDialogTitle class="text-sm font-semibold text-text-primary">
-          Delete this project?
-        </AlertDialogTitle>
-        <AlertDialogDescription class="mt-1 text-helper text-text-muted">
-          <template v-if="props.project">
-            “{{ props.project.name }}” and its audio, tab snapshot, and project document will be
-            permanently deleted. This can't be undone.
-          </template>
-          <template v-else>
-            This project and its audio, tab snapshot, and project document will be permanently
-            deleted.
-          </template>
-        </AlertDialogDescription>
+        <div class="rt-dialog-header">
+          <AlertDialogTitle class="rt-dialog-title">
+            Delete this project?
+          </AlertDialogTitle>
+          <AlertDialogDescription class="rt-dialog-description">
+            <template v-if="props.project">
+              “{{ props.project.name }}” and its audio, tab snapshot, and project document will be
+              permanently deleted. This can't be undone.
+            </template>
+            <template v-else>
+              This project and its audio, tab snapshot, and project document will be permanently
+              deleted.
+            </template>
+          </AlertDialogDescription>
+        </div>
 
-        <ErrorBanner
-          v-if="error"
-          class="mt-3"
-          title="Couldn't delete project"
-          :message="errorMessage"
-          data-testid="delete-error"
-        >
-          <Button v-if="isNotFound" variant="secondary" size="sm" @click="refreshLibrary">
-            Refresh Library
-          </Button>
-        </ErrorBanner>
+        <div v-if="error" class="p-4">
+          <ErrorBanner
+            title="Couldn't delete project"
+            :message="errorMessage"
+            data-testid="delete-error"
+          >
+            <Button v-if="isNotFound" variant="secondary" size="sm" @click="refreshLibrary">
+              Refresh Library
+            </Button>
+          </ErrorBanner>
+        </div>
 
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <div class="rt-dialog-footer">
           <Button
             variant="secondary"
             size="md"

@@ -153,7 +153,7 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
 
 <template>
   <section
-    class="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(640px,calc(100%-2rem))] -translate-x-1/2"
+    class="rt-transport pointer-events-auto absolute bottom-[14px] left-1/2 z-20 -translate-x-1/2"
     aria-label="Practice Transport"
     data-testid="studio-transport"
     :data-loop-enabled="store.isLoopEnabled"
@@ -161,57 +161,51 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
     :data-loop-wrap-count="loopWrapCount ?? 0"
     :data-eq-bypassed="store.pocketEq.isBypassed"
   >
-    <div
-      class="flex flex-col gap-1.5 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-raised/95 p-2 shadow-[var(--rt-shadow-panel)] backdrop-blur"
-      data-testid="studio-transport-bar"
-    >
-      <div class="flex flex-wrap items-center gap-2">
-        <Button
-          size="md"
-          variant="primary"
-          :disabled="!canPlay || isUnavailable"
-          :aria-label="playLabel"
-          aria-keyshortcuts="Space"
-          data-testid="studio-transport-play"
-          @click="emit('toggle-play')"
-        >
-          <Icon :icon="playIcon" :size="16" />
-          {{ playLabel }}
-        </Button>
-        <IconButton
-          label="Stop"
-          size="md"
-          variant="secondary"
-          :disabled="!canStop || isUnavailable || isLoading"
-          data-testid="studio-transport-stop"
-          @click="emit('stop')"
-        >
-          <Icon :icon="Square" :size="16" />
-        </IconButton>
+    <div class="rt-transport__panel" data-testid="studio-transport-bar">
+      <div class="rt-transport__row">
+        <div class="rt-transport__play-group">
+          <Button
+            class="rt-transport__play"
+            size="md"
+            variant="primary"
+            :disabled="!canPlay || isUnavailable"
+            :aria-label="playLabel"
+            aria-keyshortcuts="Space"
+            data-testid="studio-transport-play"
+            @click="emit('toggle-play')"
+          >
+            <Icon :icon="playIcon" :size="16" />
+            {{ playLabel }}
+          </Button>
+          <IconButton
+            class="rt-transport__stop"
+            label="Stop"
+            size="md"
+            variant="secondary"
+            :disabled="!canStop || isUnavailable || isLoading"
+            data-testid="studio-transport-stop"
+            @click="emit('stop')"
+          >
+            <Icon :icon="Square" :size="16" />
+          </IconButton>
+        </div>
 
-        <span class="mx-0.5 h-7 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
-
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-              Source Time
-            </span>
-            <output
-              class="rt-numeric text-[13px] font-semibold text-text-primary"
-              data-testid="studio-transport-source-time"
-            >
-              {{ formatStudioSourceClock(sourceSeconds) }}
-            </output>
-            <span class="rt-numeric text-[10px] text-text-muted">
-              / {{ formatStudioTime(durationSeconds) }}
+        <div class="rt-transport__readouts">
+          <div class="rt-transport__readout">
+            <span class="rt-transport__label">Source Time</span>
+            <span class="rt-transport__value">
+              <output class="rt-transport__strong rt-numeric" data-testid="studio-transport-source-time">
+                {{ formatStudioSourceClock(sourceSeconds) }}
+              </output>
+              <span class="rt-transport__small rt-numeric">
+                / {{ formatStudioTime(durationSeconds) }}
+              </span>
             </span>
           </div>
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted">
-              Score
-            </span>
+          <div class="rt-transport__readout rt-transport__readout--score">
+            <span class="rt-transport__label">Score</span>
             <span
-              class="rt-numeric truncate text-xs text-text-secondary"
+              class="rt-transport__value rt-transport__score-value rt-numeric"
               data-testid="studio-transport-score-position"
             >
               {{ formatStudioSelection(selection) }}
@@ -219,157 +213,147 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
           </div>
         </div>
 
-        <Popover
-          :is-open="isEqPopoverOpen"
-          label="Pocket EQ"
-          side="top"
-          align="center"
-          content-class="w-[min(280px,calc(100vw-2rem))] p-0"
-          @update:open="handleEqPopoverOpen"
-        >
-          <template #trigger>
-            <button
-              type="button"
-              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border px-2 text-xs transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
-              :class="store.pocketEq.isBypassed
-                ? 'border-border-default bg-surface-raised text-text-secondary hover:border-border-strong hover:bg-surface-overlay'
-                : 'border-accent bg-accent/10 text-accent hover:border-border-strong'"
-              :disabled="isUnavailable"
-              :aria-label="eqTriggerLabel"
-              :aria-expanded="isEqPopoverOpen"
-              data-testid="studio-eq-trigger"
-            >
-              <Icon :icon="SlidersHorizontal" :size="16" />
-              <span>EQ</span>
-            </button>
-          </template>
-          <StudioPocketEqControls />
-        </Popover>
-
-        <Popover
-          :is-open="isLoopPopoverOpen"
-          label="Loop Region"
-          side="top"
-          align="center"
-          content-class="w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-0"
-          @update:open="handleLoopPopoverOpen"
-        >
-          <template #trigger>
-            <button
-              type="button"
-              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border px-2 text-xs transition-colors duration-[var(--rt-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
-              :class="store.isLoopEnabled
-                ? 'border-accent bg-accent/10 text-accent hover:border-border-strong'
-                : 'border-border-default bg-surface-raised text-text-primary hover:border-border-strong hover:bg-surface-overlay'"
-              :disabled="isUnavailable"
-              :aria-label="loopTriggerLabel"
-              :aria-expanded="isLoopPopoverOpen"
-              data-testid="studio-loop-trigger"
-            >
-              <Icon :icon="Repeat" :size="16" />
-              <span>Loop</span>
-            </button>
-          </template>
-          <StudioLoopControls :project="project" :selection="selection" />
-        </Popover>
-
-        <Popover
-          :is-open="isSpeedPopoverOpen"
-          label="Playback Speed"
-          side="top"
-          content-class="w-44 p-1.5"
-          @update:open="handleSpeedPopoverOpen"
-        >
-          <template #trigger>
-            <button
-              type="button"
-              class="inline-flex h-8 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-raised px-2 text-xs text-text-primary transition-colors duration-[var(--rt-motion-fast)] hover:border-border-strong hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
-              :disabled="isUnavailable"
-              :aria-label="`Playback Speed: ${speedLabel}`"
-              :aria-expanded="isSpeedPopoverOpen"
-              data-testid="studio-speed-trigger"
-            >
-              <Icon :icon="Gauge" :size="16" />
-              <span class="hidden sm:inline">Speed</span>
-              <span class="rt-numeric" data-testid="studio-speed-value">{{ speedLabel }}</span>
-            </button>
-          </template>
-          <p
-            id="studio-speed-title"
-            class="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-muted"
+        <div class="rt-transport__controls">
+          <Popover
+            :is-open="isEqPopoverOpen"
+            label="Pocket EQ"
+            side="top"
+            align="center"
+            content-class="rt-hardware-popover w-[min(280px,calc(100vw-2rem))] p-0"
+            @update:open="handleEqPopoverOpen"
           >
-            Playback Speed
-          </p>
-          <div
-            role="radiogroup"
-            aria-labelledby="studio-speed-title"
-            class="flex flex-col gap-0.5"
-            data-testid="studio-speed-popover"
-          >
-            <button
-              v-for="(option, index) in PLAYBACK_SPEED_OPTIONS"
-              :key="option.value"
-              type="button"
-              role="radio"
-              :aria-checked="option.value === playbackSpeed ? 'true' : 'false'"
-              :tabindex="option.value === playbackSpeed ? 0 : -1"
-              :data-testid="`studio-speed-option-${option.value}`"
-              class="flex w-full cursor-pointer items-center justify-between rounded-[var(--rt-radius-sm)] border border-transparent px-2 py-1.5 text-left transition-colors duration-[var(--rt-motion-fast)] hover:border-border-default hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              :class="option.value === playbackSpeed ? 'bg-surface-raised text-text-primary' : 'text-text-secondary'"
-              @click="selectSpeed(option.value)"
-              @keydown="handleSpeedOptionKeydown($event, index)"
-            >
-              <span class="rt-numeric text-xs font-medium">{{ option.label }}</span>
-              <Icon
-                v-if="option.value === playbackSpeed"
-                :icon="Check"
-                :size="16"
-                class="text-accent"
-              />
-            </button>
-          </div>
-        </Popover>
+            <template #trigger>
+              <button
+                type="button"
+                class="rt-transport__btn"
+                :class="{ 'is-active': !store.pocketEq.isBypassed }"
+                :disabled="isUnavailable"
+                :aria-label="eqTriggerLabel"
+                :aria-expanded="isEqPopoverOpen"
+                data-testid="studio-eq-trigger"
+              >
+                <Icon :icon="SlidersHorizontal" :size="16" />
+                <span>EQ</span>
+              </button>
+            </template>
+            <StudioPocketEqControls />
+          </Popover>
 
-        <kbd
-          class="hidden shrink-0 rounded-[var(--rt-radius-sm)] border border-border-subtle bg-surface-sunken px-1.5 py-0.5 text-[10px] text-text-muted sm:inline-block"
-          aria-hidden="true"
-        >
-          Space
-        </kbd>
+          <Popover
+            :is-open="isLoopPopoverOpen"
+            label="Loop Region"
+            side="top"
+            align="center"
+            content-class="rt-hardware-popover w-[min(340px,calc(100vw-2rem))] max-h-[min(75vh,660px)] overflow-y-auto p-3"
+            @update:open="handleLoopPopoverOpen"
+          >
+            <template #trigger>
+              <button
+                type="button"
+                class="rt-transport__btn"
+                :class="{ 'is-active': store.isLoopEnabled }"
+                :disabled="isUnavailable"
+                :aria-label="loopTriggerLabel"
+                :aria-expanded="isLoopPopoverOpen"
+                data-testid="studio-loop-trigger"
+              >
+                <Icon :icon="Repeat" :size="16" />
+                <span>Loop</span>
+              </button>
+            </template>
+            <StudioLoopControls :project="project" :selection="selection" />
+          </Popover>
+
+          <Popover
+            :is-open="isSpeedPopoverOpen"
+            label="Playback Speed"
+            side="top"
+            content-class="rt-hardware-popover w-[188px] p-1.5"
+            @update:open="handleSpeedPopoverOpen"
+          >
+            <template #trigger>
+              <button
+                type="button"
+                class="rt-transport__btn rt-transport__speed"
+                :disabled="isUnavailable"
+                :aria-label="`Playback Speed: ${speedLabel}`"
+                :aria-expanded="isSpeedPopoverOpen"
+                data-testid="studio-speed-trigger"
+              >
+                <Icon :icon="Gauge" :size="16" />
+                <span class="rt-transport__speed-label">Speed</span>
+                <strong class="rt-transport__speed-value rt-numeric" data-testid="studio-speed-value">
+                  {{ speedLabel }}
+                </strong>
+              </button>
+            </template>
+            <p id="studio-speed-title" class="rt-transport__popover-title">Playback Speed</p>
+            <div
+              role="radiogroup"
+              aria-labelledby="studio-speed-title"
+              class="rt-transport__speed-options"
+              data-testid="studio-speed-popover"
+            >
+              <button
+                v-for="(option, index) in PLAYBACK_SPEED_OPTIONS"
+                :key="option.value"
+                type="button"
+                role="radio"
+                :aria-checked="option.value === playbackSpeed ? 'true' : 'false'"
+                :tabindex="option.value === playbackSpeed ? 0 : -1"
+                :data-testid="`studio-speed-option-${option.value}`"
+                class="rt-transport__speed-option"
+                :class="{ 'is-selected': option.value === playbackSpeed }"
+                @click="selectSpeed(option.value)"
+                @keydown="handleSpeedOptionKeydown($event, index)"
+              >
+                <span class="rt-numeric">{{ option.label }}</span>
+                <Icon
+                  v-if="option.value === playbackSpeed"
+                  :icon="Check"
+                  :size="16"
+                  class="rt-transport__speed-check"
+                />
+              </button>
+            </div>
+          </Popover>
+
+          <kbd class="rt-transport__kbd" aria-hidden="true">Space</kbd>
+        </div>
       </div>
 
       <p
         v-if="store.loopNotice"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="rt-transport__status"
         role="status"
         data-testid="studio-loop-notice"
       >
-        <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
+        <Icon :icon="Info" :size="16" class="mt-px shrink-0" />
         <span>{{ store.loopNotice }}</span>
       </p>
       <p
         v-if="loopScorePickHint"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="rt-transport__status"
         role="status"
         data-testid="studio-loop-score-pick-status"
       >
-        <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-text-muted" />
+        <Icon :icon="Info" :size="16" class="mt-px shrink-0" />
         <span>{{ loopScorePickHint }}</span>
       </p>
 
       <p
         v-if="isCompatibilityMode"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-text-secondary"
+        class="rt-transport__status"
         role="status"
         data-testid="studio-transport-compatibility"
       >
-        <Icon :icon="Info" :size="16" class="mt-px text-accent" />
+        <Icon :icon="Info" :size="16" class="mt-px shrink-0 text-accent-fill" />
         <span>{{ compatibilityNotice }}</span>
       </p>
 
       <p
         v-if="isLoading"
-        class="flex items-center gap-1.5 px-1 text-[11px] text-text-muted"
+        class="rt-transport__status flex items-center"
         role="status"
         data-testid="studio-transport-loading"
       >
@@ -377,13 +361,372 @@ function handleSpeedOptionKeydown(event: KeyboardEvent, index: number): void {
       </p>
       <p
         v-else-if="isUnavailable"
-        class="flex items-start gap-1.5 px-1 text-[11px] text-flag-out-text"
+        class="rt-transport__status rt-transport__status--error"
         role="alert"
         data-testid="studio-transport-unavailable"
       >
-        <Icon :icon="AlertTriangle" :size="16" class="mt-px text-flag-out-text" />
+        <Icon :icon="AlertTriangle" :size="16" class="mt-px shrink-0" />
         <span>{{ unavailableMessage }}</span>
       </p>
     </div>
   </section>
 </template>
+
+<style scoped>
+.rt-transport {
+  width: min(748px, calc(100% - 28px));
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 58px;
+  padding: 8px 12px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 5px;
+  background: var(--rt-surface-hardware);
+  color: var(--rt-text-on-hardware);
+  box-shadow: var(--rt-shadow-panel);
+}
+
+.rt-transport__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.rt-transport__play-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+
+.rt-transport__play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  min-width: 88px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--rt-accent-fill);
+  color: var(--rt-on-accent);
+  font-family: var(--rt-font-display);
+  font-size: var(--rt-text-helper);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.rt-transport__play :deep(svg) {
+  fill: currentColor;
+}
+
+.rt-transport__play:hover:not(:disabled),
+.rt-transport__play:focus-visible {
+  border-color: var(--rt-accent-fill-hover);
+  background: var(--rt-accent-fill-hover);
+  color: var(--rt-on-accent);
+}
+
+.rt-transport__play:focus-visible {
+  outline-color: var(--rt-focus-on-hardware);
+}
+
+.rt-transport__stop {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__stop:hover:not(:disabled),
+.rt-transport__stop:focus-visible {
+  border-color: var(--rt-text-on-hardware-muted);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__stop:focus-visible {
+  outline-color: var(--rt-focus-on-hardware);
+}
+
+.rt-transport__readouts {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--rt-border-hardware-subtle);
+}
+
+.rt-transport__readout {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rt-transport__readout--score {
+  padding-left: 14px;
+  border-left: 1px solid var(--rt-border-hardware-subtle);
+}
+
+.rt-transport__label {
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-nano);
+  font-weight: 600;
+  letter-spacing: 0.055em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rt-transport__value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-meta);
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.rt-transport__strong {
+  font-size: var(--rt-text-body);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.rt-transport__small {
+  color: var(--rt-text-on-hardware-muted);
+  font-size: var(--rt-text-compact);
+  font-weight: 500;
+}
+
+.rt-transport__score-value {
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-meta);
+  font-weight: 550;
+}
+
+.rt-transport__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.rt-transport__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rt-text-on-hardware);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-compact);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.rt-transport__btn:hover:not(:disabled),
+.rt-transport__btn:focus-visible {
+  border-color: var(--rt-text-on-hardware-muted);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__btn.is-active {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-accent-fill);
+}
+
+.rt-transport__btn:focus-visible {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-transport__btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.rt-transport__speed-value {
+  color: var(--rt-accent-fill);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  font-weight: 650;
+}
+
+.rt-transport__kbd {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 3px 5px;
+  border: 1px solid var(--rt-border-hardware-subtle);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-nano);
+  line-height: 1;
+}
+
+.rt-transport__popover-title {
+  margin: 0;
+  padding: 4px 8px 6px;
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-tiny);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rt-transport__speed-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rt-transport__speed-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rt-text-on-hardware-muted);
+  font-family: var(--rt-font-mono);
+  font-size: var(--rt-text-micro);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rt-transport__speed-option::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--rt-border-hardware);
+  border-radius: 999px;
+}
+
+.rt-transport__speed-option:hover {
+  border-color: var(--rt-border-hardware);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__speed-option.is-selected {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-surface-hardware-raised);
+  color: var(--rt-text-on-hardware);
+}
+
+.rt-transport__speed-option.is-selected::before {
+  border-color: var(--rt-accent-fill);
+  background: var(--rt-accent-fill);
+}
+
+.rt-transport__speed-option:focus-visible {
+  outline: 2px solid var(--rt-focus-on-hardware);
+  outline-offset: 2px;
+}
+
+.rt-transport__speed-check {
+  margin-left: auto;
+  color: var(--rt-accent-fill);
+}
+
+.rt-transport__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--rt-text-on-hardware-muted);
+  font-size: var(--rt-text-micro);
+  line-height: 1.4;
+}
+
+.rt-transport__status--error {
+  color: var(--rt-text-on-hardware-error);
+}
+
+@media (max-width: 639px) {
+  .rt-transport {
+    bottom: 10px;
+    width: calc(100% - 20px);
+  }
+
+  .rt-transport__panel {
+    min-height: 0;
+    padding: 6px 8px;
+  }
+
+  .rt-transport__row {
+    gap: 6px;
+  }
+
+  .rt-transport__play {
+    min-width: 68px;
+    height: 36px;
+  }
+
+  .rt-transport__stop {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rt-transport__readouts {
+    order: 3;
+    flex-basis: 100%;
+    gap: 10px;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .rt-transport__readout--score {
+    padding-left: 10px;
+  }
+
+  .rt-transport__controls {
+    margin-left: auto;
+  }
+
+  .rt-transport__speed-label,
+  .rt-transport__kbd {
+    display: none;
+  }
+}
+</style>

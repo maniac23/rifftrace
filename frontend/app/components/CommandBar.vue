@@ -18,92 +18,121 @@ const activeSummary = computed(() => {
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border-subtle bg-surface-default px-2.5 sm:px-3"
+    class="flex shrink-0 items-center border-b bg-surface-canvas"
+    :class="
+      store.view === VIEWS.LIBRARY
+        ? 'h-[62px] border-border-default'
+        : 'h-[58px] border-border-field'
+    "
+    data-testid="command-bar"
   >
-    <div class="flex min-w-0 items-center gap-1.5">
-      <button
-        type="button"
-        class="flex h-8 shrink-0 items-center gap-2 rounded-[var(--rt-radius-md)] px-1.5 transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised"
-        aria-label="RiffTrace — back to library"
-        @click="store.goToLibrary()"
-      >
-        <span
-          class="flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-sm)] bg-accent text-on-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]"
-        >
-          <Icon :icon="AudioWaveform" :size="16" />
-        </span>
-        <span
-          class="brand-wordmark hidden text-[13px] font-semibold tracking-[-0.01em] text-text-primary sm:inline"
-        >
-          RiffTrace
-        </span>
-      </button>
-
-      <span class="mx-0.5 h-5 w-px bg-border-subtle sm:mx-1" aria-hidden="true" />
-
-      <template v-if="store.view === VIEWS.LIBRARY">
-        <span class="flex min-w-0 items-center gap-1.5 text-[13px] text-text-secondary">
-          <Icon :icon="LayoutGrid" :size="16" class="text-text-muted" />
-          <span class="truncate">Library</span>
-        </span>
-      </template>
-
-      <template v-else>
+    <div
+      class="mx-auto flex h-full w-full max-w-[1440px] min-w-0 items-center justify-between gap-3 px-4"
+      :class="store.view === VIEWS.PROJECT ? 'sm:px-[22px]' : 'sm:px-6'"
+    >
+      <div class="flex min-w-0 items-center" :class="store.view === VIEWS.PROJECT ? 'gap-2.5' : 'gap-2 sm:gap-3'">
         <button
           type="button"
-          class="inline-flex h-8 shrink-0 items-center gap-1 rounded-[var(--rt-radius-sm)] px-1.5 text-xs text-text-muted transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised hover:text-text-primary"
-          aria-label="Back to library"
-          data-testid="back-to-library"
+          class="group flex shrink-0 items-center rounded-[var(--rt-radius-md)] focus-visible:bg-surface-raised"
+          :class="
+            store.view === VIEWS.PROJECT
+              ? 'h-8 gap-2 px-0'
+              : 'h-9 gap-2.5 px-1 transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised'
+          "
+          aria-label="RiffTrace — back to library"
           @click="store.goToLibrary()"
         >
-          <Icon :icon="ChevronLeft" :size="16" />
-          <span class="hidden md:inline">Library</span>
+          <span
+            class="flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-md)] bg-text-primary transition-transform duration-[var(--rt-motion-base)] group-hover:-rotate-[4deg] group-hover:scale-[1.04]"
+            :class="store.view === VIEWS.PROJECT ? 'text-accent-fill' : 'text-surface-canvas group-hover:bg-accent-fill group-hover:text-on-accent'"
+          >
+            <Icon :icon="AudioWaveform" :size="16" />
+          </span>
+          <span
+            class="brand-wordmark hidden font-bold tracking-[-0.025em] text-text-primary sm:inline"
+            :class="store.view === VIEWS.PROJECT ? 'text-body' : 'text-title font-semibold'"
+          >
+            RiffTrace
+          </span>
         </button>
-        <span class="hidden text-text-muted md:inline" aria-hidden="true">/</span>
+
         <span
-          v-if="store.activeProject"
-          class="min-w-0 truncate text-[13px] font-medium text-text-primary"
-          data-testid="command-bar-project-name"
-        >
-          {{ store.activeProject.name }}
-        </span>
-        <span v-else class="min-w-0 truncate text-[13px] text-text-muted">Project</span>
-      </template>
-    </div>
+          class="w-px"
+          :class="store.view === VIEWS.PROJECT ? 'mx-0.5 h-[18px] bg-border-field' : 'h-5 bg-border-default'"
+          aria-hidden="true"
+        />
 
-    <div class="flex min-w-0 items-center gap-1.5">
-      <template v-if="store.view === VIEWS.PROJECT">
-        <Button
-          size="sm"
-          variant="secondary"
-          :disabled="!activeSummary"
-          aria-label="Rename project"
-          data-testid="command-bar-rename-project"
-          @click="isRenameOpen = true"
-        >
-          <Icon :icon="Pencil" :size="16" />
-          <span class="hidden sm:inline">Rename</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          :disabled="!activeSummary"
-          aria-label="Delete project"
-          data-testid="command-bar-delete-project"
-          @click="isDeleteOpen = true"
-        >
-          <Icon :icon="Trash2" :size="16" />
-          <span class="hidden sm:inline">Delete</span>
-        </Button>
-      </template>
+        <template v-if="store.view === VIEWS.LIBRARY">
+          <span class="flex min-w-0 items-center gap-1.5">
+            <Icon :icon="LayoutGrid" :size="16" class="text-accent" />
+            <span class="rt-field-label truncate text-micro uppercase tracking-[0.1em] text-text-secondary">Library</span>
+          </span>
+        </template>
 
-      <template v-else>
-        <Tooltip :content="themeLabel" side="bottom">
-          <IconButton :label="themeLabel" variant="secondary" @click="store.toggleTheme()">
-            <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
-          </IconButton>
-        </Tooltip>
-      </template>
+        <template v-else>
+          <button
+            type="button"
+            class="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-[var(--rt-radius-md)] px-1.5 font-mono text-micro font-semibold uppercase tracking-[0.02em] text-text-secondary transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised hover:text-text-primary"
+            aria-label="Back to library"
+            data-testid="back-to-library"
+            @click="store.goToLibrary()"
+          >
+            <Icon :icon="ChevronLeft" :size="16" />
+            <span class="hidden md:inline">Library</span>
+          </button>
+          <span class="hidden text-helper text-text-muted md:inline" aria-hidden="true">/</span>
+          <span
+            v-if="store.activeProject"
+            class="min-w-0 truncate text-ui font-semibold tracking-[-0.015em] text-text-primary"
+            data-testid="command-bar-project-name"
+          >
+            {{ store.activeProject.name }}
+          </span>
+          <span v-else class="min-w-0 truncate text-ui text-text-muted">Project</span>
+        </template>
+      </div>
+
+      <div class="flex min-w-0 items-center" :class="store.view === VIEWS.PROJECT ? 'gap-1' : 'gap-1.5'">
+        <template v-if="store.view === VIEWS.PROJECT">
+          <Button
+            size="sm"
+            variant="secondary"
+            class="rt-cmd-action"
+            :disabled="!activeSummary"
+            aria-label="Rename project"
+            data-testid="command-bar-rename-project"
+            @click="isRenameOpen = true"
+          >
+            <Icon :icon="Pencil" :size="16" />
+            <span class="hidden sm:inline">Rename</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="rt-cmd-quiet"
+            :disabled="!activeSummary"
+            aria-label="Delete project"
+            data-testid="command-bar-delete-project"
+            @click="isDeleteOpen = true"
+          >
+            <Icon :icon="Trash2" :size="16" />
+            <span class="hidden sm:inline">Delete</span>
+          </Button>
+        </template>
+
+        <template v-else>
+          <Tooltip :content="themeLabel" side="bottom">
+            <IconButton
+              :label="themeLabel"
+              variant="secondary"
+              data-testid="command-bar-theme-toggle"
+              @click="store.toggleTheme()"
+            >
+              <Icon :icon="store.theme === 'dark' ? Sun : Moon" :size="16" />
+            </IconButton>
+          </Tooltip>
+        </template>
+      </div>
     </div>
 
     <RenameProjectDialog
@@ -124,5 +153,40 @@ const activeSummary = computed(() => {
   .brand-wordmark {
     display: none;
   }
+}
+
+.rt-cmd-action {
+  height: 30px;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--rt-border-field);
+  border-radius: var(--rt-radius-md);
+  background: transparent;
+  color: var(--rt-text-primary);
+  font-size: var(--rt-text-small);
+  font-weight: 600;
+}
+
+.rt-cmd-action:hover {
+  border-color: var(--rt-border-field);
+  background: var(--rt-surface-sunken);
+}
+
+.rt-cmd-quiet {
+  height: 30px;
+  gap: 6px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--rt-radius-md);
+  background: transparent;
+  color: var(--rt-text-secondary);
+  font-size: var(--rt-text-small);
+  font-weight: 600;
+}
+
+.rt-cmd-quiet:hover {
+  border-color: var(--rt-border-field);
+  background: transparent;
+  color: var(--rt-text-primary);
 }
 </style>

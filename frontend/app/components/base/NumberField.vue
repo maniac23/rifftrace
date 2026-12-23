@@ -51,7 +51,7 @@ function handleInput(event: Event): void {
       :class="
         props.isLabelHidden
           ? 'sr-only'
-          : 'mb-1 block text-[11px] font-medium text-text-secondary'
+          : 'rt-field-label mb-1.5 block text-text-secondary'
       "
     >
       <span class="flex items-baseline justify-between gap-1">
@@ -71,14 +71,14 @@ function handleInput(event: Event): void {
       :disabled="props.disabled"
       :aria-invalid="hasAriaInvalid ? true : undefined"
       :aria-describedby="ariaDescribedBy"
-      class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-sm)] border border-border-default bg-surface-sunken px-2 text-[13px] text-text-primary outline-none transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
+      class="rt-numeric h-8 w-full min-w-0 rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2 text-ui text-text-primary transition-colors focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
       @input="handleInput"
     >
     <p
       v-if="props.error"
       :id="`${props.id}-error`"
       role="alert"
-      class="mt-1 text-[11px] text-flag-out-text"
+      class="mt-1 text-small text-danger-text"
       :data-testid="props.errorTestId"
     >
       {{ props.error }}

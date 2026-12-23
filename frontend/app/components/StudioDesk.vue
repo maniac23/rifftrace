@@ -39,6 +39,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 const PRACTICE_AUDIO_CACHE_BUST_PARAM = 'generation'
+const INSPECTOR_UNMOUNT_FALLBACK_MS = 400
 
 const store = usePracticeStore()
 const studioRoot = ref<HTMLElement | null>(null)
@@ -49,12 +50,16 @@ const isWideViewport = ref(
 )
 const selection = ref<StudioSelection | null>(null)
 const transportView = ref<PracticeTransportView | null>(null)
+const isInspectorContentMounted = ref(
+  isWideViewport.value && store.isStudioInspectorOpen === true,
+)
 const liveStatus = ref('')
 let transport: PracticeTransport | null = null
 let playbackFrame: number | null = null
 let seekRevision = 0
 let previousLoopPhase: LoopPlaybackPhase | null = null
 let wideQuery: MediaQueryList | null = null
+let inspectorUnmountTimer: ReturnType<typeof setTimeout> | null = null
 
 const project = computed<PracticeProject | null>(() => store.displayedProject)
 const isInspectorOpen = computed(() => store.isStudioInspectorOpen === true)
@@ -225,12 +230,43 @@ function handlePendingReplacementOpenChange(isNextOpen: boolean): void {
   if (!isNextOpen) store.cancelPendingReplacement()
 }
 
-watch([isWideViewport, isInspectorOpen], async ([wide, open]) => {
-  if (!wide && open) {
-    await nextTick()
-    drawerPanel.value?.focus()
-  }
-})
+function cancelInspectorUnmount(): void {
+  if (inspectorUnmountTimer === null) return
+  clearTimeout(inspectorUnmountTimer)
+  inspectorUnmountTimer = null
+}
+
+function finishInspectorCollapse(): void {
+  cancelInspectorUnmount()
+  if (!isInspectorOpen.value) isInspectorContentMounted.value = false
+}
+
+function handleInspectorDockTransitionEnd(event: TransitionEvent): void {
+  if (event.target !== event.currentTarget || event.propertyName !== 'width') return
+  finishInspectorCollapse()
+}
+
+watch(
+  [isWideViewport, isInspectorOpen],
+  async ([wide, open]) => {
+    cancelInspectorUnmount()
+    if (wide && open) {
+      isInspectorContentMounted.value = true
+      return
+    }
+    if (!wide) {
+      isInspectorContentMounted.value = false
+      if (open) {
+        await nextTick()
+        drawerPanel.value?.focus()
+      }
+      return
+    }
+    if (!isInspectorContentMounted.value) return
+    inspectorUnmountTimer = setTimeout(finishInspectorCollapse, INSPECTOR_UNMOUNT_FALLBACK_MS)
+  },
+  { immediate: true },
+)
 
 async function seekTransport(sourceSeconds: number): Promise<void> {
   const controller = transport
@@ -458,6 +494,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   disposeTransport()
+  cancelInspectorUnmount()
   wideQuery?.removeEventListener('change', syncWideViewport)
   wideQuery = null
   if (typeof document !== 'undefined') {
@@ -521,15 +558,16 @@ onBeforeUnmount(() => {
         <aside
           v-if="isWideViewport"
           id="studio-inspector"
-          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-subtle bg-surface-default transition-[width] duration-[var(--rt-motion-collapse)] ease-[var(--rt-ease-collapse)]"
-          :class="isInspectorOpen ? 'w-[360px]' : 'w-0 border-l-0'"
+          class="rt-inspector-panel min-h-0 shrink-0 overflow-hidden border-l border-border-hardware bg-surface-hardware transition-[width] duration-[var(--rt-motion-collapse)] ease-[var(--rt-ease-collapse)]"
+          :class="isInspectorOpen ? 'w-[340px]' : 'w-0 border-l-0'"
           :data-collapsed="isInspectorOpen ? 'false' : 'true'"
           :inert="!isInspectorOpen ? true : undefined"
           :aria-hidden="isInspectorOpen ? undefined : 'true'"
           aria-label="Studio Inspector"
           data-testid="studio-inspector-dock"
+          @transitionend="handleInspectorDockTransitionEnd"
         >
-          <div v-if="isInspectorOpen" class="rt-inspector-inner h-full">
+          <div v-if="isInspectorContentMounted" class="rt-inspector-inner h-full">
             <StudioInspector
               :project="project"
               :selection="selection"
@@ -549,7 +587,7 @@ onBeforeUnmount(() => {
         <aside
           id="studio-inspector"
           ref="drawerPanel"
-          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,100vw)] border-l border-border-default bg-surface-default shadow-2xl"
+          class="rt-reveal absolute inset-y-0 right-0 z-40 w-[min(360px,calc(100vw-30px))] border-l border-border-hardware bg-surface-hardware text-text-on-hardware shadow-2xl"
           role="dialog"
           aria-modal="true"
           aria-label="Studio Inspector"
@@ -606,18 +644,20 @@ onBeforeUnmount(() => {
       @update:open="handlePendingReplacementOpenChange"
     >
       <AlertDialogPortal>
-        <AlertDialogOverlay class="fixed inset-0 z-50 bg-surface-sunken/80" />
+        <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
         <AlertDialogContent
-          class="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-overlay p-4 shadow-[var(--rt-shadow-overlay)] outline-none"
+          class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
           data-testid="replace-dirty-dialog"
         >
-          <AlertDialogTitle class="text-sm font-semibold text-text-primary">
-            Unsaved Sync Map edits
-          </AlertDialogTitle>
-          <AlertDialogDescription class="mt-1 text-helper text-text-muted">
-            Save or discard your unsaved Sync Map changes before replacing project files. Cancel keeps your edits without starting a replacement.
-          </AlertDialogDescription>
-          <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <div class="rt-dialog-header">
+            <AlertDialogTitle class="rt-dialog-title">
+              Unsaved Sync Map edits
+            </AlertDialogTitle>
+            <AlertDialogDescription class="rt-dialog-description">
+              Save or discard your unsaved Sync Map changes before replacing project files. Cancel keeps your edits without starting a replacement.
+            </AlertDialogDescription>
+          </div>
+          <div class="rt-dialog-footer">
             <Button
               variant="secondary"
               size="md"
