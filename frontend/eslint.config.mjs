@@ -310,21 +310,17 @@ const FOCUS_OUTLINE_SUPPRESSION_PATTERN =
   /(?:^|[\s'"`])(?:[a-z0-9-]+:)*focus(?:-visible)?:outline-none\b/g
 const FLAG_TOKEN_PATTERN =
   /\b(?:bg|border|text|ring)-flag-(?:low|out|overlap)-(?:base|subtle|text)(?:\/[0-9]+)?\b/g
-// Existing Flag markers, semantic alert/destructive controls, and retired editor code
-// may use flag tokens. New generic status/chrome components must use neutral semantic tokens.
+// Existing Flag markers and semantic alert/destructive controls may use flag
+// tokens. New generic status/chrome components must use neutral semantic tokens.
 const FLAG_TOKEN_ALLOWED_FILES = new Set([
-  'app/components/CustomTuningDialog.vue',
   'app/components/ErrorBanner.vue',
-  'app/components/NoteEditor.vue',
   'app/components/ProjectImportDialog.vue',
   'app/components/RenameProjectDialog.vue',
   'app/components/StudioSourceAudio.vue',
   'app/components/StudioTransportBar.vue',
-  'app/components/TablatureViewport.vue',
   'app/components/base/Button.vue',
   'app/components/base/IconButton.vue',
   'app/components/base/NumberField.vue',
-  'app/lib/notes.ts',
 ])
 
 function isInsideComment(sourceCode, index) {
@@ -488,36 +484,9 @@ export default withNuxt(
       'app/components/**/*.vue',
       'app/composables/**/*.ts',
       'app/stores/**/*.ts',
-      'app/lib/transport.ts',
-      'app/lib/alphatex.ts',
-      'app/lib/quantization.ts',
     ],
     rules: {
       'local/no-magic-numbers': 'error',
-    },
-  },
-  {
-    files: ['tests/e2e/**/*.spec.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            "CallExpression[callee.property.name='poll'] CallExpression[callee.name='scoreMarkup']",
-          message:
-            'Use expectScoreRefreshed or expectScoreUnchanged from tests/e2e/support.ts instead of polling scoreMarkup directly.',
-        },
-        {
-          selector: "Literal[value='.at-surface']",
-          message:
-            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
-        },
-        {
-          selector: "TemplateElement[value.raw='.at-surface']",
-          message:
-            'Use shared score helpers from tests/e2e/support.ts instead of hard-coding .at-surface.',
-        },
-      ],
     },
   },
   {

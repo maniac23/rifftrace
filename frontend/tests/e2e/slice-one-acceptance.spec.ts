@@ -387,6 +387,15 @@ test('Slice 1 accessibility, responsive, theme, and deferred-feature surface aud
   const projectName = 'Slice 1 Surface Audit'
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
+  const forbiddenLegacyAction =
+    /auto[- ]?transcri|transcrib|analysis|quantiz|note edit|note review|undo|redo|export|diagnostic|flag review|verification/i
+  await expect(page.getByRole('button', { name: forbiddenLegacyAction })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: forbiddenLegacyAction })).toHaveCount(0)
+  await expect(
+    page.getByText(
+      /auto[- ]?transcri|analysis settings|quantization settings|upload dropzone|note editor|note list|undo|redo|export menu/i,
+    ),
+  ).toHaveCount(0)
   await page.getByTestId('new-project-button').click()
   await page.getByTestId('import-name-input').fill(projectName)
   await page.getByTestId('import-audio-input').setInputFiles(gpFixture(JOURNEY_AUDIO))
@@ -415,12 +424,20 @@ test('Slice 1 accessibility, responsive, theme, and deferred-feature surface aud
   await expect(page.getByTestId('studio-score-cursor')).toBeVisible()
   await expect(page.getByTestId('studio-waveform-playhead')).toBeVisible()
   const forbiddenButton =
-    /export|undo|redo|record|mute|solo|tab synth|a\/b|mix|ascii|quantiz|verification|checks|import ascii/i
+    /auto[- ]?transcri|transcrib|analysis|export|undo|redo|record|mute|solo|tab synth|a\/b|mix|ascii|quantiz|note edit|note review|diagnostic|flag review|verification|checks|import ascii/i
   await expect(page.getByRole('button', { name: forbiddenButton })).toHaveCount(0)
   await expect(page.getByRole('menuitem', { name: forbiddenButton })).toHaveCount(0)
-  await expect(page.getByText(/Verification Findings|Verification Checks|Tab Synth|A\/B Listening/i)).toHaveCount(0)
+  await expect(
+    page.getByText(
+      /auto[- ]?transcri|Verification Findings|Verification Checks|Tab Synth|A\/B Listening|export menu|diagnostic/i,
+    ),
+  ).toHaveCount(0)
   await expect(page.getByTestId('studio-inspector').getByRole('tab')).toHaveCount(0)
-  await expect(page.getByText(/note editor|tuning editor|analysis settings|quantization settings/i)).toHaveCount(0)
+  await expect(
+    page.getByText(
+      /note editor|note list|note review|tuning editor|analysis settings|quantization settings|undo|redo/i,
+    ),
+  ).toHaveCount(0)
   await expect(
     page.locator('a[href*="/transcri"], [data-testid*="transcri"], [aria-label*="transcri" i]'),
   ).toHaveCount(0)

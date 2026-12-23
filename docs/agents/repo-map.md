@@ -50,11 +50,13 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/studio-timeline.ts` — shared Source Time/score selection, written-tempo integration/inversion, and provisional/single-anchor/multi-anchor mapping; see ADR-0013.
 - `frontend/app/lib/sync-alignment.ts` — single-anchor pinning/snapping, offset and Tempo Scale nudges, candidate validation, derived performed BPM, and non-blocking warnings.
 - `frontend/app/lib/guitar-pro-import.ts` — browser-only Guitar Pro 3–8 parser using pinned alphaTab 1.9.0 `ScoreLoader`, format/encoding detection, decoding-buffer caps, string/tuning conversion, notation/loss extraction, and neutral draft construction.
-- `frontend/app/lib/constants.ts` — shared API error codes, HTTP status constants, theme constants, and upload limits.
-- `frontend/app/lib/tunings.ts` — built-in tuning display definitions and tuning helpers.
-- `frontend/app/lib/format.ts` — shared duration, timestamp, pitch, and tuning formatting helpers.
+- `frontend/app/lib/constants.ts` — shared API error codes, HTTP status constants, theme constants, and the Studio Inspector dock query.
+- `frontend/app/lib/tunings.ts` — built-in tuning display definitions.
+- `frontend/app/lib/format.ts` — shared duration, timestamp, pitch, tempo, and decimal formatting helpers.
+- `frontend/app/lib/schemas.ts` — shared tuning and error-envelope schemas/types.
+- `frontend/app/lib/project.ts` — shared project title validation.
 - `frontend/app/lib/api.ts` — shared `ApiRequestError` and `formatApiError` helpers.
-- `frontend/app/components/` — active and retired component files. The canonical implemented/planned/retired inventory is `docs/design-system.md` §7; `RenameProjectDialog.vue` and `DeleteProjectDialog.vue` show the Reka UI dialog patterns. Legacy editor components remain only as retired code under ADR-0016.
+- `frontend/app/components/` — active component files. The canonical implemented/planned inventory is `docs/design-system.md` §7; `RenameProjectDialog.vue` and `DeleteProjectDialog.vue` show the Reka UI dialog patterns.
 - `frontend/app/components/base/` — reusable base primitives live here; compose these instead of hand-rolling inputs, buttons, or labels. See `docs/design-system.md` §7–§8 for the inventory, accessibility baseline, and enforced lint rules.
 - `frontend/app/composables/` — `useActionError`, `useApiErrorMeta`, and `useDialogFocusReturn` for mutation error banners, API error formatting, and returning focus to dialog openers.
 - `frontend/app/assets/css/main.css` — semantic tokens and theme styles.
@@ -62,7 +64,7 @@ Key code and test locations for implementation and review work.
 - `frontend/app/lib/practice-loop.ts` and `frontend/app/lib/loop-source-time.ts` — session-only Loop Region and Pre-roll bounds, 1/960 UI snap to exact rational Beats, Sync Map resolution and validation, non-blocking notices, loop play/pause/wrap rules, and shared minimum-span/wrap source-time helpers.
 - `frontend/app/lib/audio/` — normalized mono 16-bit WAV PCM decoding and waveform peaks (`pcm-wav.ts`), the `signalsmith-stretch@1.3.2` engine with source gain `0.85` (`signalsmith-engine.ts`), audible report normalization (`stretch-time-tracker.ts`), the single-pending-segment `SafeStretchScheduler` (#79), the session-only three-band Pocket EQ chain (`pocket-eq.ts`) inserted after stretch and before source gain in `signalsmith-engine.ts`, `soundtouch-engine.ts`, and `media-element-engine.ts`, and compatibility fallback selection (`compatibility-engine.ts`).
 - `frontend/public/worklets/safety-limiter.js` — lookahead safety limiter worklet after source gain (`0.98` ceiling, `5 ms` lookahead, `20 ms` release).
-- Legacy v1 editor stores/libs/components (`stores/studio.ts`, `stores/transport.ts`, `EditorView.vue`, analysis/quantization/export/inspector components, and legacy helpers) are retired under ADR-0016.
+- Legacy v1 editor stores, libs, and components were removed under ADR-0016; the retained frontend surface is the Practice Library and Studio Desk above.
 
 ## Tests and fixtures
 
@@ -82,7 +84,7 @@ Key code and test locations for implementation and review work.
 - `frontend/tests/unit/practice-loop.test.ts` and `frontend/tests/unit/practice-loop-store.test.ts` — Loop Region/Pre-roll pure bounds, 1/960 snap, Sync Map clamping, start/entry/wrap rules, invalid-region revalidation, and session store defaults/isolation.
 - `frontend/tests/fixtures/guitar-pro/` — curated GP3/GP4/GP5/GPX/GP7/GP8 fixtures plus `README.md`, generation scripts, and exact regeneration commands; `practice-journey-audio.wav` and `practice-journey-gp8.gp` are the ~20 s offset/tempo-mismatch pair for the Slice 1 acceptance journey.
 - `frontend/tests/unit/local-api.test.ts` — same-origin token header behavior and original fetch-call preservation without a bootstrap token.
-- `frontend/tests/unit/` — other existing helper/schema/store tests retained during the ADR-0016 transition.
+- `frontend/tests/unit/` — shared format/tuning helpers and the remaining retained engine, transport, and store tests.
 - `frontend/tests/unit/stretch-time-tracker.test.ts` and `frontend/tests/unit/signalsmith-engine.test.ts` — worklet report normalization, stale rejection, latency-corrected Source Time, and setup cleanup.
 - `frontend/tests/unit/pocket-eq.test.ts` — Pocket EQ parameter validation/ranges/steps, filter node semantics and stage routing/bypass, defaults, and session-only store state.
 - `frontend/tests/e2e/support.ts` — shared Playwright backend lifecycle and UI/import/readout helpers; its exports are the canonical helper list (`rg '^export' frontend/tests/e2e/support.ts`). Specs import these rather than copying setup.

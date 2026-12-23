@@ -17,7 +17,7 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      title: 'RiffTrace — Guitar Transcription',
+      title: 'RiffTrace — Guitar Practice',
       htmlAttrs: { lang: 'en' },
       script: [
         {
