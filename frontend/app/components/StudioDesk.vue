@@ -608,18 +608,18 @@ onBeforeUnmount(() => {
       <AlertDialogPortal>
         <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
         <AlertDialogContent
-          class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden outline-none"
+          class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
           data-testid="replace-dirty-dialog"
         >
-          <div class="rt-dialog-header px-5 py-4">
-            <AlertDialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+          <div class="rt-dialog-header">
+            <AlertDialogTitle class="rt-dialog-title">
               Unsaved Sync Map edits
             </AlertDialogTitle>
-            <AlertDialogDescription class="mt-1.5 text-helper text-text-muted">
+            <AlertDialogDescription class="rt-dialog-description">
               Save or discard your unsaved Sync Map changes before replacing project files. Cancel keeps your edits without starting a replacement.
             </AlertDialogDescription>
           </div>
-          <div class="rt-dialog-footer flex flex-wrap justify-end gap-2 px-5 py-3.5">
+          <div class="rt-dialog-footer">
             <Button
               variant="secondary"
               size="md"

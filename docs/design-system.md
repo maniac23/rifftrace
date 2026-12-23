@@ -140,23 +140,23 @@ Field Desk’s presentational motifs — the Library six-string tab strip/playhe
 
 ## 10. Palette — Field Desk
 
-Warm bone paper, black ink, signal orange, and dark hardware. The prototype palette is the source of truth; values below are adjusted only where WCAG 2.2 AA requires a separate text/focus role. Flag tokens remain the reserved semantic alert palette and are not replaced by Field Desk accent orange.
+Warm bone paper, black ink, signal orange, and dark hardware. The prototype palette is the source of truth; values below are adjusted only where WCAG 2.2 AA requires a separate text, control-boundary, or focus role. Flag tokens remain the reserved semantic alert palette and are not replaced by Field Desk accent orange.
 
 ### Theme surfaces and text
 
 | Semantic token | Light (default) | Dark | Use |
 |---|---|---|---|
 | `surface.canvas` | `#ECE8DF` | `#141311` | App background / paper |
-| `surface.default` | `#F4F0E8` | `#26221E` | Panels and main columns |
+| `surface.default` | `#F4F0E8` | `#26221E` | Panels, main columns, and form fields |
 | `surface.raised` | `#F8F4EC` | `#302B25` | Raised paper / score-adjacent surfaces |
 | `surface.overlay` | `#F8F4EC` | `#2B2721` | Dialogs, menus, popovers on paper |
-| `surface.sunken` | `#E4DED4` | `#141311` | Wells, inputs, inactive tracks |
+| `surface.sunken` | `#E4DED4` | `#141311` | Wells, inactive tracks, and recessed surfaces |
 | `border.subtle` | `#D2CABD` | `#2B2722` | Dividers |
-| `border.default` | `#B8B0A2` | `#3C3731` | Control outlines |
+| `border.default` | `#857D70` | `#7F776B` | Control outlines |
 | `border.strong` | `#171614` | `#5A5247` | Hover/emphasis outlines |
 | `text.primary` | `#171614` | `#F1ECE2` | Body and headings |
 | `text.secondary` | `#5F5A50` | `#B2AA9D` | Supporting labels |
-| `text.muted` | `#777065` | `#8D8579` | Metadata |
+| `text.muted` | `#686156` | `#999287` | Metadata |
 | `text.disabled` | `#8D8578` | `#6F685D` | Disabled controls only; never active text |
 | `accent` | `#933310` | `#FF9870` | Accessible text, icons, selection emphasis |
 | `accent.fill` | `#F05A24` | `#FF6B2F` | Signal-orange fills and primary actions |

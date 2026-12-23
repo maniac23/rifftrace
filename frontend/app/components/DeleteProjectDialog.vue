@@ -74,14 +74,14 @@ async function confirmDelete(): Promise<void> {
     <AlertDialogPortal>
       <AlertDialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <AlertDialogContent
-        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         data-testid="delete-dialog"
       >
-        <div class="rt-dialog-header px-5 py-4">
-          <AlertDialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+        <div class="rt-dialog-header">
+          <AlertDialogTitle class="rt-dialog-title">
             Delete this project?
           </AlertDialogTitle>
-          <AlertDialogDescription class="mt-1.5 text-helper text-text-muted">
+          <AlertDialogDescription class="rt-dialog-description">
             <template v-if="props.project">
               “{{ props.project.name }}” and its audio, tab snapshot, and project document will be
               permanently deleted. This can't be undone.
@@ -93,7 +93,7 @@ async function confirmDelete(): Promise<void> {
           </AlertDialogDescription>
         </div>
 
-        <div v-if="error" class="px-5 py-4">
+        <div v-if="error" class="p-4">
           <ErrorBanner
             title="Couldn't delete project"
             :message="errorMessage"
@@ -105,7 +105,7 @@ async function confirmDelete(): Promise<void> {
           </ErrorBanner>
         </div>
 
-        <div class="rt-dialog-footer flex flex-wrap justify-end gap-2 px-5 py-3.5">
+        <div class="rt-dialog-footer">
           <Button
             variant="secondary"
             size="md"

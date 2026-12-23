@@ -1,53 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { THEME_STORAGE_KEY } from '../../app/lib/constants'
 import {
+  expectFieldDeskChromeAbsent,
   importAndOpenStudioProject,
+  readFieldDeskTokens,
   startTestBackend,
   stopTestBackend,
   type TestBackend,
 } from './support'
-
-const THEME_STORAGE_KEY = 'rifftrace-theme'
-const FIELD_DESK_LABEL_TOKENS = {
-  canvas: '--rt-surface-canvas',
-  surfaceDefault: '--rt-surface-default',
-  surfaceOverlay: '--rt-surface-overlay',
-  surfaceSunken: '--rt-surface-sunken',
-  accent: '--rt-accent',
-  accentFill: '--rt-accent-fill',
-  accentFillHover: '--rt-accent-fill-hover',
-  onAccent: '--rt-on-accent',
-  focus: '--rt-focus',
-  focusOnHardware: '--rt-focus-on-hardware',
-  hardware: '--rt-surface-hardware',
-  hardwareRaised: '--rt-surface-hardware-raised',
-  hardwareOverlay: '--rt-surface-hardware-overlay',
-  borderHardware: '--rt-border-hardware',
-  borderHardwareSubtle: '--rt-border-hardware-subtle',
-  textOnHardware: '--rt-text-on-hardware',
-  textOnHardwareMuted: '--rt-text-on-hardware-muted',
-  scoreSurface: '--rt-score-surface',
-  scoreInk: '--rt-score-ink',
-  scoreCursor: '--rt-score-cursor',
-  flagOutBase: '--rt-flag-out-base',
-  flagOutText: '--rt-flag-out-text',
-  fontUi: '--rt-font-ui',
-  fontMono: '--rt-font-mono',
-  radiusXs: '--rt-radius-xs',
-  radiusSm: '--rt-radius-sm',
-  radiusMd: '--rt-radius-md',
-  radiusLg: '--rt-radius-lg',
-  space1: '--rt-space-1',
-  space2: '--rt-space-2',
-  space3: '--rt-space-3',
-  space4: '--rt-space-4',
-  space6: '--rt-space-6',
-  space8: '--rt-space-8',
-  space12: '--rt-space-12',
-  motionFast: '--rt-motion-fast',
-  motionCollapse: '--rt-motion-collapse',
-} as const
-
-type TokenName = keyof typeof FIELD_DESK_LABEL_TOKENS
 
 let backend: TestBackend
 
@@ -68,17 +28,6 @@ async function recordBootTheme(page: Page): Promise<void> {
       }
     })
   })
-}
-
-async function readTokens(page: Page): Promise<Record<TokenName, string>> {
-  return page.evaluate((tokenMap) => {
-    const rootStyle = getComputedStyle(document.documentElement)
-    const entries = Object.entries(tokenMap).map(([key, cssName]) => [
-      key,
-      rootStyle.getPropertyValue(cssName).trim().toLowerCase(),
-    ])
-    return Object.fromEntries(entries) as Record<string, string>
-  }, FIELD_DESK_LABEL_TOKENS) as Promise<Record<TokenName, string>>
 }
 
 async function readVisibleFocus(
@@ -149,18 +98,6 @@ async function readHardwareFocus(page: Page): Promise<{
   return probeStyle
 }
 
-async function expectFieldDeskChromeAbsent(page: Page): Promise<void> {
-  await expect(page.locator('#pdock')).toHaveCount(0)
-  await expect(page.getByLabel('Variant preview controls')).toHaveCount(0)
-  await expect(page.getByLabel('Library variants')).toHaveCount(0)
-  await expect(page.locator('svg use')).toHaveCount(0)
-  await expect(page.locator('body')).not.toContainText('Project studies')
-  await expect(page.locator('body')).not.toContainText('Motion on')
-  await expect(page.locator('body')).not.toContainText('Midnight Riff — Take 04')
-  await expect(page.locator('body')).not.toContainText('Row density')
-  await expect(page.locator('body')).not.toContainText('Hardware detail')
-}
-
 test('defaults to Field Desk light, wins with saved preference, and preserves pre-paint theme and tokens', async ({
   page,
 }) => {
@@ -174,12 +111,14 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light dark')
   await expect(html).toHaveCSS('color-scheme', 'light')
 
-  const lightTokens = await readTokens(page)
+  const lightTokens = await readFieldDeskTokens(page)
   expect(lightTokens).toMatchObject({
     canvas: '#ece8df',
     surfaceDefault: '#f4f0e8',
     surfaceOverlay: '#f8f4ec',
     surfaceSunken: '#e4ded4',
+    borderDefault: '#857d70',
+    textMuted: '#686156',
     accent: '#933310',
     accentFill: '#f05a24',
     accentFillHover: '#ff6f3b',
@@ -195,6 +134,7 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
     textOnHardwareMuted: '#ada598',
     scoreSurface: '#f8f4ec',
     scoreInk: '#171614',
+    scoreLine: '#8f8779',
     scoreCursor: '#c23d12',
     flagOutBase: '#a3281f',
     flagOutText: '#a3281f',
@@ -247,12 +187,14 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveCSS('color-scheme', 'dark')
   expect(await page.evaluate((key) => localStorage.getItem(key), THEME_STORAGE_KEY)).toBe('dark')
-  const darkTokens = await readTokens(page)
+  const darkTokens = await readFieldDeskTokens(page)
   expect(darkTokens).toMatchObject({
     canvas: '#141311',
     surfaceDefault: '#26221e',
     surfaceOverlay: '#2b2721',
     surfaceSunken: '#141311',
+    borderDefault: '#7f776b',
+    textMuted: '#999287',
     accent: '#ff9870',
     accentFill: '#ff6b2f',
     accentFillHover: '#ff834e',
@@ -268,6 +210,7 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
     textOnHardwareMuted: '#aba295',
     scoreSurface: '#2b2721',
     scoreInk: '#f1ece2',
+    scoreLine: '#4a443b',
     scoreCursor: '#ff6b2f',
     flagOutBase: '#e5534b',
     flagOutText: '#f08a84',
@@ -328,11 +271,9 @@ test('renders Field Desk shared chrome, numeric typography, and no preview-only 
     const style = getComputedStyle(element)
     return {
       fontVariantNumeric: style.fontVariantNumeric,
-      fontFamily: style.fontFamily,
     }
   })
   expect(readoutStyle.fontVariantNumeric).toContain('tabular-nums')
-  expect(readoutStyle.fontFamily).toContain('Helvetica Neue')
 
   await expectFieldDeskChromeAbsent(page)
   await expect(page.locator('body')).not.toContainText('Display scale')

@@ -105,7 +105,7 @@ function handleBandInput(band: EqBandDefinition, event: Event): void {
         :step="band.range.step"
         :value="store.pocketEq[band.field]"
         :aria-valuetext="band.format(store.pocketEq[band.field])"
-        class="h-6 w-full cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        class="h-6 w-full cursor-pointer accent-accent-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         :data-testid="band.id"
         @input="handleBandInput(band, $event)"
       >

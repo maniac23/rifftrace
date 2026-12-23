@@ -38,7 +38,7 @@ const activeSummary = computed(() => {
             <Icon :icon="AudioWaveform" :size="16" />
           </span>
           <span
-            class="brand-wordmark hidden text-[16px] font-semibold tracking-[-0.025em] text-text-primary sm:inline"
+            class="brand-wordmark hidden text-title font-semibold tracking-[-0.025em] text-text-primary sm:inline"
           >
             RiffTrace
           </span>
@@ -49,7 +49,7 @@ const activeSummary = computed(() => {
         <template v-if="store.view === VIEWS.LIBRARY">
           <span class="flex min-w-0 items-center gap-1.5">
             <Icon :icon="LayoutGrid" :size="16" class="text-accent" />
-            <span class="rt-field-label truncate text-text-secondary">Library</span>
+            <span class="rt-field-label truncate text-micro uppercase tracking-[0.1em] text-text-secondary">Library</span>
           </span>
         </template>
 

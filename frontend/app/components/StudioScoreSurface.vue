@@ -985,7 +985,7 @@ onBeforeUnmount(() => {
             >
               <span
                 class="h-5 w-1.5 rounded-[var(--rt-radius-pill)]"
-                :class="store.isLoopEnabled ? 'bg-accent' : 'bg-text-muted'"
+                :class="store.isLoopEnabled ? 'bg-accent-fill' : 'bg-text-muted'"
                 aria-hidden="true"
               />
               <span

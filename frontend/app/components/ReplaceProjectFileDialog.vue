@@ -445,15 +445,15 @@ async function commit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),760px)]"
         data-testid="replace-dialog"
       >
-        <div class="rt-dialog-header flex items-start justify-between gap-3 px-5 py-4">
+        <div class="rt-dialog-header">
           <div class="min-w-0">
-            <DialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+            <DialogTitle class="rt-dialog-title">
               {{ dialogTitle }}
             </DialogTitle>
-            <DialogDescription class="mt-1.5 text-helper text-text-muted">
+            <DialogDescription class="rt-dialog-description">
               {{ dialogDescription }}
             </DialogDescription>
           </div>
@@ -471,7 +471,7 @@ async function commit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
+        <div class="rt-scrollbar rt-dialog-body">
           <div v-if="isAudioReplacement" class="grid gap-3">
             <label
               class="flex min-w-0 cursor-pointer flex-col gap-2 rounded-[var(--rt-radius-lg)] border border-border-default bg-surface-sunken p-3 transition-colors hover:border-border-strong focus-within:border-accent"
@@ -632,19 +632,19 @@ async function commit(): Promise<void> {
                 <span v-if="gpPrimaryTempo">
                   Tempo:
                   <span class="rt-numeric">{{ formatRationalNumber(gpPrimaryTempo.bpm) }} BPM</span>
-                  ({{ gpPreview.writtenTempoMap.length }}
+                  (<span class="rt-numeric">{{ gpPreview.writtenTempoMap.length }}</span>
                   {{ gpPreview.writtenTempoMap.length === 1 ? 'entry' : 'entries' }})
                 </span>
                 <span v-if="gpPrimaryTimeSignature">
-                  Time signature: {{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}
+                  Time signature: <span class="rt-numeric">{{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}</span>
                 </span>
                 <span>Tuning: {{ gpPreview.tuning.name }}</span>
                 <span>
-                  Measures: {{ gpPreview.sourceMeasureCount }} source →
-                  {{ gpPreview.measures.length }} expanded
-                  ({{ gpPreview.repeatExpansionCount }} repeat expansion)
+                  Measures: <span class="rt-numeric">{{ gpPreview.sourceMeasureCount }}</span> source →
+                  <span class="rt-numeric">{{ gpPreview.measures.length }}</span> expanded
+                  (<span class="rt-numeric">{{ gpPreview.repeatExpansionCount }}</span> repeat expansion)
                 </span>
-                <span>Notes: {{ formatNoteCount(gpPreview.noteCount) }}</span>
+                <span>Notes: <span class="rt-numeric">{{ formatNoteCount(gpPreview.noteCount) }}</span></span>
                 <span>Encoding used: {{ gpPreview.encoding }}</span>
               </div>
 
@@ -672,7 +672,7 @@ async function commit(): Promise<void> {
                   </option>
                 </select>
                 <span class="text-[11px] text-text-muted">
-                  Supported six-string guitar tracks: {{ gpDraft?.draft.tracks.length ?? 0 }}
+                  Supported six-string guitar tracks: <span class="rt-numeric">{{ gpDraft?.draft.tracks.length ?? 0 }}</span>
                 </span>
               </div>
 
@@ -703,7 +703,7 @@ async function commit(): Promise<void> {
                 <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
                 <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
                   <li v-for="loss in gpPreview.importReport.losses" :key="loss.code">
-                    {{ loss.message }} ({{ loss.count }})
+                    {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                   </li>
                 </ul>
               </div>
@@ -796,7 +796,7 @@ async function commit(): Promise<void> {
                 </p>
                 <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
                   <li v-for="warning in preview.importReport.warnings" :key="warning.code">
-                    {{ warning.message }} ({{ warning.count }})
+                    {{ warning.message }} (<span class="rt-numeric">{{ warning.count }}</span>)
                   </li>
                 </ul>
               </div>
@@ -809,7 +809,7 @@ async function commit(): Promise<void> {
                 <p class="text-xs font-medium text-text-primary">Import loss report</p>
                 <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
                   <li v-for="loss in preview.importReport.losses" :key="loss.code">
-                    {{ loss.message }} ({{ loss.count }})
+                    {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                   </li>
                 </ul>
               </div>
@@ -912,7 +912,7 @@ async function commit(): Promise<void> {
           </p>
         </div>
 
-        <div class="rt-dialog-footer flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
+        <div class="rt-dialog-footer justify-between">
           <span class="text-xs text-text-muted">{{ footerHint }}</span>
           <div class="flex items-center gap-2">
             <Button

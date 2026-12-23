@@ -585,7 +585,7 @@ onBeforeUnmount(() => {
             >
               <span
                 class="h-8 w-1.5 rounded-[var(--rt-radius-pill)] border border-surface-default"
-                :class="store.isLoopEnabled ? 'bg-accent' : 'bg-text-muted'"
+          :class="store.isLoopEnabled ? 'bg-accent-fill' : 'bg-text-muted'"
                 aria-hidden="true"
               />
               <span
@@ -598,7 +598,7 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <span
-            class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent"
+            class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-[var(--rt-radius-pill)] bg-accent-fill"
             :style="{ left: `${playheadPercent}%` }"
             aria-hidden="true"
             data-testid="studio-waveform-playhead"

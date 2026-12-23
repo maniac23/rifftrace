@@ -374,15 +374,15 @@ async function commit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-2rem)] w-[min(calc(100vw-2rem),760px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),760px)]"
         data-testid="import-dialog"
       >
-        <div class="rt-dialog-header flex items-start justify-between gap-3 px-5 py-4">
+        <div class="rt-dialog-header">
           <div class="min-w-0">
-            <DialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+            <DialogTitle class="rt-dialog-title">
               Create Practice Project
             </DialogTitle>
-            <DialogDescription class="mt-1.5 text-helper text-text-muted">
+            <DialogDescription class="rt-dialog-description">
               Choose normalized audio and a Standard MIDI or Guitar Pro 3–8 tab, then review the mapping or import report.
             </DialogDescription>
           </div>
@@ -399,7 +399,7 @@ async function commit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <div class="rt-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
+        <div class="rt-scrollbar rt-dialog-body">
           <div class="grid gap-3 sm:grid-cols-2">
             <div class="min-w-0">
               <label class="rt-field-label block text-text-secondary" for="import-name-input">
@@ -558,21 +558,21 @@ async function commit(): Promise<void> {
               <span v-if="gpPrimaryTempo">
                 Tempo:
                 <span class="rt-numeric">{{ formatRationalNumber(gpPrimaryTempo.bpm) }} BPM</span>
-                ({{ gpPreview.writtenTempoMap.length }}
+                (<span class="rt-numeric">{{ gpPreview.writtenTempoMap.length }}</span>
                 {{ gpPreview.writtenTempoMap.length === 1 ? 'entry' : 'entries' }})
               </span>
               <span v-if="gpPrimaryTimeSignature">
-                Time signature: {{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}
-                ({{ gpPreview.timeSignatureMap.length }}
+                Time signature: <span class="rt-numeric">{{ gpPrimaryTimeSignature.numerator }}/{{ gpPrimaryTimeSignature.denominator }}</span>
+                (<span class="rt-numeric">{{ gpPreview.timeSignatureMap.length }}</span>
                 {{ gpPreview.timeSignatureMap.length === 1 ? 'entry' : 'entries' }})
               </span>
               <span>Tuning: {{ gpPreview.tuning.name }}</span>
               <span>
-                Measures: {{ gpPreview.sourceMeasureCount }} source →
-                {{ gpPreview.measures.length }} expanded
-                ({{ gpPreview.repeatExpansionCount }} repeat expansion)
+                Measures: <span class="rt-numeric">{{ gpPreview.sourceMeasureCount }}</span> source →
+                <span class="rt-numeric">{{ gpPreview.measures.length }}</span> expanded
+                (<span class="rt-numeric">{{ gpPreview.repeatExpansionCount }}</span> repeat expansion)
               </span>
-              <span>Notes: {{ formatNoteCount(gpPreview.noteCount) }}</span>
+              <span>Notes: <span class="rt-numeric">{{ formatNoteCount(gpPreview.noteCount) }}</span></span>
               <span>Encoding used: {{ gpPreview.encoding }}</span>
             </div>
 
@@ -605,7 +605,7 @@ async function commit(): Promise<void> {
                 </option>
               </select>
               <span class="text-[11px] text-text-muted">
-                Supported six-string guitar tracks: {{ gpDraft?.draft.tracks.length ?? 0 }}
+                Supported six-string guitar tracks: <span class="rt-numeric">{{ gpDraft?.draft.tracks.length ?? 0 }}</span>
               </span>
             </div>
 
@@ -615,7 +615,7 @@ async function commit(): Promise<void> {
               data-testid="import-warnings"
             >
               <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
-                <Icon :icon="AlertTriangle" :size="16" class="text-flag-out-text" />
+                <Icon :icon="AlertTriangle" :size="16" class="text-danger-text" />
                 Import warnings
               </p>
               <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
@@ -633,7 +633,7 @@ async function commit(): Promise<void> {
               <p class="text-xs font-medium text-text-primary">Dropped / approximated features</p>
               <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
                 <li v-for="loss in gpPreview.importReport.losses" :key="loss.code">
-                  {{ loss.message }} ({{ loss.count }})
+                  {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                 </li>
               </ul>
             </div>
@@ -726,7 +726,7 @@ async function commit(): Promise<void> {
               data-testid="import-warnings"
             >
               <p class="flex items-center gap-1.5 text-xs font-medium text-text-primary">
-                <Icon :icon="AlertTriangle" :size="16" class="text-flag-out-text" />
+                <Icon :icon="AlertTriangle" :size="16" class="text-danger-text" />
                 Import warnings
               </p>
               <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
@@ -744,7 +744,7 @@ async function commit(): Promise<void> {
               <p class="text-xs font-medium text-text-primary">Import loss report</p>
               <ul class="mt-1 list-disc space-y-1 pl-5 text-[11px] text-text-secondary">
                 <li v-for="loss in preview.importReport.losses" :key="loss.code">
-                  {{ loss.message }} ({{ loss.count }})
+                  {{ loss.message }} (<span class="rt-numeric">{{ loss.count }}</span>)
                 </li>
               </ul>
             </div>
@@ -755,7 +755,7 @@ async function commit(): Promise<void> {
               role="alert"
               data-testid="import-unmapped-warning"
             >
-              {{ unmappedCount }}
+              <span class="rt-numeric">{{ unmappedCount }}</span>
               {{ unmappedCount === 1 ? 'note is' : 'notes are' }} outside this tuning. Change the
               tuning or explicitly exclude the unmapped
               {{ unmappedCount === 1 ? 'note' : 'notes' }} before creating the project.
@@ -803,13 +803,13 @@ async function commit(): Promise<void> {
                     <td class="rt-numeric px-2 py-1.5">{{ note.velocity }}</td>
                     <td
                       class="px-2 py-1.5"
-                      :class="note.unmapped ? 'text-flag-out-text' : ''"
+                      :class="note.unmapped ? 'text-danger-text' : ''"
                     >
                       {{ formatPracticeNotePosition(note) }}
                     </td>
                     <td class="px-2 py-1.5">
                       <span v-if="note.excluded" class="text-text-muted">Excluded</span>
-                      <span v-else-if="note.unmapped" class="text-flag-out-text">Unmapped</span>
+                      <span v-else-if="note.unmapped" class="text-danger-text">Unmapped</span>
                       <span v-else class="text-accent">Derived · unlocked</span>
                     </td>
                   </tr>
@@ -836,8 +836,8 @@ async function commit(): Promise<void> {
           </p>
         </div>
 
-        <div class="rt-dialog-footer flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
-          <span v-if="preview && !nameValidation.ok" class="text-xs text-flag-out-text">
+        <div class="rt-dialog-footer justify-between">
+          <span v-if="preview && !nameValidation.ok" class="text-xs text-danger-text">
             {{ nameValidation.message }}
           </span>
           <span v-else-if="preview && !isConfirmed" class="text-xs text-text-muted">

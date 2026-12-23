@@ -99,16 +99,16 @@ async function submit(): Promise<void> {
     <DialogPortal>
       <DialogOverlay class="rt-dialog-overlay fixed inset-0 z-50" />
       <DialogContent
-        class="rt-dialog-surface fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),440px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden outline-none"
+        class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         data-testid="rename-dialog"
         @open-auto-focus="handleOpenAutoFocus"
       >
-        <div class="rt-dialog-header flex items-start justify-between gap-3 px-5 py-4">
+        <div class="rt-dialog-header">
           <div class="min-w-0">
-            <DialogTitle class="text-[17px] font-semibold leading-tight tracking-[-0.02em] text-text-primary">
+            <DialogTitle class="rt-dialog-title">
               Rename project
             </DialogTitle>
-            <DialogDescription class="mt-1.5 text-helper text-text-muted">
+            <DialogDescription class="rt-dialog-description">
               Update the name shown in the Library.
             </DialogDescription>
           </div>
@@ -119,8 +119,8 @@ async function submit(): Promise<void> {
           </DialogClose>
         </div>
 
-        <form @submit.prevent="submit">
-          <div class="px-5 py-4">
+        <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
+          <div class="rt-scrollbar rt-dialog-body">
             <label class="rt-field-label block text-text-secondary" for="rename-project-input">
               Project name
             </label>
@@ -130,14 +130,14 @@ async function submit(): Promise<void> {
               v-model="name"
               type="text"
               :maxlength="PROJECT_TITLE_MAX_LENGTH"
-              class="mt-1.5 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
+              class="mt-1 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-[13px] text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
               placeholder="Project name"
               data-testid="rename-input"
               @blur="isTouched = true"
             >
             <p
               v-if="shouldShowValidation"
-              class="mt-1.5 text-xs text-danger-text"
+              class="mt-1 text-xs text-danger-text"
               role="alert"
               data-testid="rename-validation"
             >
@@ -157,7 +157,7 @@ async function submit(): Promise<void> {
             </ErrorBanner>
           </div>
 
-          <div class="rt-dialog-footer flex flex-wrap justify-end gap-2 px-5 py-3.5">
+          <div class="rt-dialog-footer">
             <Button
               variant="secondary"
               size="md"

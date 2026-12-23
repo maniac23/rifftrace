@@ -40,7 +40,7 @@ function openDelete(project: PracticeProjectSummary): void {
         <h2 id="projects-heading" class="text-sm font-semibold text-text-primary">Projects</h2>
         <p class="text-xs text-text-muted">
           <template v-if="store.libraryStatus === LIBRARY_STATUS.READY">
-            {{ store.projects.length }}
+            <span class="rt-numeric">{{ store.projects.length }}</span>
             {{ store.projects.length === 1 ? 'saved project' : 'saved projects' }}
           </template>
           <template v-else>Saved audio + MIDI practice projects</template>
