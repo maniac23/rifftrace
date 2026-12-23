@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-motion="on">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>RiffTrace — Library Variants</title>
+    <link rel="stylesheet" href="css/base.css">
+    <link rel="stylesheet" href="css/v1-field-desk.css">
+    <link rel="stylesheet" href="css/v2-night-tape.css">
+    <link rel="stylesheet" href="css/v3-patchbay.css">
+    <link rel="stylesheet" href="css/v4-rack.css">
+    <link rel="stylesheet" href="css/v5-gig-poster.css">
+  </head>
+  <body>
+    <!-- Authored interface icons: one 24px / 2px-stroke family. -->
+    <svg class="sprite" aria-hidden="true" focusable="false" width="0" height="0">
+      <defs>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+        <symbol id="i-search-x" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+        <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></symbol>
+        <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+        <symbol id="i-file-audio" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 15v2"/><path d="M12 13v6"/><path d="M16 16v1"/></symbol>
+        <symbol id="i-file-music" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 18v-6l6-1v6"/><circle cx="7" cy="18" r="2"/><circle cx="13" cy="17" r="2"/></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+        <symbol id="i-alert-triangle" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+        <symbol id="i-audio-waveform" viewBox="0 0 24 24"><path d="M2 10v4"/><path d="M6 6v12"/><path d="M10 3v18"/><path d="M14 8v8"/><path d="M18 5v14"/><path d="M22 10v4"/></symbol>
+        <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></symbol>
+        <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+      </defs>
+    </svg>
+
+    <div id="stage" aria-live="off"></div>
+
+    <!-- Preview-only controls. Not part of any variant's interface. -->
+    <section class="pdock" id="pdock" aria-label="Variant preview controls">
+      <div class="pdock__main">
+        <div class="pdock__brand" aria-hidden="true">
+          <span class="pdock__led"></span>
+          <span>LIBRARY<br>STUDIES · 05</span>
+        </div>
+        <div class="pdock__tabs" id="pdock-tabs" role="group" aria-label="Library variants"></div>
+        <div class="pdock__nav">
+          <button class="pdock__iconbtn" type="button" data-action="prev-variant" aria-label="Previous variant" title="Previous variant (←)">
+            <svg class="i i--16" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+          </button>
+          <button class="pdock__iconbtn" type="button" data-action="next-variant" aria-label="Next variant" title="Next variant (→)">
+            <svg class="i i--16" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="pdock__sub">
+        <button class="pdock__chip" type="button" data-action="toggle-theme" id="pdock-theme" aria-label="Toggle theme">
+          <svg class="i i--14" aria-hidden="true"><use id="pdock-theme-icon" href="#i-moon"/></svg>
+          <span id="pdock-theme-label">Light</span>
+        </button>
+        <label class="pdock__select-wrap" for="pdock-state">
+          <span>State</span>
+          <select id="pdock-state" class="pdock__select">
+            <option value="ready">Ready</option>
+            <option value="loading">Loading</option>
+            <option value="empty">Empty</option>
+            <option value="error">Error</option>
+          </select>
+        </label>
+        <button class="pdock__chip pdock__chip--toggle" type="button" data-action="toggle-motion" id="pdock-motion" aria-pressed="true">
+          <span class="pdock__dot"></span>
+          <span id="pdock-motion-label">Motion on</span>
+        </button>
+        <div class="pdock__params" id="pdock-params"></div>
+        <a class="pdock__chip" href="project.html">Project studies</a>
+        <span class="pdock__hint">1–5 switch · T theme</span>
+      </div>
+    </section>
+
+    <div class="p-toast" id="ptoast" role="status" aria-live="polite"></div>
+
+    <noscript>
+      <div style="position:fixed;inset:0;display:grid;place-items:center;background:#111;color:#eee;font:14px system-ui;z-index:9999">
+        Enable JavaScript to preview the library variants.
+      </div>
+    </noscript>
+
+    <script src="js/app.js"></script>
+  </body>
+</html>
