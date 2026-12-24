@@ -6,11 +6,11 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class PracticeLimits:
     max_audio_seconds: float = 60.0
-    max_audio_upload_bytes: int = 20 * 1024 * 1024
+    max_audio_upload_bytes: int = 25 * 1024 * 1024
     max_source_audio_bytes: int = 10 * 1024 * 1024
     max_tab_bytes: int = 5 * 1024 * 1024
     max_bundle_bytes: int = 40 * 1024 * 1024
-    max_request_bytes: int = 26 * 1024 * 1024
+    max_request_bytes: int = 36 * 1024 * 1024
     max_measures: int = 5_000
     max_notes: int = 100_000
     max_tracks: int = 64

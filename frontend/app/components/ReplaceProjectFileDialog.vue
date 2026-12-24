@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle, CheckCircle2, FileAudio, FileMusic, Upload, X } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Eye, FileAudio, FileMusic, ListChecks, RefreshCw, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import {
   DialogClose,
@@ -137,10 +137,14 @@ const audioSizeLabel = computed(() => {
 const previewButtonLabel = computed(() =>
   isGuitarPro.value ? 'Parse & review tab' : 'Preview MIDI mapping',
 )
+const previewButtonIcon = computed(() => {
+  if (candidateTab.value) return RefreshCw
+  return isGuitarPro.value ? ListChecks : Eye
+})
 const previewHint = computed(() =>
   isGuitarPro.value
-    ? 'GP3–GP8 files are parsed in your browser before the replacement review report is required.'
-    : 'Choose a tuning and preview the mapping before replacing the tab.',
+    ? 'Review the Guitar Pro 3–8 tab to check the notes and string and fret positions.'
+    : 'Choose a tuning and preview the notes before replacing the tab.',
 )
 const dialogTitle = computed(() =>
   isAudioReplacement.value ? 'Replace Source Audio' : 'Replace Imported Tab',
@@ -596,7 +600,7 @@ async function commit(): Promise<void> {
                 data-testid="replace-preview-button"
                 @click="runPreview(true)"
               >
-                <Icon :icon="Upload" :size="16" />
+                <Icon :icon="previewButtonIcon" :size="16" />
                 {{ previewButtonLabel }}
               </Button>
               <span class="text-small text-text-muted">{{ previewHint }}</span>
@@ -741,7 +745,7 @@ async function commit(): Promise<void> {
                   class="rt-replace-badge inline-flex items-center gap-1 px-2 py-1 text-small text-text-secondary"
                 >
                   <Icon :icon="CheckCircle2" :size="16" class="text-accent" />
-                  Derived · unlocked
+                  Preview ready
                 </span>
               </div>
 
@@ -818,7 +822,7 @@ async function commit(): Promise<void> {
                 class="mt-3"
                 tone="warning"
                 :title="`${unmappedCount} ${unmappedCount === 1 ? 'note is' : 'notes are'} outside this tuning`"
-                message="Change the tuning or explicitly exclude the unmapped notes before replacing the Imported Tab."
+                message="Change the tuning or leave out the notes outside this tuning before replacing the Imported Tab."
                 data-testid="replace-unmapped-warning"
               />
 
@@ -867,8 +871,8 @@ async function commit(): Promise<void> {
                       </td>
                       <td class="px-2 py-1.5">
                         <span v-if="note.excluded" class="text-text-muted">Excluded</span>
-                        <span v-else-if="note.unmapped" class="font-medium text-text-primary">Unmapped</span>
-                        <span v-else class="text-accent">Derived · unlocked</span>
+                        <span v-else-if="note.unmapped" class="font-medium text-text-primary">Outside tuning</span>
+                        <span v-else class="text-accent">Mapped</span>
                       </td>
                     </tr>
                   </tbody>

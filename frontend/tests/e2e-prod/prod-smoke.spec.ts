@@ -32,7 +32,7 @@ test('serves the generated app and token-guarded API from one local origin', asy
   expect(indexHtml).not.toContain('127.0.0.1:8123')
 
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   const token = await page.locator(TOKEN_META_SELECTOR).getAttribute('content')
   if (!token) throw new Error('Served bootstrap token meta tag is empty')
 

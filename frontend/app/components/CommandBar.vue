@@ -32,29 +32,35 @@ const activeSummary = computed(() => {
     >
       <div class="flex min-w-0 items-center" :class="store.view === VIEWS.PROJECT ? 'gap-2.5' : 'gap-2 sm:gap-3'">
         <button
+          v-if="store.view === VIEWS.PROJECT"
           type="button"
-          class="group flex shrink-0 items-center rounded-[var(--rt-radius-md)] focus-visible:bg-surface-raised"
-          :class="
-            store.view === VIEWS.PROJECT
-              ? 'h-8 gap-2 px-0'
-              : 'h-9 gap-2.5 px-1 transition-colors duration-[var(--rt-motion-fast)] hover:bg-surface-raised'
-          "
+          class="group flex h-8 shrink-0 items-center gap-2 rounded-[var(--rt-radius-md)] px-0 focus-visible:bg-surface-raised"
           aria-label="RiffTrace — back to library"
           @click="store.goToLibrary()"
         >
           <span
-            class="flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-md)] bg-text-primary transition-transform duration-[var(--rt-motion-base)] group-hover:-rotate-[4deg] group-hover:scale-[1.04]"
-            :class="store.view === VIEWS.PROJECT ? 'text-accent-fill' : 'text-surface-canvas group-hover:bg-accent-fill group-hover:text-on-accent'"
+            class="flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-md)] bg-text-primary text-accent-fill transition-transform duration-[var(--rt-motion-base)] group-hover:-rotate-[4deg] group-hover:scale-[1.04]"
           >
             <Icon :icon="AudioWaveform" :size="16" />
           </span>
-          <span
-            class="brand-wordmark hidden font-bold tracking-[-0.025em] text-text-primary sm:inline"
-            :class="store.view === VIEWS.PROJECT ? 'text-body' : 'text-title font-semibold'"
-          >
+          <span class="brand-wordmark hidden text-body font-bold tracking-[-0.025em] text-text-primary sm:inline">
             RiffTrace
           </span>
         </button>
+        <div
+          v-else
+          class="flex h-9 shrink-0 items-center gap-2.5 px-1"
+          data-testid="command-bar-brand"
+        >
+          <span
+            class="flex h-7 w-7 items-center justify-center rounded-[var(--rt-radius-md)] bg-text-primary text-surface-canvas"
+          >
+            <Icon :icon="AudioWaveform" :size="16" />
+          </span>
+          <span class="brand-wordmark hidden text-title font-semibold tracking-[-0.025em] text-text-primary sm:inline">
+            RiffTrace
+          </span>
+        </div>
 
         <span
           class="w-px"
@@ -65,7 +71,7 @@ const activeSummary = computed(() => {
         <template v-if="store.view === VIEWS.LIBRARY">
           <span class="flex min-w-0 items-center gap-1.5">
             <Icon :icon="LayoutGrid" :size="16" class="text-accent" />
-            <span class="rt-field-label truncate text-micro uppercase tracking-[0.1em] text-text-secondary">Library</span>
+            <span class="rt-field-label rt-cmd-breadcrumb truncate uppercase tracking-[0.1em] text-text-secondary">Library</span>
           </span>
         </template>
 
@@ -99,7 +105,7 @@ const activeSummary = computed(() => {
             variant="secondary"
             class="rt-cmd-action"
             :disabled="!activeSummary"
-            aria-label="Rename project"
+            aria-label="Rename practice project"
             data-testid="command-bar-rename-project"
             @click="isRenameOpen = true"
           >
@@ -111,7 +117,7 @@ const activeSummary = computed(() => {
             variant="ghost"
             class="rt-cmd-quiet"
             :disabled="!activeSummary"
-            aria-label="Delete project"
+            aria-label="Delete practice project"
             data-testid="command-bar-delete-project"
             @click="isDeleteOpen = true"
           >
@@ -149,10 +155,8 @@ const activeSummary = computed(() => {
 </template>
 
 <style scoped>
-@media (min-width: 1280px) and (max-width: 1359px) {
-  .brand-wordmark {
-    display: none;
-  }
+.rt-cmd-breadcrumb {
+  font-size: var(--rt-text-label);
 }
 
 .rt-cmd-action {

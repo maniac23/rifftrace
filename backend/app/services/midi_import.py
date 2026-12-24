@@ -135,7 +135,9 @@ def parse_midi_file(
             limits,
         )
     else:
+        playable_track_count = 0
         for index, events in enumerate(track_events):
+            before_count = len(collectors)
             _collect_type_one_track(
                 index,
                 events,
@@ -144,7 +146,10 @@ def parse_midi_file(
                 losses,
                 collectors,
                 limits,
+                note_track_number=playable_track_count + 1,
             )
+            if len(collectors) > before_count:
+                playable_track_count += 1
 
     if len(collectors) > limits.max_tracks:
         raise _validation_error(
@@ -342,6 +347,8 @@ def _collect_type_one_track(
     losses: _LossCounts,
     collectors: list[_TrackCollector],
     limits: PracticeLimits,
+    *,
+    note_track_number: int,
 ) -> None:
     del ticks_per_beat
     track_id = f"midi-track-{track_index + 1}"
@@ -369,7 +376,7 @@ def _collect_type_one_track(
     playable_channels = [channel for channel in channels if channel != PERCUSSION_CHANNEL]
     if not playable_channels:
         return
-    base_name = _track_name(events) or f"Track {track_index + 1}"
+    base_name = _track_name(events) or f"Note track {note_track_number}"
     for channel in playable_channels:
         channel_events = [
             (tick, message)

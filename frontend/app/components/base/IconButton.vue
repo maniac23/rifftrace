@@ -28,7 +28,7 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   secondary:
     'bg-surface-raised text-text-secondary border border-border-default hover:border-border-strong hover:text-text-primary',
   primary:
-    'border border-accent-fill bg-accent-fill text-on-accent hover:border-accent-fill-hover hover:bg-accent-fill-hover',
+    'border border-accent bg-accent-fill text-on-accent hover:border-accent hover:bg-accent-fill-hover',
   danger: 'text-danger-text hover:bg-danger-surface',
 }
 
@@ -42,7 +42,7 @@ const isActive = computed(() => (props.pressed === undefined ? props.active : pr
     :aria-pressed="props.pressed === undefined ? (props.active || undefined) : props.pressed ? 'true' : 'false'"
     :disabled="props.disabled"
     :title="props.label"
-    class="inline-flex shrink-0 select-none items-center justify-center rounded-[var(--rt-radius-sm)] transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:opacity-40"
+    class="inline-flex shrink-0 select-none items-center justify-center rounded-[var(--rt-radius-sm)] transition-colors duration-[var(--rt-motion-fast)] disabled:cursor-not-allowed disabled:border-border-default disabled:bg-surface-sunken disabled:text-text-disabled disabled:opacity-100"
     :class="[
       VARIANT_CLASSES[props.variant],
       props.size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',

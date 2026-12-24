@@ -16,6 +16,7 @@ import { usePracticeStore } from '~/stores/practice'
 const props = defineProps<{
   isOpen: boolean
   project: PracticeProjectSummary | null
+  returnFocus?: HTMLElement | null
 }>()
 
 const emit = defineEmits<{
@@ -23,10 +24,10 @@ const emit = defineEmits<{
 }>()
 
 const store = usePracticeStore()
-useDialogFocusReturn(() => props.isOpen)
+useDialogFocusReturn(() => props.isOpen, () => props.returnFocus ?? null)
 const isDeleting = ref(false)
 const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
-  'Could not delete the project.',
+  'Could not delete the practice project.',
 )
 
 watch(
@@ -76,26 +77,29 @@ async function confirmDelete(): Promise<void> {
       <AlertDialogContent
         class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         data-testid="delete-dialog"
+        aria-modal="true"
       >
         <div class="rt-dialog-header">
-          <AlertDialogTitle class="rt-dialog-title">
-            Delete this project?
-          </AlertDialogTitle>
-          <AlertDialogDescription class="rt-dialog-description">
-            <template v-if="props.project">
-              “{{ props.project.name }}” and its audio, tab snapshot, and project document will be
-              permanently deleted. This can't be undone.
-            </template>
-            <template v-else>
-              This project and its audio, tab snapshot, and project document will be permanently
-              deleted.
-            </template>
-          </AlertDialogDescription>
+          <div class="min-w-0">
+            <AlertDialogTitle class="rt-dialog-title">
+              Delete this practice project?
+            </AlertDialogTitle>
+            <AlertDialogDescription class="rt-dialog-description">
+              <template v-if="props.project">
+                “{{ props.project.name }}” will be permanently removed from this computer, along
+                with its riff audio, imported tab, and practice data. This can't be undone.
+              </template>
+              <template v-else>
+                This practice project's riff audio, imported tab, and practice data will be
+                permanently removed from this computer. This can't be undone.
+              </template>
+            </AlertDialogDescription>
+          </div>
         </div>
 
         <div v-if="error" class="p-4">
           <ErrorBanner
-            title="Couldn't delete project"
+            title="Couldn't delete practice project"
             :message="errorMessage"
             data-testid="delete-error"
           >
@@ -122,7 +126,7 @@ async function confirmDelete(): Promise<void> {
             data-testid="delete-confirm"
             @click="confirmDelete"
           >
-            {{ isDeleting ? 'Deleting…' : 'Delete project' }}
+            {{ isDeleting ? 'Deleting…' : 'Delete practice project' }}
           </Button>
         </div>
       </AlertDialogContent>

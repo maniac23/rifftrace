@@ -35,7 +35,7 @@ test('Slice 1 journey: import 20s guitar pair, align, loop with Pre-roll, change
   await page.setViewportSize({ width: 1440, height: 900 })
   const projectName = 'Slice 1 Acceptance Journey'
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
 
   await page.getByTestId('new-project-button').click()
   await expect(page.getByTestId('import-dialog')).toBeVisible()

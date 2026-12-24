@@ -102,6 +102,11 @@ export type PendingLeaveAction =
 
 export type ReplacementKind = 'audio' | 'tab'
 
+export type LibraryDeleteNotice = {
+  project: PracticeProjectSummary
+  nextProjectIds: string[]
+}
+
 export const TRANSPORT_POPOVERS = {
   LOOP: 'loop',
   SPEED: 'speed',
@@ -142,6 +147,7 @@ export const usePracticeStore = defineStore('practice', () => {
   const projects = ref<PracticeProjectSummary[]>([])
   const libraryStatus = ref<LibraryStatus>(LIBRARY_STATUS.LOADING)
   const libraryError = ref<ApiRequestError | null>(null)
+  const pendingLibraryDeleteNotice = ref<LibraryDeleteNotice | null>(null)
   const activeProjectId = ref<string | null>(null)
   const activeProject = ref<PracticeProject | null>(null)
   const activeStatus = ref<ProjectStatus>(PROJECT_STATUS.IDLE)
@@ -705,6 +711,9 @@ export const usePracticeStore = defineStore('practice', () => {
   }
 
   async function deleteProject(projectId: string): Promise<void> {
+    const projectIndex = projects.value.findIndex((project) => project.id === projectId)
+    const deletedProject = projectIndex >= 0 ? projects.value[projectIndex] : null
+    const nextProjectIds = projects.value.slice(projectIndex + 1).map((project) => project.id)
     await deletePracticeProject(apiBase, projectId)
     if (activeProjectId.value === projectId) {
       initializeAlignmentSession(null)
@@ -714,6 +723,16 @@ export const usePracticeStore = defineStore('practice', () => {
       activeStatus.value = PROJECT_STATUS.IDLE
     }
     await loadProjects()
+    if (deletedProject) {
+      pendingLibraryDeleteNotice.value = {
+        project: { ...deletedProject },
+        nextProjectIds,
+      }
+    }
+  }
+
+  function clearLibraryDeleteNotice(): void {
+    pendingLibraryDeleteNotice.value = null
   }
 
   async function createProject(input: CreatePracticeProjectInput): Promise<PracticeProject> {
@@ -913,6 +932,8 @@ export const usePracticeStore = defineStore('practice', () => {
     renameProject,
     deleteProject,
     createProject,
+    pendingLibraryDeleteNotice,
+    clearLibraryDeleteNotice,
     requestFileReplacement,
     cancelPendingReplacement,
     confirmDiscardPendingReplacement,

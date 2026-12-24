@@ -27,7 +27,7 @@ const props = withDefaults(
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    'border border-accent-fill bg-accent-fill text-on-accent hover:border-accent-fill-hover hover:bg-accent-fill-hover',
+    'border border-accent bg-accent-fill text-on-accent hover:border-accent hover:bg-accent-fill-hover',
   secondary:
     'border border-border-default bg-surface-raised text-text-primary hover:border-border-strong hover:bg-surface-sunken',
   ghost: 'text-text-secondary hover:bg-surface-raised hover:text-text-primary',
@@ -57,7 +57,7 @@ const isActive = computed(() => (props.pressed === undefined ? props.active : pr
     :aria-pressed="
       props.pressed === undefined ? (props.active ? 'true' : undefined) : props.pressed ? 'true' : 'false'
     "
-    class="inline-flex select-none items-center gap-1.5 whitespace-nowrap font-semibold transition-colors duration-[var(--rt-motion-fast)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
+    class="inline-flex select-none items-center gap-1.5 whitespace-nowrap font-semibold transition-colors duration-[var(--rt-motion-fast)] active:translate-y-px disabled:cursor-not-allowed disabled:border-border-default disabled:bg-surface-sunken disabled:text-text-disabled disabled:opacity-100"
     :class="[
       VARIANT_CLASSES[props.variant],
       SIZE_CLASSES[props.size],

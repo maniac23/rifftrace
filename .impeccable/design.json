@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-16T10:19:36.511Z",
+  "generatedAt": "2026-12-23T20:17:31.907Z",
   "title": "Design System: RiffTrace",
   "extensions": {
     "colorMeta": {
@@ -363,7 +363,12 @@
       "**Don't** use glassmorphism, glossy bevels, neon \"AI\" gradients, oversized radii, or card-grid dashboard chrome.",
       "**Don't** rely on color alone to communicate state or hide labels behind icon-only controls without accessible names.",
       "**Don't** add an animation library for collapse/disclosure or animate non-essential chrome.",
-      "**Don't** promise a mobile editor; below 1024px keep the explicit desktop-viewport notice."
+      "**Don't** promise a full mobile editing suite; keep the compact single-column editor usable at narrow or zoomed desktop widths without a blocking gate."
     ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "a7206bb0482cd99d1b52b71672f9d9f748b4af8a206433343abf776a3a643f2a"
   }
 }

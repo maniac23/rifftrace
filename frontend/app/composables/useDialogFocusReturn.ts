@@ -1,6 +1,9 @@
 import { nextTick, onBeforeUnmount, watch } from 'vue'
 
-export function useDialogFocusReturn(isOpen: () => boolean): void {
+export function useDialogFocusReturn(
+  isOpen: () => boolean,
+  getPreferredReturnFocus?: () => HTMLElement | null,
+): void {
   let returnFocus: HTMLElement | null = null
 
   watch(
@@ -8,6 +11,11 @@ export function useDialogFocusReturn(isOpen: () => boolean): void {
     (isNextOpen, isPreviousOpen) => {
       if (typeof document === 'undefined') return
       if (isNextOpen && !isPreviousOpen) {
+        const preferred = getPreferredReturnFocus?.() ?? null
+        if (preferred?.isConnected) {
+          returnFocus = preferred
+          return
+        }
         const active = document.activeElement
         returnFocus = active instanceof HTMLElement && active !== document.body ? active : null
         return

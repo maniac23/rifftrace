@@ -152,7 +152,7 @@ test('Studio Desk shares score and Source Time selection, themes, keyboard, and 
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   await page.locator('[data-project-id]').filter({ hasText: projectName }).first().click()
   await expect(page.getByTestId('studio-desk')).toBeVisible()
   await expect(page.getByTestId('studio-inspector')).toBeVisible()

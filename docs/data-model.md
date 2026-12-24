@@ -125,4 +125,4 @@ Loads verify manifest hashes/sizes and strict project validation. Writes use sta
 
 ## Limits
 
-Configured defaults (`PracticeLimits`): audio up to 60 seconds, 20 MB upload, 10 MB normalized WAV, 5 MB tab file, 40 MB bundle, 26 MB request, 5,000 measures, 100,000 notes, 64 tracks, 10,000 tempo changes/time signatures, and bounded JSON depth/items/keys/strings.
+Configured defaults (`PracticeLimits`): audio up to 60 seconds, 25 MB upload, 10 MB normalized WAV, 5 MB tab file, 40 MB bundle, 36 MB request, 5,000 measures, 100,000 notes, 64 tracks, 10,000 tempo changes/time signatures, and bounded JSON depth/items/keys/strings.

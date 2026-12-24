@@ -177,7 +177,7 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
 }) => {
   await recordBootTheme(page)
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
 
   const html = page.locator('html')
   await expect(html).toHaveAttribute('data-theme', 'light')
@@ -255,11 +255,17 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   expect(hardwareLightFocus.backgroundColor).toBe('rgb(23, 22, 20)')
   expect(hardwareLightFocus.color).toBe('rgb(242, 238, 229)')
 
+  const newProject = page.getByTestId('new-project-button')
+  await expect(newProject).toHaveCSS('border-color', 'rgb(147, 51, 16)')
+  await expect(newProject).toHaveCSS('background-color', 'rgb(240, 90, 36)')
+
   await expectFieldDeskChromeAbsent(page)
 
   await themeToggle.click()
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveCSS('color-scheme', 'dark')
+  await expect(newProject).toHaveCSS('border-color', 'rgb(255, 152, 112)')
+  await expect(newProject).toHaveCSS('background-color', 'rgb(255, 107, 47)')
   expect(await page.evaluate((key) => localStorage.getItem(key), THEME_STORAGE_KEY)).toBe('dark')
   const darkTokens = await readFieldDeskTokens(page)
   expect(darkTokens).toMatchObject({
@@ -299,7 +305,7 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   expect(hardwareDarkFocus.backgroundColor).toBe('rgb(32, 29, 26)')
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(html).toHaveAttribute('data-boot-theme', 'dark')
   await expect(html).toHaveCSS('color-scheme', 'dark')
@@ -308,13 +314,13 @@ test('defaults to Field Desk light, wins with saved preference, and preserves pr
   await expect(html).toHaveAttribute('data-theme', 'light')
   expect(await page.evaluate((key) => localStorage.getItem(key), THEME_STORAGE_KEY)).toBe('light')
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(html).toHaveAttribute('data-boot-theme', 'light')
 
   await page.evaluate((key) => localStorage.setItem(key, 'sepia'), THEME_STORAGE_KEY)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(html).toHaveAttribute('data-boot-theme', 'light')
 })
@@ -364,12 +370,12 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   page,
 }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   await expect(page.getByTestId('library-hero')).toBeVisible()
-  await expect(page.getByTestId('library-saved-count')).toHaveText('00')
+  await expect(page.getByTestId('library-saved-count')).toHaveText('No saved projects')
 
   const libraryTitleStyle = await page
-    .getByRole('heading', { name: 'Library' })
+    .getByRole('heading', { name: 'Library', level: 1 })
     .evaluate((element) => {
       const style = getComputedStyle(element)
       return { fontSize: style.fontSize, fontFamily: style.fontFamily }
@@ -383,10 +389,9 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
 
   const importModule = page.getByTestId('library-import-module')
   await expect(importModule).toHaveClass(/rt-on-hardware/)
-  await expect(importModule.getByRole('heading', { name: 'Audio + MIDI import' })).toBeVisible()
-  await expect(importModule.getByTestId('new-project-secondary-button')).toHaveText(
-    'Create Practice Project',
-  )
+  await expect(importModule.getByRole('heading', { name: 'Audio + tab import' })).toBeVisible()
+  await expect(importModule.getByTestId('new-project-secondary-button')).toHaveCount(0)
+  await expect(importModule.getByText('Guitar Pro 3–8')).toBeVisible()
   const importStyle = await importModule.evaluate((element) => {
     const style = getComputedStyle(element)
     return {
@@ -403,12 +408,12 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await expect(riffMotif).toHaveAttribute('aria-hidden', 'true')
   const ambient = await readAmbientMotion(page)
   expect(ambient.riffHead.name).toContain('rt-lib-riff-play')
-  expect(ambient.riffNote.name).toContain('rt-lib-note-pulse')
-  expect(ambient.meter.name).toContain('rt-lib-eq-bounce')
+  expect(ambient.riffNote.name).toBe('none')
+  expect(ambient.meter.name).toBe('none')
 
   const projectName = 'Library Field Desk Row'
   await importGuitarProProject(page, projectName, 'standard-gp7.gp')
-  await expect(page.getByTestId('library-saved-count')).toHaveText('01')
+  await expect(page.getByTestId('library-saved-count')).toHaveText('1 project')
 
   const search = page.getByTestId('project-search')
   await expect(search).toBeVisible()
@@ -430,11 +435,26 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await search.focus()
   await expect(search).toHaveCSS('border-color', 'rgb(147, 51, 16)')
 
+  await search.fill('field')
+  await expect(page.getByTestId('project-row')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(page.getByTestId('project-row')).toHaveCount(1)
+  await search.fill('does not exist')
+  await expect(page.getByTestId('project-list')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  await expect(page.getByTestId('project-row')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(search).not.toBeFocused()
+
   const row = page.getByTestId('project-row').filter({ hasText: projectName }).first()
   await expect(row).toBeVisible()
   await expect(row.locator('.rt-project-row__idx')).toHaveText('01')
   const rowTools = row.locator('.rt-project-row__tools')
-  await expect(rowTools).toHaveCSS('opacity', '0')
+  await expect(rowTools).toHaveCSS('opacity', '1')
   await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
   await row.hover()
@@ -450,9 +470,19 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await expect.poll(() => openButton.evaluate((element) => getComputedStyle(element).outlineColor)).toBe(
     'rgb(236, 232, 223)',
   )
-  await page.keyboard.press('Tab')
-  const renameButton = row.getByTestId(`rename-project-${await openButton.getAttribute('data-project-id')}`)
-  await expect(renameButton).toBeFocused()
+  const projectId = await openButton.getAttribute('data-project-id')
+  await page.keyboard.press('ArrowRight')
+  const actionsTrigger = row.getByTestId(`project-actions-${projectId}`)
+  await expect(actionsTrigger).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId(`rename-project-${projectId}`)).toBeFocused()
+  await expect(row).toHaveClass(/rt-project-row--menu-open/)
+  await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
+  await expect(row.locator('.rt-project-row__idx')).toHaveCSS('background-color', 'rgb(240, 90, 36)')
+  await expect(actionsTrigger).toHaveCSS('background-color', 'rgb(240, 90, 36)')
+  await page.keyboard.press('Escape')
+  await expect(row).not.toHaveClass(/rt-project-row--menu-open/)
+  await expect(actionsTrigger).toBeFocused()
   await expect(row).toHaveCSS('background-color', 'rgb(23, 22, 20)')
   await expect(rowTools).toHaveCSS('opacity', '1')
 
@@ -486,7 +516,11 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
         gridColumns: getComputedStyle(gridElement).gridTemplateColumns,
         importRight: importElement.getBoundingClientRect().right,
         importTop: importElement.getBoundingClientRect().top,
+        projectsTop: projectsElement.getBoundingClientRect().top,
         projectsBottom: projectsElement.getBoundingClientRect().bottom,
+        riffDisplay: getComputedStyle(
+          document.querySelector('.rt-lib-riff') as HTMLElement,
+        ).display,
         searchWidth: searchElement.getBoundingClientRect().width,
         projectsWidth: projectsElement.getBoundingClientRect().width,
       }
@@ -495,6 +529,8 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
     expect(narrowMetrics.viewOverflow).toBeLessThanOrEqual(1)
     expect(narrowMetrics.gridColumns.trim().split(/\s+/)).toHaveLength(1)
     expect(narrowMetrics.importRight).toBeLessThanOrEqual(width)
+    expect(narrowMetrics.riffDisplay).toBe('none')
+    expect(narrowMetrics.projectsTop).toBeLessThan(width === 375 ? 300 : 340)
     expect(narrowMetrics.importTop).toBeGreaterThanOrEqual(narrowMetrics.projectsBottom)
     expect(Math.abs(narrowMetrics.searchWidth - narrowMetrics.projectsWidth)).toBeLessThanOrEqual(2)
     if (width === 375) await expect(rowTools).toHaveCSS('opacity', '1')
@@ -503,6 +539,15 @@ test('renders Field Desk Library hero, hardware import panel, channel rows, and 
   await expectAmbientMotionStoppedInTheme()
   await expectLibraryNarrowLayout(375)
   await expectLibraryNarrowLayout(320)
+
+  for (const width of [1280, 1359, 1360, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    const brandWordmark = page.locator('.brand-wordmark')
+    await expect(brandWordmark).toBeVisible()
+    await expect(brandWordmark).toHaveText('RiffTrace')
+    expect(await brandWordmark.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+  }
   await page.setViewportSize({ width: 1280, height: 720 })
 
   await page.getByTestId('command-bar-theme-toggle').click()
@@ -522,7 +567,7 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Library', level: 1 })).toBeVisible()
   const commandBar = page.getByTestId('command-bar')
   const libraryBarBox = await commandBar.boundingBox()
   expect(libraryBarBox).not.toBeNull()
@@ -531,6 +576,8 @@ test('renders Field Desk Studio Desk layout, tablature-first score, cursor, and 
   const projectName = 'Field Desk Studio'
   await importAndOpenStudioProject(page, projectName, 'complex-gp8.gp', 30)
   await expect(page.getByTestId('studio-desk')).toBeVisible()
+  await expect(page.locator('.brand-wordmark')).toBeVisible()
+  await expect(page.locator('.brand-wordmark')).toHaveText('RiffTrace')
   const studioBarBox = await commandBar.boundingBox()
   expect(studioBarBox).not.toBeNull()
   expect(Math.round(studioBarBox!.height)).toBe(58)

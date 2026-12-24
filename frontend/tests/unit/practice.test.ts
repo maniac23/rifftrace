@@ -5,6 +5,7 @@ import {
   formatPracticeNotePosition,
   formatRational,
   formatRationalNumber,
+  formatTuningDisplay,
   matchesPracticeProjectSearch,
   validateMidiFile,
   validatePracticeAudioUpload,
@@ -70,7 +71,45 @@ describe('practice helpers', () => {
     expect(formatMeasureCount(1)).toBe('1 measure')
     expect(formatMeasureCount(3)).toBe('3 measures')
     expect(formatPracticeNotePosition(mappedNote)).toBe('String 1 · Fret 0')
-    expect(formatPracticeNotePosition({ ...mappedNote, position: null })).toBe('Unmapped')
+    expect(formatPracticeNotePosition({ ...mappedNote, position: null })).toBe('Outside tuning')
+  })
+
+  it('formats readable tuning names while preserving the full stored string', () => {
+    expect(formatTuningDisplay('Guitar Standard Tuning (E2 A2 D3 G3 B3 E4)')).toEqual({
+      name: 'Standard E',
+      detail: '(E A D G B E)',
+      fullName: 'Guitar Standard Tuning (E2 A2 D3 G3 B3 E4)',
+    })
+    expect(formatTuningDisplay('Guitar Drop D Tuning (D2 A2 D3 G3 B3 E4)')).toEqual({
+      name: 'Drop D',
+      detail: '(D A D G B E)',
+      fullName: 'Guitar Drop D Tuning (D2 A2 D3 G3 B3 E4)',
+    })
+    expect(formatTuningDisplay('Drop D')).toEqual({
+      name: 'Drop D',
+      detail: '(D A D G B E)',
+      fullName: 'Drop D',
+    })
+    expect(formatTuningDisplay('Guitar DADGAD Tuning (D2 A2 D3 G3 A3 D4)')).toEqual({
+      name: 'DADGAD',
+      detail: '(D A D G A D)',
+      fullName: 'Guitar DADGAD Tuning (D2 A2 D3 G3 A3 D4)',
+    })
+    expect(formatTuningDisplay('Guitar Open Dsus4 Tuning (D2 A2 D3 G3 A3 D4)')).toEqual({
+      name: 'DADGAD',
+      detail: '(D A D G A D)',
+      fullName: 'Guitar Open Dsus4 Tuning (D2 A2 D3 G3 A3 D4)',
+    })
+    expect(formatTuningDisplay('Open C (C2 G2 C3 G3 C4 E4)')).toEqual({
+      name: 'Open C',
+      detail: '(C G C G C E)',
+      fullName: 'Open C (C2 G2 C3 G3 C4 E4)',
+    })
+    expect(formatTuningDisplay('')).toEqual({
+      name: 'Custom tuning',
+      detail: '',
+      fullName: 'Custom tuning',
+    })
   })
 
   it('searches practice project summaries', () => {

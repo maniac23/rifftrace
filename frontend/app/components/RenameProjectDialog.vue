@@ -19,6 +19,7 @@ import { usePracticeStore } from '~/stores/practice'
 const props = defineProps<{
   isOpen: boolean
   project: PracticeProjectSummary | null
+  returnFocus?: HTMLElement | null
 }>()
 
 const emit = defineEmits<{
@@ -26,14 +27,14 @@ const emit = defineEmits<{
 }>()
 
 const store = usePracticeStore()
-useDialogFocusReturn(() => props.isOpen)
+useDialogFocusReturn(() => props.isOpen, () => props.returnFocus ?? null)
 const nameInput = ref<HTMLInputElement | null>(null)
 const initialName = ref('')
 const name = ref('')
-const isTouched = ref(false)
+const isValidationActive = ref(false)
 const isSaving = ref(false)
 const { error, errorMessage, isNotFound, clearError, setError } = useActionError(
-  'Could not rename the project.',
+  'Could not rename the practice project.',
 )
 
 watch(
@@ -42,7 +43,7 @@ watch(
     if (!isOpen) return
     initialName.value = props.project?.name ?? ''
     name.value = initialName.value
-    isTouched.value = false
+    isValidationActive.value = false
     isSaving.value = false
     clearError()
   },
@@ -52,7 +53,7 @@ watch(
 watch(name, clearError)
 
 const validation = computed(() => validateProjectTitle(name.value))
-const shouldShowValidation = computed(() => isTouched.value && !validation.value.ok)
+const shouldShowValidation = computed(() => isValidationActive.value && !validation.value.ok)
 const validationMessage = computed(() => (validation.value.ok ? '' : validation.value.message))
 
 function handleOpenChange(isNextOpen: boolean): void {
@@ -74,7 +75,7 @@ function refreshLibrary(): void {
 }
 
 async function submit(): Promise<void> {
-  isTouched.value = true
+  isValidationActive.value = true
   if (!props.project || isSaving.value || !validation.value.ok) return
   if (validation.value.value === initialName.value) {
     emit('update:open', false)
@@ -101,12 +102,13 @@ async function submit(): Promise<void> {
       <DialogContent
         class="rt-dialog-frame rt-dialog-surface w-[min(calc(100vw-2rem),440px)]"
         data-testid="rename-dialog"
+        aria-modal="true"
         @open-auto-focus="handleOpenAutoFocus"
       >
         <div class="rt-dialog-header">
           <div class="min-w-0">
             <DialogTitle class="rt-dialog-title">
-              Rename project
+              Rename practice project
             </DialogTitle>
             <DialogDescription class="rt-dialog-description">
               Update the name shown in the Library.
@@ -122,7 +124,7 @@ async function submit(): Promise<void> {
         <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
           <div class="rt-scrollbar rt-dialog-body">
             <label class="rt-field-label block text-text-secondary" for="rename-project-input">
-              Project name
+              Practice project name
             </label>
             <input
               id="rename-project-input"
@@ -131,12 +133,15 @@ async function submit(): Promise<void> {
               type="text"
               :maxlength="PROJECT_TITLE_MAX_LENGTH"
               class="mt-1 h-9 w-full rounded-[var(--rt-radius-xs)] border border-border-default bg-surface-default px-2.5 text-ui text-text-primary transition-colors placeholder:text-text-muted focus:border-accent"
-              placeholder="Project name"
+              placeholder="Practice project name"
+              :aria-invalid="shouldShowValidation ? 'true' : undefined"
+              :aria-describedby="shouldShowValidation ? 'rename-project-validation' : undefined"
               data-testid="rename-input"
-              @blur="isTouched = true"
+              @input="isValidationActive = true"
             >
             <p
               v-if="shouldShowValidation"
+              id="rename-project-validation"
               class="mt-1 text-xs text-danger-text"
               role="alert"
               data-testid="rename-validation"
@@ -147,7 +152,7 @@ async function submit(): Promise<void> {
             <ErrorBanner
               v-if="error"
               class="mt-3"
-              title="Couldn't rename project"
+              title="Couldn't rename practice project"
               :message="errorMessage"
               data-testid="rename-error"
             >
@@ -171,6 +176,7 @@ async function submit(): Promise<void> {
               type="submit"
               variant="primary"
               size="md"
+              :disabled="isSaving || !validation.ok"
               :loading="isSaving"
               data-testid="rename-submit"
             >

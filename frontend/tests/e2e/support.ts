@@ -28,6 +28,58 @@ export const PLAYBACK_SPEED_LABELS = {
 } as const
 const DEFAULT_AUDIO_FREQUENCY_HZ = 220
 const FIXTURE_AUDIO_NAME = 'riff.wav'
+const DRAFT_DATABASE_NAME = 'rifftrace-import-draft'
+const DRAFT_STORE_NAME = 'importDraft'
+
+export interface PersistedImportDraftSnapshot {
+  metadata: Record<string, unknown> | null
+  hasAudioFile: boolean
+  hasTabFile: boolean
+}
+
+export async function readPersistedImportDraft(
+  page: Page,
+): Promise<PersistedImportDraftSnapshot> {
+  return page.evaluate(async ({ databaseName, storeName }) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, 1)
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(storeName)) {
+          request.result.createObjectStore(storeName)
+        }
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    try {
+      const transaction = database.transaction(storeName, 'readonly')
+      const store = transaction.objectStore(storeName)
+      const metadataRequest = store.get('metadata')
+      const filesRequest = store.get('files')
+      const metadataRaw = await new Promise<unknown>((resolve, reject) => {
+        metadataRequest.onsuccess = () => resolve(metadataRequest.result)
+        metadataRequest.onerror = () => reject(metadataRequest.error)
+      })
+      const filesRaw = await new Promise<unknown>((resolve, reject) => {
+        filesRequest.onsuccess = () => resolve(filesRequest.result)
+        filesRequest.onerror = () => reject(filesRequest.error)
+      })
+      const metadata = typeof metadataRaw === 'string'
+        ? JSON.parse(metadataRaw) as Record<string, unknown>
+        : null
+      const files = typeof filesRaw === 'object' && filesRaw !== null
+        ? filesRaw as { audioFile?: unknown; tabFile?: unknown }
+        : null
+      return {
+        metadata,
+        hasAudioFile: Boolean(files?.audioFile),
+        hasTabFile: Boolean(files?.tabFile),
+      }
+    } finally {
+      database.close()
+    }
+  }, { databaseName: DRAFT_DATABASE_NAME, storeName: DRAFT_STORE_NAME })
+}
 
 export function makeWavBuffer(durationSeconds: number, frequency: number): Buffer {
   const frameCount = Math.floor(SAMPLE_RATE * durationSeconds)
@@ -320,6 +372,7 @@ export async function deleteProjectFromLibrary(page: Page, name: string): Promis
   const card = page.locator('[data-project-id]').filter({ hasText: name }).first()
   const projectId = await card.getAttribute('data-project-id')
   expect(projectId).toBeTruthy()
+  await page.getByTestId(`project-actions-${projectId}`).click()
   await page.getByTestId(`delete-project-${projectId}`).click()
   await expect(page.getByTestId('delete-dialog')).toBeVisible()
   await page.getByTestId('delete-confirm').click()

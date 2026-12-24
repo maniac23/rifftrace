@@ -11,10 +11,10 @@ describe('project title validation', () => {
   })
 
   it('rejects empty and overlong titles', () => {
-    expect(validateProjectTitle('   ')).toEqual({ ok: false, message: 'Enter a project title.' })
+    expect(validateProjectTitle('   ')).toEqual({ ok: false, message: 'Enter a practice project name.' })
     expect(validateProjectTitle('a'.repeat(PROJECT_TITLE_MAX_LENGTH + 1))).toEqual({
       ok: false,
-      message: `Title must be ${PROJECT_TITLE_MAX_LENGTH} characters or fewer.`,
+      message: `Practice project name must be ${PROJECT_TITLE_MAX_LENGTH} characters or fewer.`,
     })
   })
 })

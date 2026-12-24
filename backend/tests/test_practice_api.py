@@ -111,6 +111,7 @@ def test_midi_preview_requires_tuning_and_maps_deterministically(client: TestCli
     assert body["requiresTuning"] is True
     assert body["mapping"] is None
     assert body["tracks"]
+    assert body["tracks"][0]["name"] == "Note track 1"
 
     mapped = preview(client, midi_bytes, tuning_id="standard").json()
     assert mapped["requiresTuning"] is False
